@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import bpy
 import addon_utils
-from .mapping import A, PARENTS, body_mapping, body_trajectory_root
+from .mapping import A, PARENTS, PMX, body_mapping, body_trajectory_root, _resolve_mmd, _split_side
 from .file_paths import io_path, save_blend
 
 
@@ -36,6 +36,41 @@ def preserve_fbx_specular_tint(enabled):
 
 def report(message):
     print('CHARACTER: '+message, flush=True)
+
+
+def add_missing_mmd_toes(arm):
+    """Standard MMD models have no toe bone (only the IK helper). Create real
+    toe bones so the humanoid has non-zero Foot->Toe segments."""
+    from mathutils import Vector
+    bones=arm.data.bones
+    mapped,_=_resolve_mmd(bones.keys())
+    todo=[]
+    for toe_i,foot_i,side in ((10,7,'l'),(11,8,'r')):
+        if mapped[toe_i] is not None or mapped[foot_i] is None:continue
+        foot=bones[mapped[foot_i]]
+        tip=None
+        for b in bones:
+            base,s=_split_side(b.name)
+            if s==side and base in ('つま先ik','toeik','足先ik'):
+                tip=Vector(b.head_local);break
+        if tip is None and (foot.tail_local-foot.head_local).length>1e-4:
+            tip=Vector(foot.tail_local)
+        if tip is None or (tip-foot.head_local).length<1e-5:continue
+        todo.append((PMX[toe_i],foot.name,Vector(foot.head_local),tip))
+    if not todo:return
+    bpy.context.view_layer.objects.active=arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        eb=arm.data.edit_bones
+        for name,foot_name,head,tip in todo:
+            d=(tip-head).normalized()
+            e=eb.new(name)
+            e.head=tip;e.tail=tip+d*max((tip-head).length*.3,.01)
+            e.parent=eb[foot_name];e.use_connect=False;e.use_deform=False
+            report('Added missing toe bone '+name)
+    finally:
+        bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
 
 
 def import_character(filename, out):
@@ -73,6 +108,7 @@ def import_character(filename, out):
     arms=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
     if len(arms)!=1:raise ValueError('Import one humanoid armature per character file.')
     arm=arms[0]
+    if kind=='pmx':add_missing_mmd_toes(arm)
     mapping=body_mapping(kind,arm.data.bones.keys(),semantic)
     trajectory_root=body_trajectory_root({b.name:b.parent.name if b.parent else None for b in arm.data.bones},mapping)
     for o in bpy.context.scene.objects:
@@ -93,8 +129,10 @@ def import_character(filename, out):
     bpy.context.view_layer.update()
     rest=np.array([arm.matrix_world@arm.data.bones[n].head_local for n in mapping])@A
     limb=np.array([1,2,4,5,7,8,10,11,16,17,18,19,20,21])
-    if np.any(np.linalg.norm(rest[limb]-rest[PARENTS[limb]],axis=1)<1e-5):
-        raise ValueError('The humanoid rig has zero-length body segments.')
+    seg=np.linalg.norm(rest[limb]-rest[PARENTS[limb]],axis=1)
+    if np.any(seg<1e-5):
+        bad=[mapping[i]+' -> '+mapping[PARENTS[i]] for i in limb[seg<1e-5]]
+        raise ValueError('The humanoid rig has zero-length body segments: '+'; '.join(bad))
     meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']
     count=sum(len(o.data.vertices) for o in meshes)
     if not 0<count<=1_000_000:raise ValueError('Character preview supports 1 to 1,000,000 vertices.')
@@ -231,8 +269,7 @@ def main(args):
         if fmt=='vmd':
             if kind!='pmx':raise ValueError('VMD export requires a PMX character')
             from .vmd_export import export_vmd
-            export_vmd(folder, target, transform, rest[3], options.get('vmd_placement', 'original'),
-                       options.get('vmd_root_bone', 'root'))
+            export_vmd(folder,target,transform,rest[3])
             return
         bpy.ops.wm.open_mainfile(filepath=io_path(folder/'animation.blend'),load_ui=False)
         arm=next(o for o in bpy.context.scene.objects if o.type=='ARMATURE')
