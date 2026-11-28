@@ -174,6 +174,29 @@ def sole_metrics(before,after,probabilities,active,anchors,segments,fps,preset,f
         short_contact_segments=int(sum(s['end']-s['start']<max(2,round(fps*.1)) for s in segments)))
 
 
+def ground_target(support_height,support,floor,fps):
+    """Root Y offset that puts each frame's support surface on the floor.
+
+    Supported frames are weighted fully, unsupported frames follow the
+    interpolation weakly; a banded second-difference term keeps the offset
+    continuous when the supporting body part changes.
+    """
+    n=len(support);target=np.zeros(n)
+    if support.any():
+        desired=np.clip(floor-support_height[support],-.75,.75)
+        target=np.interp(np.arange(n),np.flatnonzero(support),desired)
+        if n>=3:
+            weight=np.where(support,1.,.02)
+            smooth=4.*(fps/30.)**4
+            diagonal=weight+smooth*np.r_[1.,5.,np.full(max(0,n-4),6.),5.,1.] if n>=4 else weight+smooth*np.array([1.,4.,1.])
+            first=-2.*smooth*np.r_[1.,np.full(max(0,n-3),2.),1.]
+            bands=np.zeros((5,n));bands[2]=diagonal
+            bands[1,1:]=first;bands[3,:-1]=first
+            bands[0,2:]=smooth;bands[4,:-2]=smooth
+            target=solve_banded((2,2),bands,weight*target,check_finite=False)
+    return target
+
+
 def prepare_contacts(probes, probabilities, fps, floor=None, preset='normal', contact_ranges=None,mode='flat'):
     """Resolve contact phases and grounded sole anchors once, before windowing.
 
@@ -237,20 +260,7 @@ airborne intervals, and split anchors when the source intentionally travels.
     # Correct only support intervals; in flight interpolate the offset, keeping
     # the original jump trajectory instead of snapping either foot down.
     support=active.any(1)
-    target=np.zeros(n)
-    if support.any():
-        support_height=np.where(active,height,np.inf).min(1)
-        desired=np.clip(floor-support_height[support],-.75,.75)
-        target=np.interp(np.arange(n),np.flatnonzero(support),desired)
-        if n>=3:
-            weight=np.where(support,1.,.02)
-            smooth=4.*(fps/30.)**4
-            diagonal=weight+smooth*np.r_[1.,5.,np.full(max(0,n-4),6.),5.,1.] if n>=4 else weight+smooth*np.array([1.,4.,1.])
-            first=-2.*smooth*np.r_[1.,np.full(max(0,n-3),2.),1.]
-            bands=np.zeros((5,n));bands[2]=diagonal
-            bands[1,1:]=first;bands[3,:-1]=first
-            bands[0,2:]=smooth;bands[4,:-2]=smooth
-            target=solve_banded((2,2),bands,weight*target,check_finite=False)
+    target=ground_target(np.where(active,height,np.inf).min(1),support,floor,fps)
     from .contact_trajectory import support_weights,rolling_anchor
     weights=support_weights(probes,active,fps)
     offsets=support_points(probes,probabilities,active,fps=fps);anchors=offsets.copy()
