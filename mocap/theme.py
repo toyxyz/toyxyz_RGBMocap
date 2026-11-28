@@ -58,6 +58,7 @@ QSplitter::handle { background:#202020; }
 QScrollArea { background:#303030; border:0; }
 QWidget#modelSidebar,QStackedWidget#modelPages,QWidget[motion_tool],
 QWidget#modelSettingsViewport,QFrame#modelActions { background:#303030; }
+QFrame#modelActions { border-top:1px solid #202020; }
 QWidget#modelSidebar QGroupBox { background:#303030; }
 QScrollBar:vertical { width:9px; background:#292929; }
 QScrollBar::handle:vertical { background:#555555; border-radius:3px; min-height:25px; }
