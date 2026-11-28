@@ -109,7 +109,9 @@ MODELS_LIST.extend([
 ])
 from .mamma_models import ASSETS as MAMMA_ASSETS, KEYS as MAMMA_KEYS, INSTRUCTIONS as MAMMA_INSTRUCTIONS
 MODELS_LIST.extend(Model(**entry) for entry in MAMMA_ASSETS)
-from .prompthmr_models import ASSETS as PHMR_ASSETS,KEYS as PHMR_KEYS,CAMERA_KEYS as PHMR_CAMERA_KEYS,INSTRUCTIONS as PHMR_INSTRUCTIONS
+from .prompthmr_models import (ASSETS as PHMR_ASSETS, KEYS as PHMR_KEYS,
+    CAMERA_KEYS as PHMR_CAMERA_KEYS, INSTRUCTIONS as PHMR_INSTRUCTIONS,
+    CAMCALIB_KEY, SPEC_ARCHIVE_NAME, SPEC_ARCHIVE_ENTRY, SPEC_ARCHIVE_PAGE)
 from .gemx_models import ASSETS as GEMX_ASSETS,KEYS as GEMX_KEYS,INSTRUCTIONS as GEMX_INSTRUCTIONS
 from .first_person.assets import ASSETS as VIDIHAND2_ASSETS, KEYS as VIDIHAND2_KEYS
 # Keep the original storage key/path so existing GeoCalib weights and receipts work.
@@ -162,6 +164,7 @@ for _key, _file in SAM_MANUAL_FILES.items():
         'The app does not need your account password or access token.')
 
 MANUAL_DETAILS = {
+    CAMCALIB_KEY: dict(location=SPEC_ARCHIVE_ENTRY, avoid='The ZIP archive or another SPEC checkpoint.'),
     'exmr':dict(selection='twehrbein/ExMR > Files and versions > exmr.safetensors',location='exmr.safetensors',avoid='FootMR standalone weights, config.json (use the separate ExMR configuration row), or repository ZIPs.'),
     'exmr_config':dict(selection='twehrbein/ExMR > Files and versions > config.json',location='config.json',avoid='Edited JSON, a different revision, an HTML page, or exmr.safetensors. Use the Supported file link for the matching revision.'),
     'exmr_sapiens':dict(selection='facebook/sapiens2-pose-1b > Files and versions > sapiens2_1b_pose.safetensors',location='sapiens2_1b_pose.safetensors',avoid='Sapiens v1, 0.3B models, segmentation, depth or normal checkpoints.'),
@@ -225,6 +228,10 @@ def manual_instructions_html(key: str) -> str:
         links.append(('Download file: ' + model.path.name, 'https://drive.google.com/file/d/' + model.drive_id + '/view'))
     elif model.download_url:
         links.append(('Download file: ' + model.path.name, model.download_url))
+    if key == CAMCALIB_KEY:
+        links.append(('Alternative download: official SPEC archive (' + SPEC_ARCHIVE_NAME + ')',
+                      SPEC_ARCHIVE_PAGE))
+        links.append(('SPEC license', 'https://spec.is.tue.mpg.de/license.html'))
     if key == 'smplh':
         links.insert(0,('Recommended AMASS download: smplh.tar.xz (sign-in required)',
             manual_download_page(key)))
@@ -304,6 +311,7 @@ def download(key: str, progress=None) -> Path:
         from .gemx_models import download_model
         return download_model(key, progress)
     import gdown
+    import requests
     if key == 'flowhmr':
         # Hugging Face checkpoint metadata uses the same pinned revision. It is
         # not the inference YAML and must not invalidate existing motion caches.
@@ -315,6 +323,27 @@ def download(key: str, progress=None) -> Path:
         return model.path
     model.path.parent.mkdir(parents=True, exist_ok=True)
     part = model.path.with_suffix(model.path.suffix + ".part")
+    try:
+        source, checksum = _receive_model(model, part, progress)
+    except (gdown.exceptions.DownloadError, requests.exceptions.RequestException, RuntimeError):
+        if key != CAMCALIB_KEY:
+            raise
+        from .prompthmr_models import receive_camcalib_from_spec
+        source, checksum = receive_camcalib_from_spec(model, part, progress)
+    part.replace(model.path)
+    atomic_json(model.path.with_suffix(model.path.suffix + ".receipt.json"), {
+        "source": source, "drive_id": model.drive_id, "bytes": model.path.stat().st_size,
+        "sha256": checksum,
+        'stat': [model.path.stat().st_size, model.path.stat().st_mtime_ns],
+    })
+    return model.path
+
+
+def _receive_model(model, part, progress):
+    import gdown
+    import requests
+
+    key = model.key
     source = model.url
     def receive(response):
         import time
@@ -330,14 +359,14 @@ def download(key: str, progress=None) -> Path:
                     progress('progress',current=current,total=total,message='Downloading '+model.name,unit='B');last=now
     try:
         if model.download_url:
-            import requests
             source = model.download_url
             with requests.get(source, stream=True, timeout=(30, 120)) as response:
                 response.raise_for_status()
                 receive(response)
             result = str(part)
         else:
-            result = gdown.download(id=model.drive_id, output=str(part), quiet=False, resume=True)
+            options = {'timeout': (15, 45)} if key == CAMCALIB_KEY else {}
+            result = gdown.download(id=model.drive_id, output=str(part), quiet=False, resume=True, **options)
     except gdown.exceptions.FileURLRetrievalError as error:
         if key == "pva":
             detail = str(error).lower()
@@ -351,13 +380,12 @@ def download(key: str, progress=None) -> Path:
         if key not in {"gvhmr", "hmr2", "vitpose"}:
             raise
         # Same public mirror used by the official README-linked demo.
-        import requests
         source = "https://huggingface.co/camenduru/GVHMR/resolve/main/" + model.relative.replace("=", "%3D")
         with requests.get(source, stream=True, timeout=(30, 120)) as response:
             response.raise_for_status()
             receive(response)
         result = str(part)
-    if result is None or part.stat().st_size < model.minimum_bytes:
+    if result is None or not part.is_file() or part.stat().st_size < model.minimum_bytes:
         raise RuntimeError(f"Model download did not complete: {model.name}")
     if progress:progress('progress',current=0,total=0,message='Verifying '+model.name)
     checksum = sha256(part)
@@ -365,13 +393,7 @@ def download(key: str, progress=None) -> Path:
         raise RuntimeError("The downloaded model checksum does not match: " + model.name)
     if key == "gvhmr" and checksum != "4fae7da2de388d5da3514cb27a2d003f364dacb280e9cf88972b710e589c6b91":
         raise RuntimeError("The GVHMR model file hash does not match.")
-    part.replace(model.path)
-    atomic_json(model.path.with_suffix(model.path.suffix + ".receipt.json"), {
-        "source": source, "drive_id": model.drive_id, "bytes": model.path.stat().st_size,
-        "sha256": checksum,
-        'stat': [model.path.stat().st_size, model.path.stat().st_mtime_ns],
-    })
-    return model.path
+    return source, checksum
 
 
 def import_model_file(key: str, source: Path) -> Path:

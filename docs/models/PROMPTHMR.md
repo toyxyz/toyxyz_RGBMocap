@@ -86,6 +86,20 @@ the exact files listed by the manager.
 | Body correspondence / means / regressors | Four files under `prompthmr/body_models/`, listed individually in Model Manager |
 | Registered standard bodies | `body_models/smplx/SMPLX_NEUTRAL.npz`, `body_models/smpl/SMPL_NEUTRAL.pkl` |
 
+### CamCalib checkpoint download
+
+Automatic download tries PromptHMR's original Google Drive file first. If it
+fails, RGB MoCap downloads the official SPEC ZIP, extracts the CamCalib
+checkpoint and verifies its SHA-256 before registering it.
+
+For manual setup, try the [original PromptHMR checkpoint](https://drive.google.com/file/d/1t4tO0OM5s8XDvAzPW-5HaOkQuV3dHBdO/view).
+If access is blocked, get [the official SPEC ZIP](https://drive.google.com/file/d/1o4-ilb3GF7CqH0LWI6RE7fRWQ6qEyDzE/view)
+and extract `data/camcalib/checkpoints/camcalib_sa_biased_l2.ckpt`.
+In **PromptHMR > Model Manager**, use **Import** on the
+`camcalib_sa_biased_l2.ckpt` row and select the extracted checkpoint.
+Review the [SPEC license](https://spec.is.tue.mpg.de/license.html) for this file.
+Fixed Camera and Moving Camera both use this checkpoint.
+
 ### Shared supporting-model download cache
 
 The upstream tracking backend also uses torchvision DeepLab segmentation
