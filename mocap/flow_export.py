@@ -69,7 +69,7 @@ def proper_rotations(matrices):
 def prepare(project,emit=lambda *a,**k:None,kind='initial'):
     import torch
     from flowhmr.core.bodymodels.smpl_skeleton import SMPLMesh,SMPLSkeleton
-    from flowhmr.core.math.geometry import rot6d_to_rotation_matrix
+    from flowhmr.core.math.geometry import rot6d_to_rotation_matrix,rotation_matrix_to_rot6d
     from .flow_backend import load_tensor,validate_motion
     from .models import BY_KEY
     from .mixamo_rig import VERSION,fk,mannequin,write_bvh
@@ -80,9 +80,12 @@ def prepare(project,emit=lambda *a,**k:None,kind='initial'):
     from .mixamo_data import code_identity
     project=Path(project)
     from .motion_tools import result_is_current,RESULTS
+    from .camera_alignment import read as read_alignment
     if kind not in ('initial','corrected_initial'):raise ValueError('Unsupported FlowHMR preview result')
     if not result_is_current(project,kind):raise ValueError('FlowHMR inference is incomplete or outdated. Run Reconstruct 3D before preparing its preview.')
     state=json.loads((project/'project.json').read_text(encoding='utf-8'));n=state['frames'];fps=float(state['fps'])
+    alignment=read_alignment(project)
+    placement={'camera_alignment':alignment} if alignment is not None else {}
     filename=RESULTS[kind][0]
     params=load_tensor(project/filename);validate_motion(params,n)
     model=BY_KEY['smplh'].path;model_stamp=file_stat(model)
@@ -95,6 +98,13 @@ def prepare(project,emit=lambda *a,**k:None,kind='initial'):
     with torch.no_grad():
         rest=body(neutral)['keypoints3d'][0].numpy()
         template=mesh(neutral)['vertices'][0].numpy()
+    if alignment is not None:
+        transform=torch.as_tensor(alignment,dtype=params['trans'].dtype)
+        rotation,offset=transform[:3,:3],transform[:3,3]
+        pelvis=torch.from_numpy(rest[0])
+        rotations=params['rot6d'].clone()
+        rotations[0,:,0]=rotation_matrix_to_rot6d(rotation@rot6d_to_rotation_matrix(rotations[0,:,0]))
+        params=dict(params,rot6d=rotations,trans=(params['trans']+pelvis)@rotation.T+offset-pelvis)
     rig,mapping=target_rig(rest,template,mesh.lbs_weights.numpy());binding=bind_pose(rig)
     from .fbx_bind import prepare as prepare_fbx_bind
     fbx_binding=prepare_fbx_bind(rig,rest,template,'smplh',fps)
@@ -167,7 +177,7 @@ def prepare(project,emit=lambda *a,**k:None,kind='initial'):
         np.savez_compressed(project/(kind+'_joints.npz'),joints=native_points,rotations=native_rotations,fps=np.array(fps))
         shutil.copy2(project/files['bvh_file'],project/(kind+'_motion.bvh'))
         atomic_json(project/(kind+'_mesh.json'),dict(version=1,representation='smplh',frames_file=files['raw_file'],asset=str(project/files['raw_asset']),
-            source_size=source_stamp[0],source_mtime_ns=source_stamp[1],model_size=model_stamp[0],model_mtime_ns=model_stamp[1]))
+            source_size=source_stamp[0],source_mtime_ns=source_stamp[1],model_size=model_stamp[0],model_mtime_ns=model_stamp[1],**placement))
         code=code_identity();code['flow_export.py']=sha256(Path(__file__))
         error=np.concatenate(errors);finger_error=np.concatenate(finger_errors)
         fit_summary=dict(mean_m=float(error.mean()),p95_m=float(np.quantile(error,.95)),max_m=float(error.max()),
@@ -179,19 +189,21 @@ def prepare(project,emit=lambda *a,**k:None,kind='initial'):
         if kind.startswith('corrected_'):
             correction=json.loads((project/(kind+'_correction.json')).read_text(encoding='utf-8'))
             for suffix in ('correction.json','contacts.npz'):sources[kind+'_'+suffix]=file_stat(project/(kind+'_'+suffix))
-        if file_stat(model)!=model_stamp or file_stat(project/filename)!=source_stamp or not result_is_current(project,kind):raise ValueError('FlowHMR source changed while exporting; retry.')
+        if (file_stat(model)!=model_stamp or file_stat(project/filename)!=source_stamp
+                or not result_is_current(project,kind) or read_alignment(project)!=alignment):
+            raise ValueError('FlowHMR source changed while exporting; retry.')
         atomic_json(project/(kind+'_mixamo.json'),dict(version=VERSION,kind=kind,frames=n,fps=fps,names=rig['names'],sources=sources,**files,
             raw_vertex_count=6890,representation='smplh',source_model='flowhmr',model_key='smplh',model_path=str(model),model_stat=model_stamp,code=code,
             code_stats={name:file_stat(ROOT/'mocap'/name) for name in code},selected_source_fit=fit_summary,source_fit=fit_summary,
             finger_fit_max_m=float(finger_error.max()),finger_fit_mean_m=float(finger_error.mean()),hinge_axis_max_error=hinge_error,
-            **policy(fps),
+            **policy(fps),**placement,
             terminal_anatomy='Registered SMPL-H fingertips/toes and shaped head envelope; no generic third-phalanx lengths',
             distal_rotation_max_error=distal_error,correction=correction,geometry='Native SMPL-H / anatomical Humanoid52',
             export_bind=dict(version=binding['bind_version'],length_unit='meter',up_axis='Y',root_offset=binding['rest'][0].tolist(),
                 rotation_order_default='Per joint',joint_rotation_orders=dict(zip(rig['names'],bvh_encoding['orders'])),minimum_singularity_margin=bvh_encoding['minimum_singularity_margin']),
             outputs={name:file_stat(project/name) for name in files.values()}))
         pending.unlink(missing_ok=True)
-        commit_artifacts(project,kind,source_stamp,fps)
+        commit_artifacts(project,kind,source_stamp,fps,alignment)
         shutil.copy2(project/files['bvh_file'],project/'motion.bvh')
         atomic_json(project/'export.json',dict(format='BVH',frames=n,fps=fps,result_kind=kind,skeleton='Humanoid52',length_unit='meter',up_axis='Y',rotation_order='Per joint',joints=rig['names'],
             source='FlowHMR native SMPL-H',finger_motion='Native FlowHMR animated hand rotations',bind_pose=dict(root_offset=binding['rest'][0].tolist())))

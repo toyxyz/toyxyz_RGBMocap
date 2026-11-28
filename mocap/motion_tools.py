@@ -157,6 +157,8 @@ def result_is_current(project, kind, ignore_contacts=False):
             if correction_options(report.get('options',{}))!=effective_options(project,state):return False
             from .scene_floor import receipt_matches
             if not receipt_matches(project,state,report.get('shared_floor')):return False
+            from .camera_alignment import read as read_alignment
+            if report.get('camera_alignment')!=read_alignment(project):return False
             if not ignore_contacts:
                 from .foot_contacts import contact_revision
                 if report.get('contact_revision')!=contact_revision(project,base_result(kind)):return False

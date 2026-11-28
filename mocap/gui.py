@@ -1537,7 +1537,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         try:remember_model(model)
         except (OSError,ValueError) as error:self.log.append('Cannot save the AI Motion Model choice: '+str(error))
 
-    def start_jobs(self, jobs, refresh_characters=False):
+    def start_jobs(self, jobs, refresh_characters=False, camera_changed=False):
         if self.busy:
             return
         jobs=list(jobs)
@@ -1547,12 +1547,14 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.character_refresh_queue=[]
         if refresh_characters:
             try:
-                self.prepare_character_refresh(jobs)
+                self.prepare_character_refresh(jobs, camera_changed=camera_changed)
             except (OSError, ValueError, KeyError) as exc:
                 self.character_refresh_queue=[]
-                self.status.setText(f'Cannot update linked characters: {exc}')
-                self.update_readiness()
-                return
+                if not camera_changed:
+                    self.status.setText(f'Cannot update linked characters: {exc}')
+                    self.update_readiness()
+                    return
+                self.log.append(f'Camera adjustment will continue. Retarget linked characters again: {exc}')
         self._batch_started_at = time.monotonic()
         self._batch_has_motion = False
         self.task_state.reset(self._batch_started_at)
@@ -1997,6 +1999,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     def clear_preview(self):
         if self.motion_view.first_person_camera_edit is not None:
             self.cancel_first_person_camera_edit()
+        if hasattr(self,'camera_tools') and self.camera_tools.edit_project is not None:
+            self.camera_tools.clear_edit()
         self._face_overlay_key=None
         self.motion_view.face_archive=None
         self.motion_view.face_surfaces.clear()

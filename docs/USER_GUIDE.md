@@ -1396,6 +1396,31 @@ off, FlowHMR retains its saved VGGT-Omega tracking and ExMR its saved SimpleVO
 tracking without this additional operation. Failures keep the original camera
 and display a notice.
 
+### Adjust the camera and motion together
+
+For a reconstructed single-person **ExMR**, **GVHMR** or **FlowHMR** take, choose **Adjust Camera**
+under **Camera** (**Camera / Sampling** for FlowHMR). Drag the arrows to move the first camera along a world axis or
+drag a colored ring to rotate it. The motion follows the camera against the
+fixed world grid. This is useful for correcting a consistent tilt or height error.
+
+![FlowHMR camera adjustment mode with axis arrows, rotation rings, and Apply, Cancel, and Reset controls](images/manual-camera-adjustment.png)
+
+*In this FlowHMR example, the arrows move Camera 1 along the world axes and the rings rotate it.*
+
+- **Apply** saves the placement for this take and rebuilds the motion preview
+  from the existing reconstruction. In-app retargets, Blender and Unreal live
+  streams, and new exports use the applied placement. If Motion Correction is
+  enabled, the app recomputes contacts in the adjusted world with the current
+  floor and contact settings.
+- **Cancel** discards the edit.
+- **Reset** previews the original estimated camera and motion. Click **Apply**
+  to make that reset persistent.
+
+The edit applies the same rotation and translation across the take. A portable
+Blender export with saved camera tracking includes the adjusted camera and motion
+in the same scene. Local pose errors and errors that vary with the camera trajectory
+can still be visible.
+
 The preview uses the saved calibration (or its optional display-only background
 rotation refinement), without fitting cameras to corrected bodies. Correction can intentionally move bones away from the video. Inference,
 calibration and body-fit errors remain visible. Calibrations with lens distortion

@@ -122,7 +122,7 @@ class FrameArray:
 def project_signature(project):
     """Small publication receipts, shared by the loader and its GUI consumer."""
     project=Path(project)
-    names=dict.fromkeys(('tracking.npz','keypoints.npz','soma-result.json','soma-correction.json',
+    names=dict.fromkeys(('tracking.npz','keypoints.npz','soma-result.json','soma-correction.json','camera_alignment.json',
         'flowhmr_pending.json','flow_camera_sources.json','vidihand_take.npz',
         *(value[0] for value in RESULTS.values()),
         *(f'{kind}_{suffix}' for kind in RESULTS for suffix in

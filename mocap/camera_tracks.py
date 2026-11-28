@@ -230,8 +230,20 @@ def load(project,group=None,cancelled=lambda:False,reference_cache=None):
     else:
         items=[record('Camera 1',camera['K'],[state['width'],state['height']],base,state['start'],state['fps'],'Saved reference camera; no dynamic camera track exposed')]
         note='Saved reference camera only; no dynamic camera translation is available.'
+    from .camera_alignment import FILENAME, read as read_alignment
+    alignment_path=project/FILENAME
+    if alignment_path.is_file():tracked(alignment_path)
+    alignment=read_alignment(project)
+    if alignment is not None:
+        world=np.asarray(alignment)
+        inverse=np.linalg.inv(world)
+        items=[dict(item, matrices=item['matrices']@inverse,
+                    displacement=None if item['displacement'] is None else item['displacement']@world[:3,:3].T)
+               for item in items]
     if cancelled():return None
     if (project/'scene_camera.json').exists()!=had_scene:raise ValueError('Camera inputs changed while loading.')
     if model=='flowhmr' and not current(project):raise ValueError('FlowHMR placement changed while loading. Use Prepare Preview.')
     if any(file_stat(p)!=stamp for p,stamp in dependencies.items()):raise ValueError('Camera inputs changed while loading.')
-    return dict(cameras=items,model=model,note=note,warning=warning,project=str(project),static_camera=static_camera,camera_sources={str(p):stamp for p,stamp in dependencies.items()})
+    return dict(cameras=items,model=model,note=note,warning=warning,project=str(project),
+                static_camera=static_camera,camera_alignment=alignment,
+                camera_sources={str(p):stamp for p,stamp in dependencies.items()})

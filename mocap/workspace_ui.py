@@ -417,6 +417,10 @@ def build_workspace(w):
     w.model_pages.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Maximum)
     w.gvhmr_page = QWidget()
     w.gvhmr_page.setProperty("motion_tool", "gvhmr")
+    gvhmr_settings=QVBoxLayout(w.gvhmr_page)
+    gvhmr_settings.setContentsMargins(0,0,0,0)
+    gvhmr_camera=group('Camera',gvhmr_settings)
+    w.camera_tools.add_adjustment('gvhmr',gvhmr_camera)
     w.model_pages.addWidget(w.gvhmr_page)
     w.flow_page = QWidget()
     w.flow_page.setProperty('motion_tool', 'flowhmr')
@@ -453,6 +457,7 @@ def build_workspace(w):
     w.flow_sampling.setToolTip(tooltip_text('Choose Static Camera only if the camera stays still without zooming. Otherwise start with Moving / Unknown - Auto. Frame intervals control camera analysis only; shorter intervals use more memory. Applies on Reconstruct 3D.'))
     w.flow_sampling.currentIndexChanged.connect(lambda _: w.update_readiness())
     flow_camera.addWidget(w.flow_sampling)
+    w.camera_tools.add_adjustment('flowhmr',flow_camera)
     from .vggt_camera_opt import DEFAULT_ENABLED, HELP, LABEL
     w.flow_vggt_opt = QCheckBox(LABEL)
     w.flow_vggt_opt.setChecked(DEFAULT_ENABLED)
@@ -482,6 +487,7 @@ def build_workspace(w):
     w.exmr_camera.addItem('Moving Camera / SimpleVO',False)
     w.exmr_camera.setToolTip(tooltip_text('Choose Static Camera if the camera stays still without zooming. Choose Moving Camera if it moves. Applies next time you run Reconstruct 3D.'))
     exmr.addWidget(w.exmr_camera)
+    w.camera_tools.add_adjustment('exmr',exmr)
     from .camera_ui import BACKGROUND_HELP
     w.exmr_background=QCheckBox('Refine Camera Rotation')
     w.exmr_background.setChecked(False);w.exmr_background.setToolTip(tooltip_text(BACKGROUND_HELP))

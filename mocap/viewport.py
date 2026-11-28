@@ -28,6 +28,7 @@ class MotionView(ViewportBase):
 
     def __init__(self):
         super().__init__()
+        self.camera_edit=None
         if OPENGL_VIEW:
             fmt = QSurfaceFormat()
             fmt.setVersion(4,3)
@@ -253,7 +254,8 @@ class MotionView(ViewportBase):
                 entries.append(((take.ident,str(take.project)),take.target_asset['bones'],take.arrays['rig'][frame],frame,take.transform))
         elif self.joints is not None:
             if self.target_asset is not None and 'bones' in self.target_asset and self.target_frames is not None:
-                entries.append(('single',self.target_asset['bones'],self.target_frames[self.index],self.index,None))
+                entries.append(('single',self.target_asset['bones'],self.target_frames[self.index],self.index,
+                                None if self.camera_edit is None else self.camera_edit.transform))
             else:missing=True
         if OPENGL_VIEW and entries:
             self.draw_bone_entries(painter,entries)
@@ -378,7 +380,8 @@ class MotionView(ViewportBase):
                 entries.append((self.scene_names.get(take.ident,f'Person {take.ident}'),points))
         elif self.single_actor_visible and self.joints is not None and not self.mesh_error and self.mesh_presented_index==self.index:
             points=body_points(self.joints[self.index],
-                              self.target_frames[self.index] if self.target_frames is not None else None,self.target_asset)
+                              self.target_frames[self.index] if self.target_frames is not None else None,self.target_asset,
+                              None if self.camera_edit is None else self.camera_edit.transform)
             entries.append((self.actor_name,points))
         entries.extend(self.character_name_points)
         painter.save()
@@ -498,8 +501,9 @@ class MotionView(ViewportBase):
         return xy, view[..., 2], focal
 
     def mousePressEvent(self, event):
-        edit = self.first_person_camera_edit
+        edit = self.camera_edit or self.first_person_camera_edit
         if edit is not None and event.button() == Qt.LeftButton and edit.begin(self, event.position()):
+            self.drag_point = None
             event.accept()
             return
         if event.button() == Qt.LeftButton:
@@ -512,7 +516,7 @@ class MotionView(ViewportBase):
         self.drag_point = event.position()
 
     def mouseReleaseEvent(self, event):
-        edit = self.first_person_camera_edit
+        edit = self.camera_edit or self.first_person_camera_edit
         if edit is not None:
             edit.drag = None
         self.drag_point = None
@@ -534,7 +538,7 @@ class MotionView(ViewportBase):
             self._camera_update_timer.start(max(1, math.ceil(remaining * 1000)))
 
     def mouseMoveEvent(self, event):
-        edit = self.first_person_camera_edit
+        edit = self.camera_edit or self.first_person_camera_edit
         if edit is not None:
             if edit.drag is not None and event.buttons() & Qt.LeftButton:
                 edit.move(event.position())
@@ -784,7 +788,8 @@ class MotionView(ViewportBase):
                     asset=self.raw_asset['raw_asset']
                     frame=self.native_vertices[index]
                     self.draw_target('single',asset,frame,(asset['key'],index),
-                        (self.body_color.redF(),self.body_color.greenF(),self.body_color.blueF()))
+                        (self.body_color.redF(),self.body_color.greenF(),self.body_color.blueF()),
+                        transform=None if self.camera_edit is None else self.camera_edit.transform)
                     self.mesh_presented_index=index;self.mesh_error=None
                 except Exception as error:self.mesh_error='Cannot render target: '+str(error)
                 finally:painter.endNativePainting()
@@ -808,7 +813,8 @@ class MotionView(ViewportBase):
                 if self.mesh_binding is not None:self.mesh_renderer.bind_skin(self.mesh_binding)
                 self.mesh_renderer.deform(self.mesh_frames[index],(str(self.path),id(self.mesh_frames),index))
                 self.mesh_renderer.draw(*self._paint_camera,self.width(),self.height(),
-                    (self.body_color.redF(),self.body_color.greenF(),self.body_color.blueF()))
+                    (self.body_color.redF(),self.body_color.greenF(),self.body_color.blueF()),
+                    transform=None if self.camera_edit is None else self.camera_edit.transform)
                 self.mesh_presented_index = index
             except Exception as error:
                 self.mesh_error = "Cannot render SMPL-X Mesh: " + str(error)
@@ -980,6 +986,9 @@ class MotionView(ViewportBase):
             joints = self.joints[index, :22]
             # Root trajectory preserves world translation when following the actor.
             trail = self.joints[max(0, index - 90):index + 1, 0].copy() if self.show_trajectory else []
+            if self.camera_edit is not None:
+                joints=self.camera_edit.points(joints)
+                if len(trail):trail=self.camera_edit.points(trail)
             if len(trail):
                 trail[:, 1] = floor + .006
             xy, depth, focal = self.project(joints)
@@ -997,11 +1006,14 @@ class MotionView(ViewportBase):
                     painter.setBrush(shadow)
                     painter.drawEllipse(QRectF(center2d[0] - size, center2d[1] - size * 0.3, size * 2, size * 0.6))
             # Contact discs are behind the actual mesh, so feet occlude them.
-            self.draw_foot_locks(painter,index,joints)
-            if self.show_foot_locks and self.target_frames is not None:
-                self.draw_hand_locks(painter,index,self.target_frames[index])
+            if self.camera_edit is None:
+                self.draw_foot_locks(painter,index,joints)
+                if self.show_foot_locks and self.target_frames is not None:
+                    self.draw_hand_locks(painter,index,self.target_frames[index])
             # Floor arrow indicates the actor's forward direction, independent of camera.
             forward = self.rotations[index,0,:,2].copy() if self.rotations is not None else np.cross(joints[16]-joints[17],joints[12]-joints[0])
+            if self.rotations is not None and self.camera_edit is not None:
+                forward=self.camera_edit.transform[:3,:3]@forward
             forward[1] = 0
             forward /= max(np.linalg.norm(forward), 1e-7)
             root = np.array([joints[0, 0], floor + .012, joints[0, 2]])
@@ -1020,16 +1032,17 @@ class MotionView(ViewportBase):
             painter.drawText(QRectF(18, ui_px(39), self.width() - 36, ui_px(20)), Qt.AlignLeft, f"Frame {index + 1} / {len(self.joints)}")
             painter.drawText(QRectF(18, ui_px(60), self.width() - 36, ui_px(20)), Qt.AlignLeft,
                              f"X {joints[0, 0]:+.2f}   Z {joints[0, 2]:+.2f} m")
-        edit = self.first_person_camera_edit
+        edit = self.camera_edit or self.first_person_camera_edit
         if self.show_cameras or edit is not None:
             from .camera_tracks import at,geometry
             for camera,trail in self.camera_records:
                 scene_time = self.scene_time if edit is None else camera["start"]
                 matrix=at(camera,scene_time,self.camera_translation_scale)
                 if matrix is None:continue
-                edges,origin=geometry(camera,matrix,time=scene_time)
                 if edit is not None:
-                    edges, origin, trail = edit.points(edges), edit.points(origin), edit.points(trail)
+                    matrix=matrix@np.linalg.inv(edit.transform)
+                    trail=edit.points(trail)
+                edges,origin=geometry(camera,matrix,time=scene_time)
                 lines3d(edges,'#ffae42',1.4)
                 if len(trail)>1:lines3d(np.stack((trail[:-1],trail[1:]),axis=1),'#a48250',1.)
                 xy,z,_=self.project(origin)
@@ -1037,7 +1050,7 @@ class MotionView(ViewportBase):
                     painter.setPen(QColor(theme_color('#ffcc82')));painter.drawText(QPointF(xy[0]+5,xy[1]-5),camera['name'])
             if self.camera_message:
                 painter.setPen(QColor(theme_color('#e8c38d')));painter.drawText(self.rect().adjusted(18,125,-18,-18),Qt.AlignTop|Qt.TextWordWrap,self.camera_message)
-        characters_drawn=self.draw_characters(painter)
+        characters_drawn=self.draw_characters(painter) if self.camera_edit is None else False
         # Final independent depth layer: exported bones stay above characters,
         # with the same ordering whether Bone Overlay was on or off previously.
         self.draw_bones(painter,bone_actors)

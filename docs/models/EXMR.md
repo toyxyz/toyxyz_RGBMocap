@@ -51,6 +51,10 @@ while its runtime and other weights stay separate. See [model download and reuse
 Camera and smoothing changes take effect on **Reconstruct 3D**, not on
 **Apply Correction**. Existing projects retain saved settings.
 
+After reconstruction, use **Adjust Camera** under **Camera** to fix a saved
+single-person take with a consistent tilt or height error. See the
+[manual camera controls and screenshot](../USER_GUIDE.md#adjust-the-camera-and-motion-together).
+
 ## Capture and export
 
 1. Select ExMR and use **File > Open Video**. Trim the **Video** track as needed.

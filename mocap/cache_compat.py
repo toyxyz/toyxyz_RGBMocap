@@ -20,10 +20,17 @@ def discovery_identity(path):
     return DISCOVERY_STORAGE_COMPAT.get(digest,digest)
 
 COMPATIBLE_CODE = {
+    'flow_export.py': {'e2af2c1ab04f09af16e15be5b5c8238c4950ea16fafef2e4f9be5580b02cde8c': 'c45358ee2277c2eadd8effea503a6b12d47fa14ed93ca12a3561ef003316c128'},
+    # Opt-in camera placement has its own result signature. Unadjusted take
+    # previews produced by these exact previous implementations remain valid.
+    'correction.py': {
+        '7b25e1eb57ed810bdf995a918d7b7633e7e558c25f982ba273f7d64783105ec3': 'af842335ab58b275103d7ebc8d01bfe33a2c983b2f9c3a1731bb57a7f8942a8a',
+    },
     # Shared BVH channel writer extraction leaves the legacy 52-bone bytes identical.
     'source_bvh.py': {'8a46d9ba006cc897315e0229ea2fb4bf87fdb26bf549429836d1ed25d1f45578': '32b4a9e017196efe67d538aa38670921d134d5a088ce4a0f7af5e2c3ec7afc21'},
     'source_surface.py': {'2dc605a8d8381e11439200ed3885ab3d7208e76790c394ecd693b16963bab0fc': 'fbe6b1dd944e63b337d683a738e9a5a5be7e14a4c48718dde0820f1d37e7dfbb'},
     'mixamo_data.py': {
+        'a6d8e9a4dfd89d9b4f9103b23be2ad558e55e1831094954a6e2a03cb0f62940a': '6293c315aa11ab0bee8481d004bb77e0ffc1d05a193b40b29c2dd342ae511529',
         # Project relocation changes path resolution only; fitting is unchanged.
         'e256fdca2b356c1002d011f85942529e6af16d84631985d9b303c3c938196eb6': 'fa10d8fbd61e8a6946038491abe23409ee34ffda0efbe0d5a093275de44dbd40',
         '92e16a81406a5ea8a9453db53a3dbc38eb8869e0b8ac294704d0f1252c510be5': '707e3e2e86c55aa5f468b0801ce02af637dbafec0fc0638f5c3771cadda42549',

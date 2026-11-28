@@ -15,7 +15,8 @@ def draw_faces(view, actors, lines3d):
         native=view.native_vertices is not None
         asset=view.raw_asset.get('raw_asset') if native and view.raw_asset else view.mesh_asset
         frames=view.native_vertices if native else view.mesh_frames
-        entries=[(None,view.path.parent,view.index,frames,asset,native,None)]
+        edit=view.camera_edit
+        entries=[(None,view.path.parent,view.index,frames,asset,native,None if edit is None else edit.transform)]
     else:
         entries=[]
         for take,frame in actors:

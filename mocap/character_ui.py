@@ -243,9 +243,9 @@ class CharacterWorkspace:
                  animation=folder,result=self.active_result,source_name=source['name'],takes=source['takes'])
         self.start_character_job(job)
 
-    def prepare_character_refresh(self,jobs):
+    def prepare_character_refresh(self,jobs, camera_changed=False):
         from .retarget.refresh import correction_refreshes
-        self.character_refresh_queue=correction_refreshes(self.characters,jobs,self.project)
+        self.character_refresh_queue=correction_refreshes(self.characters,jobs,self.project,camera_changed=camera_changed)
         self.character_refresh_total=len(self.character_refresh_queue)
         ids={p['id'] for p in self.character_refresh_queue}
         if ids:

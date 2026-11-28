@@ -14,7 +14,8 @@ VERSION=1
 
 def code_identity():
     from .paths import ROOT
-    return {name:sha256(ROOT/'mocap'/name) for name in
+    from .resource_cache import code_hash
+    return {name:(code_hash if name=='flow_correction.py' else sha256)(ROOT/'mocap'/name) for name in
         ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py')}
 
 
@@ -87,6 +88,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     from .correction_settings import effective_options
     from .scene_floor import binding,receipt_matches
     from .foot_contacts import read_edit,contact_revision
+    from .camera_alignment import read as read_alignment
     project=Path(project);kind='corrected_initial';started=time.monotonic()
     if result!=kind:raise ValueError('FlowHMR supports original or corrected original motion only')
     if not result_is_current(project,'initial'):raise ValueError('FlowHMR source is incomplete or outdated. Reconstruct it first.')
@@ -97,6 +99,13 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     options=effective_options(project,state)
     params,geometry,roots,quats,probabilities=motion_geometry(project);n=len(roots)
     shared=binding(project,state,None);floor=shared['floor'] if shared else None if options['auto_floor'] else options['floor']
+    alignment=read_alignment(project)
+    if alignment is not None:
+        transform=np.asarray(alignment)
+        rotation,offset=transform[:3,:3],transform[:3,3]
+        roots=(roots@rotation.T+offset).astype(np.float32)
+        orientation=Rotation.from_matrix(rotation)*Rotation.from_quat(quats[:,0][:,[1,2,3,0]])
+        quats[:,0]=orientation.as_quat()[:,[3,0,1,2]]
     context=dict(frames=n,fps=fps,sources=sources)
     ranges,revision,warning=read_edit(project,'initial',context)
     hand_ranges=ranges[2:] if ranges is not None and len(ranges)==4 else None
@@ -129,7 +138,11 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     if n>1:
         for joint in ((1,2,4,5,7,8) if report['contacts'] else ()) + ((13,14,16,17,18,19,20,21) if report['hand_lock']['contacts'] else ()):
             output['rot6d'][0,:,joint]=torch.from_numpy(matrices[:,joint,:,:2].reshape(n,6).astype(np.float32))
-        if report['contacts']:output['trans'][0]=torch.from_numpy((out_root-geometry.rest[0]).astype(np.float32))
+        if report['contacts']:
+            # Publish the corrected root in native space. The export stage applies
+            # the alignment once to both corrected and uncorrected previews.
+            native_root=(out_root-offset)@rotation if alignment is not None else out_root
+            output['trans'][0]=torch.from_numpy((native_root-geometry.rest[0]).astype(np.float32))
     output['body_rot6d']=output['rot6d'][:,:,1:];output['root_rot6d']=output['rot6d'][:,:,0]
     # Derived upstream diagnostic fields are not valid after contact IK.
     for key in ('local_joints_positions','smooth_root_pos','pelvis_world'):output.pop(key,None)
@@ -149,13 +162,15 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     finally:temporary.unlink(missing_ok=True)
     current=json.loads((project/'project.json').read_text(encoding='utf-8'))
     if (any(file_stat(project/k)!=v for k,v in sources.items()) or file_stat(model)!=model_stamp or
-        contact_revision(project,'initial')!=revision or current['fps']!=fps or effective_options(project,current)!=options or not receipt_matches(project,current,shared)):
+        contact_revision(project,'initial')!=revision or current['fps']!=fps or effective_options(project,current)!=options
+        or not receipt_matches(project,current,shared) or read_alignment(project)!=alignment):
         raise ValueError('Correction inputs changed while processing. Apply Correction again.')
     report.update(source='initial',model_key='smplh',model_stat=model_stamp,options=options,contact_revision=revision,
         output_stat=file_stat(project/(kind+'.pt')),contacts_stat=file_stat(archive),segment_count=len(segments),
         adapter_version=VERSION,code=code_identity(),backend_sha256=sha256(Path(backend().__file__)),elapsed=time.monotonic()-started,
         contact_input='FlowHMR regressed L ankle/toe, R ankle/toe values clipped to [0,1]; not sigmoid logits')
     if shared:report['shared_floor']=shared
+    if alignment is not None:report['camera_alignment']=alignment
     atomic_json(project/(kind+'_sources.json'),sources);atomic_json(project/(kind+'_correction.json'),report)
     finish_update(project,kind,'correct')
     atomic_json(project/'correction_report.json',dict(version=VERSION,results={kind:report},elapsed=report['elapsed']))

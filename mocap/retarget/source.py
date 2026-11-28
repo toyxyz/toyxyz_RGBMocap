@@ -68,6 +68,8 @@ def prepare(project,kind,out):
         else:native=R.from_rotvec(np.concatenate([arrays[0].reshape(n,1,3),arrays[1].reshape(n,21,3)],1).reshape(-1,3)).as_matrix().reshape(n,22,3,3)
     for j,p in enumerate(PARENTS):
         if p>=0:native[:,j]=native[:,p]@native[:,j]
+    if info.get('camera_alignment') is not None:
+        native=np.asarray(info['camera_alignment'])[:3,:3]@native
     native=R.from_matrix(native.reshape(-1,3,3)).as_matrix().reshape(n,22,3,3)
     vertices=body['v_template']+np.einsum('vck,k->vc',body['shapedirs'][:,:,:len(beta)],beta)
     neutral=body['J_regressor']@vertices;weights=body['weights']

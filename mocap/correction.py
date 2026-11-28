@@ -585,7 +585,9 @@ def run(project,emit,result):
     if group is not None:ensure_config(group)
     options=effective_options(project,manifest)
     shared=binding(project,manifest,body)
-    transform=np.asarray(shared['local_to_shared']) if shared else np.eye(4)
+    from .camera_alignment import read as read_alignment
+    alignment=read_alignment(project)
+    transform=np.asarray(shared['local_to_shared'] if shared else alignment) if (shared or alignment is not None) else np.eye(4)
     shared_rotation,shared_translation=transform[:3,:3],transform[:3,3]
     preset=options['preset']
     floor=None if options.get('auto_floor',True) else float(options.get('floor',0))
@@ -625,7 +627,7 @@ def run(project,emit,result):
                 for start in range(0,n,128):
                     end=min(n,start+128)
                     rv=torch.cat((params['global_orient'][start:end,None],params['body_pose'][start:end].reshape(-1,21,3)),1).numpy()
-                    if shared:
+                    if shared or alignment is not None:
                         matrices=Rotation.from_rotvec(rv.reshape(-1,3)).as_matrix().reshape(-1,22,3,3)
                         matrices[:,0]=shared_rotation@matrices[:,0]
                         quats[start:end]=Rotation.from_matrix(matrices.reshape(-1,3,3)).as_quat().reshape(-1,22,4)[...,[3,0,1,2]]
@@ -640,6 +642,7 @@ def run(project,emit,result):
                 report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
                 report['contact_revision']=contact_revision
                 if shared:report['shared_floor']=shared
+                if alignment is not None:report['camera_alignment']=alignment
                 if contact_warning:report['warning']=' '.join(filter(None,(report['warning'],contact_warning)))
                 pose=array('pose',(n,22,3));translation=array('translation',(n,3))
                 after=array('after-sole',(n,4,3))
@@ -699,7 +702,8 @@ def run(project,emit,result):
         current=json.loads((project/'project.json').read_text(encoding='utf-8'))
         if (any(file_stat(project/name)!=stamp for name,stamp in sources.items()) or file_stat(model)!=model_stamp
                 or saved_contact_revision(project,base)!=contact_revision or current.get('fps',30)!=fps
-                or effective_options(project,current)!=options or not receipt_matches(project,current,shared)):
+                or effective_options(project,current)!=options or not receipt_matches(project,current,shared)
+                or read_alignment(project)!=alignment):
             raise ValueError('Correction inputs changed while processing. Apply Correction again.')
         atomic_json(project/f'{kind}_sources.json',sources)
         report['source']=base;report['options']=options
