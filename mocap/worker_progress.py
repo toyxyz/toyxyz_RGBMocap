@@ -46,6 +46,9 @@ def main():
     if stage in ('copy_bvh','save_fbx'):
         from .source_export_worker import main as save_main
         return save_main(emit)
+    if stage=='flow_prompthmr_gravity':
+        from .prompthmr_gravity_worker import main as gravity_main
+        return gravity_main(emit)
     if stage=='flow_mamma_gravity':
         from .mamma_gravity_worker import main as gravity_main
         return gravity_main()

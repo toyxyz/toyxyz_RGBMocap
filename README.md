@@ -103,6 +103,7 @@ you use them, after the base installation:
 | --- | --- | --- |
 | MAMMA | `Setup_MAMMA.cmd` | [MAMMA guide](docs/MAMMA.md) |
 | PromptHMR | `Setup_PromptHMR.cmd` | [PromptHMR guide](docs/models/PROMPTHMR.md) |
+| FastCam for PromptHMR (optional) | `Setup_FastCam.cmd` or the option in PromptHMR setup | [FastCam setup and sample](docs/models/PROMPTHMR.md#optional-fastcam-world-correction) |
 | GEM-X | `Setup_GEMX.cmd` | [GEM-X guide](docs/models/GEMX.md) |
 | ViDiHand2 (experimental) | `Setup_ViDiHand2.cmd` (requires Git, reuses FlowHMR) | [ViDiHand2 setup and troubleshooting](docs/FIRST_PERSON_ARMS.md#local-runtime-setup) |
 

@@ -253,6 +253,8 @@ def reconstruct(args, report):
     from .offline_jobs import DEDICATED, reconstruct as reconstruct_dedicated
 
     check_camera_refinement(args)
+    if getattr(args, 'gravity', None) is not None and args.model != 'prompthmr':
+        raise ValueError('--gravity applies to PromptHMR.')
     video = args.video.resolve(strict=True)
     if args.model in DEDICATED:
         if args.find_only:

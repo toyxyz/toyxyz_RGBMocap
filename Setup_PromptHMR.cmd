@@ -18,12 +18,17 @@ echo plus 1.55 GiB for the two camera models obtained separately in Model Manage
 set "phmr_camera="
 choice /c YN /n /m "Prepare moving-camera support as well? [Y/N] "
 if errorlevel 1 if not errorlevel 2 set "phmr_camera=--camera"
+echo Optional FastCam uses the existing PromptHMR models and requires Git on PATH.
+echo Review https://github.com/chien90190/worldhmr-fastcam/blob/9a51161def35034bd31e27e9e78105bdab0e3ff2/LICENSE
+set "phmr_fastcam="
+choice /c YN /n /m "I agree to the FastCam license and want to install FastCam. [Y/N] "
+if errorlevel 1 if not errorlevel 2 set "phmr_fastcam=--fastcam"
 if not exist "runtime\python.exe" (
   echo Run install.cmd first.
   pause
   exit /b 1
 )
-"runtime\python.exe" -I -X utf8 -B tools\setup_prompthmr.py --accept-licenses %phmr_camera%
+"runtime\python.exe" -I -X utf8 -B tools\setup_prompthmr.py --accept-licenses %phmr_camera% %phmr_fastcam%
 set "phmr_result=%errorlevel%"
 pause
 exit /b %phmr_result%

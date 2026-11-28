@@ -26,6 +26,13 @@ provider terms. Compatibility adapters do not relicense those sources or remove
 AGPL obligations. Neither camera weights nor compiled extensions are checked into
 this repository. See the [PromptHMR camera guide](docs/models/PROMPTHMR.md#moving-camera-setup-and-behavior).
 
+PromptHMR's experimental FastCam option retrieves verified optimizer files from
+[WorldHMR-FastCam](https://github.com/chien90190/worldhmr-fastcam) under its
+[research license](https://github.com/chien90190/worldhmr-fastcam/blob/9a51161def35034bd31e27e9e78105bdab0e3ff2/LICENSE).
+The optional setup downloads verified source files directly from upstream after
+the user reviews and accepts the license. RGB MoCap includes the integration adapter.
+See the [FastCam setup guide](docs/models/PROMPTHMR.md#optional-fastcam-world-correction).
+
 
 Character import, baking and portable scene export use a separate, unmodified Blender 4.5 LTS runtime
 (GPL; bundled license and source information in `runtime_character`). The scoped

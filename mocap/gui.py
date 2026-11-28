@@ -699,7 +699,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                 required.update(MODEL_KEYS)
         if tool.key=='flowhmr' and self.flow_sampling.currentData()==-1:required.discard('flow_vggt')
         if tool.key=='mamma' and self.mamma_camera_mode.currentData()=='manual':required.difference_update(('flow_vggt','pear_geocalib'))
-        if tool.key=='prompthmr' and self.prompthmr_camera.currentData()=='moving':required.update(STAGE_REQUIREMENTS['prompthmr_camera_assets'])
+        if tool.key=='prompthmr':
+            from .prompthmr_models import required_keys
+            required = set(required_keys(self.prompthmr_options()))
         if tool.key=='vidihand2' and self.first_person_camera.currentData()=='automatic':
             required.update(STAGE_REQUIREMENTS['flow_camera'])
         unavailable = [BY_KEY[key] for key in sorted(required) if not ready(BY_KEY[key])]

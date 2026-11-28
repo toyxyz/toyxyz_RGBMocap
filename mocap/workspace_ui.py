@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QComboBox, QCheckBox,
     QVBoxLayout, QHBoxLayout, QGroupBox, QSplitter,
-    QSpinBox, QDoubleSpinBox, QProgressBar, QTextEdit, QMessageBox, QSizePolicy, QStackedWidget, QApplication, QDialog)
+    QSpinBox, QDoubleSpinBox, QProgressBar, QTextEdit, QMessageBox, QSizePolicy, QStackedWidget, QApplication, QDialog, QStyle)
 from .viewer import VideoView, MotionView
 from .timeline import TimelineSlider
 from .motion_tools import MOTION_TOOLS
@@ -73,6 +73,20 @@ class SettingsStack(QStackedWidget):
         return page.minimumSizeHint() if page else QSize(0,0)
 
 
+def fit_model_sidebar(window):
+    scroll = window.settings_scroll
+    sidebar = window.appearance_sidebar
+    margins = sidebar.layout().contentsMargins()
+    scroll_bar = max(scroll.verticalScrollBar().sizeHint().width(),
+                     scroll.style().pixelMetric(QStyle.PM_ScrollBarExtent, None, scroll))
+    content = scroll.widget()
+    required = max(content.minimumWidth(), content.minimumSizeHint().width())
+    required += margins.left() + margins.right() + scroll_bar + 2 * scroll.frameWidth()
+    minimum = max(ui_px(235), required)
+    sidebar.setMaximumWidth(max(ui_px(330), minimum))
+    sidebar.setMinimumWidth(minimum)
+
+
 def resize_appearance_controls(window):
     window.slider.refresh_appearance()
     window.timeline_panel.setMinimumHeight(ui_px(260))
@@ -80,8 +94,7 @@ def resize_appearance_controls(window):
     window.play_button.setFixedWidth(ui_px(34))
     window.play_button.setIconSize(QSize(ui_px(16), ui_px(16)))
     window.frame_number.setMinimumWidth(ui_px(70))
-    window.appearance_sidebar.setMaximumWidth(ui_px(330))
-    window.appearance_sidebar.setMinimumWidth(ui_px(235))
+    fit_model_sidebar(window)
     window.log.setMaximumHeight(ui_px(110))
 
 
@@ -364,7 +377,7 @@ def build_workspace(w):
     scroll.setObjectName("modelSettings")
     scroll.viewport().setObjectName("modelSettingsViewport")
     scroll.setWidgetResizable(True)
-    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
     content=QWidget();content_layout=QVBoxLayout(content)
     content_layout.setContentsMargins(4,4,4,8)
     content_layout.setSpacing(10)
@@ -706,6 +719,7 @@ def build_workspace(w):
     w.model_actions.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     side_layout.addWidget(w.model_actions)
     w.settings_scroll=scroll
+    scroll.contentLayoutChanged.connect(lambda: fit_model_sidebar(w))
     w.model_choice.currentIndexChanged.connect(w.select_model)
     # Connected after select_model so a refused pick is already reverted.
     w.model_choice.currentIndexChanged.connect(w.remember_model_pick)

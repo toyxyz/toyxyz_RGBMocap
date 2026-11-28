@@ -143,7 +143,7 @@ MANUAL_INSTRUCTIONS = {
 MANUAL_INSTRUCTIONS.update(MAMMA_INSTRUCTIONS)
 MANUAL_INSTRUCTIONS.update(PHMR_INSTRUCTIONS)
 MANUAL_INSTRUCTIONS['pear_geocalib'] = (
-    'MAMMA uses GeoCalib for automatic background gravity before 3D fitting. '
+    'Shared by MAMMA automatic calibration and the PromptHMR GeoCalib camera choices. '
     'Download geocalib-pinhole.tar from the official v1.0 release and import it here. '
     'Code: Apache-2.0. Checkpoint: CC BY 4.0. See the official GeoCalib LICENSE-WEIGHTS.'
 )

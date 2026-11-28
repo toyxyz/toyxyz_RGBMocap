@@ -14,6 +14,7 @@ def runtime_panel(parent):
             from .prompthmr_camera_runtime import configuration as camera_configuration
             camera_configuration();label.setText(label.text()+'\nMoving camera support: Ready')
         except (OSError,ValueError,RuntimeError):label.setText(label.text()+'\nMoving camera support: Optional setup')
+        label.setText(label.text()+'\nGeoCalib choices use the shared Scene Gravity / GeoCalib file and do not require SPEC CamCalib.')
     except (OSError,ValueError,RuntimeError) as error:
         label.setText('PromptHMR runtime: Setup required');label.setToolTip(str(error));set_appearance_style(label, 'color:#ffb45c')
     button=QPushButton('Runtime Setup...');button.setToolTip('Show separate runtime setup, disk space and license requirements. Weights are prepared below.')

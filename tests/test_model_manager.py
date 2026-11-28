@@ -44,7 +44,7 @@ class InstalledModelTests(unittest.TestCase):
         self.assertIn('vidihand2', users['mano_right'])
         self.assertEqual(catalog['vidihand2'], {
             'vidihand2_vdm', 'vidihand2_projector', 'mano_right', 'flow_vggt'})
-        self.assertEqual(users['pear_geocalib'], ('mamma',))
+        self.assertEqual(users['pear_geocalib'], ('mamma', 'prompthmr'))
         self.assertTrue({'pear', 'pear_geometry', 'pear_yolo'}.isdisjoint(users))
         self.assertEqual(set(users['sam31_people']), {'flowhmr', 'exmr', 'gvhmr'})
 

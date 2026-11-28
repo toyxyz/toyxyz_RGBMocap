@@ -46,6 +46,7 @@ def parser():
     rec.add_argument('--start', type=float)
     rec.add_argument('--end', type=float)
     rec.add_argument('--camera', choices=('static', 'moving'))
+    rec.add_argument('--gravity', choices=('spec', 'geocalib'), help='PromptHMR world vertical estimator.')
     rec.add_argument('--smoothing', action=argparse.BooleanOptionalAction)
     rec.add_argument('--correction', action=argparse.BooleanOptionalAction)
     rec.add_argument('--rife', action=argparse.BooleanOptionalAction)

@@ -178,6 +178,7 @@ Use **Model Manager** for the selected model and add-ons. Automatic download may
 | `install.cmd` | Base GUI, ExMR/FlowHMR/GVHMR and supported add-ons, MAMMA camera alignment support, Blender, FFmpeg, native correction | See the base installation guide; no PromptHMR/MAMMA native build |
 | `Setup_MAMMA.cmd` | Optional independent MAMMA runtime | VS 2022 C++ tools/Windows SDK, CUDA Toolkit 12.8, provider license review |
 | `Setup_PromptHMR.cmd` | Optional independent PromptHMR runtime | Same build tools, separate provider license review; MAMMA/SDF not required |
+| `Setup_FastCam.cmd` | Optional PromptHMR world optimization | Git on PATH and separate license acceptance. Can also be selected in PromptHMR setup. |
 | `Setup_GEMX.cmd` | Optional GEM-X Windows runtime | Reuses the pinned ExMR CPython and compatible CUDA DLLs, keeps its own inference packages, verifies CUDA. No compiler required. |
 | `Setup_SAM31.cmd` | Optional SAM 3.1 Find person tracker for ExMR, FlowHMR and GVHMR on Windows | Base ExMR profile, Git, internet, upstream terms review and NVIDIA CUDA with native bfloat16. Uses pinned wheels and a separate overlay. |
 | `Setup_ViDiHand2.cmd` | Optional first-person tracking source | Installed FlowHMR profile, Git on PATH, Internet access for the source and working CUDA BF16 attention. Checkpoints are managed separately. |
@@ -353,6 +354,22 @@ hands instead of the invalid 120-degree conversion. Preserve body/root/wrist
 motion and the native raw result. Older published finger poses need Reconstruct
 3D with a verified inference cache; Prepare Preview alone does not republish them. Optional contact
 correction is a subsequent intentional pose change. Preserve other runtimes.
+
+### PromptHMR GeoCalib and FastCam
+
+The two GeoCalib variants use the verified shared camera-alignment support and
+`pear_geocalib` checkpoint. The SPEC variants retain CamCalib. Moving Camera
+uses DroidCalib and Metric3D with either gravity source.
+
+FastCam is an optional world stage for PromptHMR. The setup saves the pinned
+license hash after opt-in, and `install.cmd` and `update.cmd` verify or repair
+that managed source after committing the base runtime. A license change needs
+a new confirmation. A verified earlier managed copy can be adopted. Report
+an optional repair failure in `.setup/git-components.json` and keep the base
+installation ready. Keep the native PromptHMR result as the default, preserve
+previous generations on failure, and verify pose cache reuse only for matching
+video, trim, people, camera, gravity, model and runtime inputs.
+[PromptHMR guide](models/PROMPTHMR.md#optional-fastcam-world-correction)
 
 ### PromptHMR moving-camera extension
 

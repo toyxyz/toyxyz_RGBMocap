@@ -24,7 +24,10 @@ more VRAM than the Default tracker. See [measured VRAM](SAM31.md#vram-use).
 MAMMA detects and matches people across views during reconstruction; its
 **Find person** button is hidden.
 PromptHMR also tracks people during reconstruction. It defaults to two people
-and Interaction Prompt on; see its guide for setup and fixed-camera limits.
+and Interaction Prompt on. Its camera list offers optional
+[GeoCalib gravity](PROMPTHMR.md#geocalib-gravity-options), and
+[FastCam World Correction](PROMPTHMR.md#optional-fastcam-world-correction)
+can refine the shared world trajectories after reconstruction.
 For manual MAMMA cameras, see the [calibration format and JSON example](../MAMMA.md#manual-cameras).
 Automatic MAMMA cameras combine VGGT-Omega placement with GeoCalib background
 vertical direction before 3D fitting; both checkpoints appear in its Model Manager.

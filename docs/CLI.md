@@ -24,7 +24,7 @@ and [model guides](models/README.md) for setup and required files.
 | `flowhmr` | Static or moving camera, automatic or explicit camera sampling, Fast SAM and HaMeR finger refinement. |
 | `gvhmr` | Fixed camera, with optional HTD, FootMR and HandFlow. |
 | `gemx` | Native SOMA reconstruction and motion correction in the dedicated runtime. |
-| `prompthmr` | People count, interaction and camera mode. Moving camera requires the optional PromptHMR camera runtime. |
+| `prompthmr` | People count, interaction, camera mode and `--gravity spec` or `--gravity geocalib`. Moving camera requires the optional camera runtime. |
 | `mamma` | Synchronized camera views with repeated `--camera-video`. Supply saved camera calibration with `--calibration`, or use automatic alignment. |
 
 Run ViDiHand2 reconstruction in the desktop workspace. Its checkpoints

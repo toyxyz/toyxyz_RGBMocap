@@ -1,12 +1,14 @@
 """Persistent PromptHMR downloads; inference intermediates stay per generation."""
 from pathlib import Path
 import itertools
+import json
 import os
 import shutil
 import uuid
 
 from .paths import HOME
-from .storage import sha256
+from .result_artifacts import file_stat
+from .storage import atomic_json, sha256
 
 # The installed torchvision DEFAULT weights (the hash prefix is in its URL).
 DEEPLAB = 'deeplabv3_resnet50_coco-cd0a2569.pth'
@@ -34,14 +36,79 @@ DEFAULT_VIDEO_PREPARATION = {
 }
 
 
-def default_video_code_hash(path):
+# FastCam routing and reusable intermediates preserve the prior RIFE pipeline.
+FASTCAM_BASELINE = {
+    '443697253bbe9512f15e004ea9848465a1d0dc58d6dad459f41c0ba9b2c32a3f':
+    'c10d084216bf4313650407d8ad416de8aa02f809b398cef75849e7c30f3d883d',
+    '489b0a8a470941b9802c7b933a459cbe3d0251e6b4cbfd5b9c5862051ab4ff59':
+    'c10d084216bf4313650407d8ad416de8aa02f809b398cef75849e7c30f3d883d',
+    'e737a47bdd5b568bc444b94c00415362c69d52898ac33575f6e3da70cc6a5d71':
+    'c10d084216bf4313650407d8ad416de8aa02f809b398cef75849e7c30f3d883d',
+}
+
+
+def rife_video_code_hash(path):
     digest = sha256(path)
+    return FASTCAM_BASELINE.get(digest, digest) if path.name == 'prompthmr_pipeline.py' else digest
+
+
+def default_video_code_hash(path):
+    digest = rife_video_code_hash(path)
     return DEFAULT_VIDEO_PREPARATION.get(digest, digest) if path.name == 'prompthmr_pipeline.py' else digest
 
 
 def inference_code_hash(path):
     digest = default_video_code_hash(path)
     return PIPELINE_CACHE_ONLY.get(digest, digest) if path.name == 'prompthmr_pipeline.py' else digest
+
+
+POSE_FILES = ('input.mp4', 'media.json', 'camera-motion.pkl')
+
+
+def write_pose_receipt(work, pose_key):
+    stamps = {name: file_stat(work / name) for name in POSE_FILES}
+    atomic_json(work / 'pose-ready.json', dict(key=pose_key, outputs=stamps))
+
+
+def verified_pose(work, pose_key):
+    try:
+        receipt = work / 'pose-ready.json'
+        if receipt.resolve().parent != work.resolve() or receipt.stat().st_size > 4096:
+            return False
+        stamps = {}
+        for name in POSE_FILES:
+            path = work / name
+            if path.resolve().parent != work.resolve():
+                return False
+            stamps[name] = file_stat(path)
+        return json.loads(receipt.read_text(encoding='utf-8')) == dict(key=pose_key, outputs=stamps)
+    except (OSError, ValueError):
+        return False
+
+
+def reuse_pose(work, pose_key):
+    if verified_pose(work, pose_key):
+        return True
+    for source in child_directories(work.parent, 512):
+        if source == work or not source.name.startswith(pose_key) or not verified_pose(source, pose_key):
+            continue
+        stamps = {name: file_stat(source / name) for name in POSE_FILES}
+        for name in POSE_FILES:
+            target = work / name
+            temporary = target.with_name(f'{target.name}.{uuid.uuid4().hex}.tmp')
+            try:
+                try:
+                    os.link(source / name, temporary)
+                except OSError:
+                    shutil.copy2(source / name, temporary)
+                os.replace(temporary, target)
+            finally:
+                temporary.unlink(missing_ok=True)
+        if not verified_pose(source, pose_key) or any(file_stat(work / k) != v for k, v in stamps.items()):
+            raise ValueError('Cached PromptHMR pose changed during reuse. Previous motion was preserved.')
+        write_pose_receipt(work, pose_key)
+        return True
+    return False
 
 
 def valid_deeplab(path):

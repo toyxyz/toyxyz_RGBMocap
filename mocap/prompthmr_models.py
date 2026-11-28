@@ -110,6 +110,7 @@ LINKS = {'phmr_checkpoint': 'data/pretrain/phmr/checkpoint.ckpt',
  'phmr_video': 'data/pretrain/phmr_vid/prhmr_release_002.ckpt',
  'phmr_video_config': 'data/pretrain/phmr_vid/prhmr_release_002.yaml'}
 KEYS = tuple(LINKS)
+GEO_CALIB_KEY = 'pear_geocalib'
 CAMERA_ASSETS = (
  dict(key='phmr_droidcalib',name='Moving Camera / DroidCalib',relative='prompthmr/pretrain/droidcalib.pth',
       url='https://github.com/boschresearch/DroidCalib',minimum_bytes=16049525,
@@ -123,6 +124,17 @@ CAMERA_ASSETS = (
 CAMERA_LINKS={'phmr_droidcalib':'data/pretrain/droidcalib.pth'}
 CAMERA_KEYS=tuple(a['key'] for a in CAMERA_ASSETS)
 ASSETS += CAMERA_ASSETS
+
+
+def required_keys(options):
+    keys = KEYS
+    if options.get('gravity') == 'geocalib':
+        keys = tuple(key for key in keys if key != CAMCALIB_KEY) + (GEO_CALIB_KEY,)
+    if options.get('camera') == 'moving':
+        keys += CAMERA_KEYS
+    return keys
+
+
 INSTRUCTIONS = {a["key"]: "Review the official PromptHMR non-commercial license. Download the exact file from the official source, then Import it into this row. Google Drive may require a manual browser download." for a in ASSETS}
 INSTRUCTIONS.update({key:'Optional: required only for Moving Camera (DroidCalib + Metric3D). Run Setup_PromptHMR.cmd and choose camera support. Download/Import the exact verified file. Fixed Camera does not require it.' for key in CAMERA_KEYS})
 INSTRUCTIONS[CAMCALIB_KEY] = (
@@ -130,6 +142,7 @@ INSTRUCTIONS[CAMCALIB_KEY] = (
     '2. If access fails, download spec-github-data.zip from the official SPEC archive link. '
     'Open the ZIP and extract the checkpoint at the path shown below.\n'
     '3. Click Import in this row and select the .ckpt file.\n'
+    'Required for the SPEC camera choices. GeoCalib camera choices use Scene Gravity / GeoCalib.\n'
     'Review the PromptHMR and SPEC license terms before using the checkpoint.'
 )
 
