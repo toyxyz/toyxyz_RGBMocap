@@ -965,6 +965,7 @@ defaults off. Existing projects retain saved selections.
 | **Correction Mode → Flat Ground** | Use one correction floor for level ground. |
 | **Correction Mode → Multi Level** | Keep contacts at their inferred heights for stairs, slopes and changing levels. The single floor controls are inactive. Terrain geometry is not reconstructed. |
 | **Foot / Hand** | Correct only checked contact types. Disabling one retains its saved timing edits. Hand correction adjusts the arm for support contacts while retaining hand orientation. |
+| **Body** | Body Contact, off by default. Keeps knees, shins, buttocks and elbows that rest on the floor from floating above it or sinking into it, for kneeling, sitting and crawling. The whole body is raised or lowered, then the legs and arms are adjusted; the pelvis, spine, neck and head rotations are not changed. Timing is automatic, follows **Lock Preset** and is not shown in the timeline. Flat Ground only. Off keeps the previous result. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
@@ -981,6 +982,12 @@ hand detection is intended for stable support such as a floor, or raised support
 in Multi Level. Inspect its timing. Hanging poses, object interaction and larger
 animation edits are best handled in a 3D animation editor. Contact detection is
 an estimate and can leave residual sliding or penetration.
+
+Body Contact grounds the lowest knee, shin or buttock of a frame. A knee whose
+foot on the same side is locked has no separate target and can keep a gap; a
+hand or fingers that Hand correction does not plan can end below the floor when
+the body is lowered, as without Body Contact; knee sliding along the floor is
+not reduced. Inspect kneeling and sitting passages after applying it.
 
 ## People, preview and navigation
 

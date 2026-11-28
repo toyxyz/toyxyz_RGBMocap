@@ -68,8 +68,8 @@ affect automatic selection.
 correction when this option is enabled. For an existing result, enable it and
 click **Apply Correction**. You can toggle between the original and corrected
 poses at the same frame. Adjust the Foot and Hand lock intervals in the timeline
-and apply again. Foot is enabled by default and Hand is optional. Flat Ground
-uses one floor, and Multi Level retains individual support heights.
+and apply again. Foot is enabled by default and Hand and Body are optional.
+Flat Ground uses one floor, and Multi Level retains individual support heights.
 
 Automatic timing uses the movement of the SOMA soles and palms. Review the
 intervals where the performer slides deliberately or uses an elevated support.
