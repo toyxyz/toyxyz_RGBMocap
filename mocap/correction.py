@@ -539,7 +539,7 @@ class SoleGeometry:
     the lowest point after FootMR roll. Time windows and vertex count remain
     bounded by the registered body topology, independent of recording length.
     """
-    def __init__(self,body,betas):
+    def __init__(self,body,betas,body_contacts=False):
         self.parents=body.parents.numpy().tolist()
         self.mean=body.pose_mean.numpy().reshape(55,3)
         shaped=body.v_template.numpy()+np.einsum('vci,i->vc',body.shapedirs.numpy(),betas)
@@ -561,24 +561,41 @@ class SoleGeometry:
         self.groups=groups;self.mean_groups=mean_groups;self.ids=np.concatenate(groups)
         self.shaped=shaped[self.ids];self.weights=weights[self.ids]
         self.posedirs=body.posedirs.numpy().reshape(486,-1,3)[:,self.ids].reshape(486,-1)
+        self.body_layout=[]
+        if body_contacts:
+            # Knee / shin / buttock / elbow patches for Body Contact, skinned the same way.
+            from .body_contacts import region_vertices,role_weights
+            regions=region_vertices(shaped,role_weights(weights,self.parents),self.rest[:22])
+            self.body_layout=sorted(regions)
+            ids=np.unique(np.concatenate([regions[k] for k in self.body_layout])) if regions else np.zeros(0,int)
+            self.body_groups=[np.searchsorted(ids,regions[k]) for k in self.body_layout]
+            self.body_skin=(shaped[ids],weights[ids],body.posedirs.numpy().reshape(486,-1,3)[:,ids].reshape(486,-1))
 
     def sample(self,root,quat):
-        n=len(root)
-        rotations=np.tile(Rotation.from_rotvec(self.mean).as_matrix(),(n,1,1,1))
-        rotations[:,:22]=Rotation.from_quat(quat[..., [1,2,3,0]].reshape(-1,4)).as_matrix().reshape(n,22,3,3)
-        posed=self.shaped+((rotations[:,1:]-np.eye(3)).reshape(n,486)@self.posedirs).reshape(n,-1,3)
-        world_r=rotations.copy();joints=np.empty((n,55,3));joints[:,0]=root
-        for j in range(1,55):
-            p=self.parents[j];joints[:,j]=joints[:,p]+np.einsum('tij,j->ti',world_r[:,p],self.rest[j]-self.rest[p])
-            world_r[:,j]=world_r[:,p]@rotations[:,j]
-        translations=joints-np.einsum('tjik,jk->tji',world_r,self.rest)
-        blend=(self.weights@world_r.reshape(n,55,9)).reshape(n,len(self.ids),3,3)
-        vertices=np.einsum('tvij,tvj->tvi',blend,posed)+self.weights@translations
+        vertices=self.skin(root,quat,self.shaped,self.weights,self.posedirs)
         probes=[];offset=0
         for ids,mean_ids in zip(self.groups,self.mean_groups):
             patch=vertices[:,offset:offset+len(ids)];offset+=len(ids)
             value=patch[:,mean_ids].mean(1);value[:,1]=patch[...,1].min(1);probes.append(value)
         return np.stack(probes,1),vertices
+
+    def body_sample(self,root,quat):
+        """Body Contact probes and contact heights [n,K,3], [n,K] in ``body_layout`` order."""
+        from .body_contacts import sample
+        return sample(self.skin(root,quat,*self.body_skin),self.body_groups)
+
+    def skin(self,root,quat,shaped,weights,posedirs):
+        n=len(root)
+        rotations=np.tile(Rotation.from_rotvec(self.mean).as_matrix(),(n,1,1,1))
+        rotations[:,:22]=Rotation.from_quat(quat[..., [1,2,3,0]].reshape(-1,4)).as_matrix().reshape(n,22,3,3)
+        posed=shaped+((rotations[:,1:]-np.eye(3)).reshape(n,486)@posedirs).reshape(n,-1,3)
+        world_r=rotations.copy();joints=np.empty((n,55,3));joints[:,0]=root
+        for j in range(1,55):
+            p=self.parents[j];joints[:,j]=joints[:,p]+np.einsum('tij,j->ti',world_r[:,p],self.rest[j]-self.rest[p])
+            world_r[:,j]=world_r[:,p]@rotations[:,j]
+        translations=joints-np.einsum('tjik,jk->tji',world_r,self.rest)
+        blend=(weights@world_r.reshape(n,55,9)).reshape(n,len(weights),3,3)
+        return np.einsum('tvij,tvj->tvi',blend,posed)+weights@translations
 
 
 def run(project,emit,result):
@@ -635,7 +652,9 @@ def run(project,emit,result):
         if n!=len(probabilities):raise ValueError('Contact and motion frame counts differ')
         if not torch.allclose(params['betas'],params['betas'][:1].expand_as(params['betas']),atol=1e-5,rtol=0):
             raise ValueError('Motion Correction requires one constant actor shape')
-        geometry=SoleGeometry(body,params['betas'][0].numpy())
+        from .body_contacts import enabled as body_enabled
+        geometry=SoleGeometry(body,params['betas'][0].numpy(),body_enabled(options))
+        body_layout=geometry.body_layout
         arrays=[]
         with tempfile.TemporaryDirectory(prefix='.correction-',dir=project) as temporary:
             Path(temporary,'owner.json').write_text(json.dumps({'pid':os.getpid(),'created':psutil.Process().create_time()}))
@@ -644,6 +663,7 @@ def run(project,emit,result):
                     a=np.lib.format.open_memmap(Path(temporary)/(name+'.npy'),mode='w+',dtype=np.float32,shape=shape);arrays.append(a);return a
                 roots=array('root',(n,3));quats=array('quat',(n,22,4));probes=array('sole',(n,4,3))
                 out_roots=array('output-root',(n,3));out_quats=array('output-quat',(n,22,4))
+                if body_layout:body_probes=array('body',(n,len(body_layout),3));body_level=array('body-level',(n,len(body_layout)))
                 for start in range(0,n,128):
                     end=min(n,start+128)
                     rv=torch.cat((params['global_orient'][start:end,None],params['body_pose'][start:end].reshape(-1,21,3)),1).numpy()
@@ -654,12 +674,18 @@ def run(project,emit,result):
                     else:quats[start:end]=Rotation.from_rotvec(rv.reshape(-1,3)).as_quat().reshape(-1,22,4)[...,[3,0,1,2]]
                     roots[start:end]=(params['transl'][start:end].numpy()+geometry.rest[0])@shared_rotation.T+shared_translation
                     probes[start:end]=geometry.sample(roots[start:end],quats[start:end])[0]
+                    if body_layout:body_probes[start:end],body_level[start:end]=geometry.body_sample(roots[start:end],quats[start:end])
+                from .body_contacts import BodyContacts,finish,WARNING
+                plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset) if body_layout else None
                 _,_,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
                     output=(out_roots,out_quats),emit=emit,preset=preset,contact_ranges=contact_ranges,
-                    pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'])
+                    pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],body=plan)
                 from .hand_lock import apply as apply_hands
                 report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_roots,out_quats,geometry.palm_offsets,fps,options['mode'],report['floor'],preset,hand_ranges,options['hand_lock'],emit)
                 report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
+                arms=bool(report['hand_lock']['contacts'])
+                if plan is not None:arms=finish(plan,out_roots,out_quats,report) or arms
+                if options['body_contact'] and options['mode']!='flat':report['warning']=' '.join(filter(None,(report['warning'],WARNING)))
                 report['contact_revision']=contact_revision
                 if shared:report['shared_floor']=shared
                 if alignment is not None:report['camera_alignment']=alignment
@@ -700,7 +726,7 @@ def run(project,emit,result):
                         'A non-contact foot penetrates the correction floor; check floor height and contact timing.')))
                 output=dict(params)
                 output['body_pose']=params['body_pose'].clone()
-                for joint in (1,2,4,5,7,8) + ((13,14,16,17,18,19,20,21) if report['hand_lock']['contacts'] else ()):
+                for joint in (1,2,4,5,7,8) + ((13,14,16,17,18,19,20,21) if arms else ()):
                     output['body_pose'][:,3*(joint-1):3*joint]=torch.from_numpy(np.asarray(pose[:,joint]).copy())
                 output['transl']=torch.from_numpy(np.asarray(translation).copy())
                 begin_update(project,kind,'correct')

@@ -5,7 +5,17 @@ import unittest
 import numpy as np
 
 from mocap import correction
-from mocap.body_contacts import BodyContacts, intervals, taper
+from mocap.body_contacts import (BodyContacts, enabled, intervals, layout_codes, layout_from_codes, role_weights,
+                                 taper)
+from mocap.correction_settings import correction_options
+
+
+def native_backend():
+    try:
+        correction.backend()
+    except (RuntimeError, OSError, ImportError):
+        return False
+    return True
 
 
 def rest_pose():
@@ -84,6 +94,91 @@ class BodyContactsTest(unittest.TestCase):
         n = 20
         target = correction.ground_target(np.full(n, .07), np.ones(n, bool), 0., 30.)
         np.testing.assert_allclose(target, -.07, atol=1e-9)
+
+
+    def test_presets_change_contact_timing(self):
+        rest, root, quat, soles, active, knees = kneel(n=60, knee_height=.08)
+        knees[20:23, :, 1] = .30                      # a three-frame dropout inside the stance
+        frames = {}
+        for preset in ('weak', 'normal', 'strong'):
+            plan = BodyContacts(knees, [('knee', 0), ('knee', 1)], 30., level=knees[..., 1], preset=preset)
+            plan.ground(rest, root, quat, soles, active, np.zeros((60, 3)), 0., 30., 'flat')
+            frames[preset] = sum(plan.report()['contact_frames'].values())
+        self.assertEqual(frames['weak'], 0)            # 8 cm is above the weak knee height
+        self.assertLess(frames['normal'], frames['strong'])
+        self.assertEqual(frames['strong'], 120)        # strong bridges the dropout
+
+    def test_elbow_on_the_floor_becomes_a_wrist_goal(self):
+        rest = rest_pose()
+        n = 30
+        root = np.tile(rest[0] - [0, rest[18, 1] - .03, 0], (n, 1)).astype(np.float32)    # left elbow 3 cm above y = 0
+        quat = np.zeros((n, 22, 4), np.float32)
+        quat[..., 0] = 1
+        joints, _ = correction.fk(rest, root, quat)
+        elbows = joints[:, [18, 19]].astype(np.float64)
+        elbows[:, 1, 1] += .5                           # the right elbow stays up
+        soles = np.zeros((n, 4, 3))
+        plan = BodyContacts(elbows, [('elbow', 0), ('elbow', 1)], 30., level=elbows[..., 1])
+        plan.ground(rest, root, quat, soles, np.ones((n, 2), bool), np.zeros((n, 3)), 0., 30., 'flat')
+        before = quat.copy()
+        self.assertTrue(plan.arm_goals(root, quat, [], 0.))
+        after, _ = correction.fk(rest, root, quat)
+        self.assertLess(after[n // 2, 18, 1], elbows[n // 2, 0, 1] - .01)
+        np.testing.assert_array_equal(quat[:, [0, 3, 6, 9, 12, 15]], before[:, [0, 3, 6, 9, 12, 15]])
+        np.testing.assert_array_equal(quat[:, [1, 2, 4, 5, 7, 8]], before[:, [1, 2, 4, 5, 7, 8]])
+        self.assertGreater(plan.report()['arm_goal_frames'], 0)
+
+    @unittest.skipUnless(native_backend(), 'native Motion Correction module is not built')
+    def test_plan_without_contacts_matches_correction_without_body_contact(self):
+        rest, root, quat, soles, active, knees = kneel(n=50)
+        knees[..., 1] = .40                             # knees never come down
+        probes = soles.astype(np.float32)
+        probabilities = np.ones((50, 4), np.float32)
+        reference = correction.correct_arrays(rest, root, quat, probes, probabilities, 30.)
+        plan = BodyContacts(knees, [('knee', 0), ('knee', 1)], 30., level=knees[..., 1])
+        result = correction.correct_arrays(rest, root, quat, probes, probabilities, 30., body=plan)
+        np.testing.assert_array_equal(result[0], reference[0])
+        np.testing.assert_array_equal(result[1], reference[1])
+        self.assertEqual(sum(result[2]['body_contacts']['contact_frames'].values()), 0)
+
+
+class BodyContactOptionTest(unittest.TestCase):
+    def test_option_is_off_by_default_and_flat_ground_only(self):
+        self.assertFalse(correction_options()['body_contact'])
+        self.assertTrue(correction_options({'body_contact': True})['body_contact'])
+        self.assertTrue(enabled(correction_options({'body_contact': True})))
+        self.assertFalse(enabled(correction_options({'body_contact': True, 'mode': 'multi_level'})))
+        self.assertFalse(enabled(correction_options()))
+
+    def test_role_weights_fold_children_into_their_role(self):
+        parents = [-1, 0, 1, 2, 2]                      # joint 3, 4 (e.g. fingers) hang below role 2
+        weights = np.array([[1., 0, 0, 0, 0], [0, 0, .5, .25, .25], [0, .2, 0, 0, .8]])
+        out = role_weights(weights, parents, roles=(0, 1, 2))
+        np.testing.assert_allclose(out, [[1, 0, 0], [0, 0, 1], [0, .2, .8]])
+
+    def test_layout_codes_round_trip(self):
+        layout = [('elbow', 1), ('hip', 0), ('knee', 0), ('thigh', 1)]
+        self.assertEqual(layout_from_codes(layout_codes(layout)), layout)
+
+    def test_cli_and_worker_arguments(self):
+        from mocap.cli import parser
+        from mocap.workflow_jobs import correction_arguments
+        self.assertTrue(parser().parse_args(['correct', 'project', '--body-contact']).body_contact)
+        self.assertFalse(parser().parse_args(['correct', 'project', '--no-body-contact']).body_contact)
+        self.assertIsNone(parser().parse_args(['correct', 'project']).body_contact)
+        arguments = correction_arguments(correction_options({'body_contact': True}))
+        self.assertEqual(arguments[arguments.index('--body-contact') + 1], '1')
+
+    def test_cli_correct_keeps_or_changes_the_saved_option(self):
+        from unittest.mock import patch
+        from mocap import cli_workflows as workflows
+        from mocap.cli import parser
+        existing = {'correction': dict(body_contact=True)}
+        with patch.object(workflows, 'saved', return_value=None):
+            _, kept, _ = workflows.chosen_settings(parser().parse_args(['correct', 'take']), existing)
+            _, off, _ = workflows.chosen_settings(parser().parse_args(['correct', 'take', '--no-body-contact']), existing)
+        self.assertTrue(kept['body_contact'])
+        self.assertFalse(off['body_contact'])
 
 
 if __name__ == "__main__":

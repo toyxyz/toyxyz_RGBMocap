@@ -27,10 +27,53 @@ from scipy.ndimage import gaussian_filter1d
 KINDS = {'knee': ((4, 5), .10), 'shin': ((4, 5), .06), 'thigh': ((1, 2), .05), 'hip': ((0,), .05), 'elbow': ((18, 19), .05)}
 ROOT_KINDS = ('knee', 'shin', 'thigh', 'hip')
 LEG_KINDS = ('knee', 'shin')
-CONFIG = dict(speed=.30, seat_speed=.60, leverage=2., wrist_move=.10, rate=.03, minimum=.15, gap=2, travel=.05, ramp=.2, iterations=4, clearance=.01, cap_raise=False)
+CONFIG = dict(speed=.30, seat_speed=.60, leverage=2., wrist_move=.10, rate=.03, minimum=.15, gap=2, travel=.05, ramp=.2, iterations=4, clearance=.01, cap_raise=False,
+              tolerance=1.)
+# Lock Preset -> contact timing. Normal is CONFIG. Weak accepts fewer, clearer contacts (lower, slower, longer);
+# Strong accepts faster-moving patches and bridges short dropouts (a higher contact height let a knee that is still
+# coming down start a contact early). Root, leg and arm goals are the same for all presets.
+PRESETS = {'weak': dict(tolerance=.7, speed=.20, minimum=.25), 'normal': {}, 'strong': dict(speed=.40, gap=4)}
+WARNING = 'Body Contact applies to Flat Ground only.'
 # A seated pelvis / buttock at the frame's lowest point is not a jump: the flight test (a whole-body rise) does not
 # exclude it. Its lowest point rolls while the actor rocks, so its speed gate is looser.
 SEAT_KINDS = ('hip', 'thigh')
+
+
+def enabled(options):
+    """Body Contact is checked and the correction uses one floor."""
+    return bool(options.get('body_contact')) and options.get('mode', 'flat') == 'flat'
+
+
+def role_weights(weights, parents, roles=range(22)):
+    """[V,J] skin weights -> [V,22]: every joint's weight goes to its nearest ancestor among ``roles`` (fingers -> wrist,
+    jaw / eyes -> head). ``parents`` is the full joint hierarchy (-1 at the root), ``roles`` the joint id of each role."""
+    w = np.asarray(weights, np.float64)
+    role = {int(j): r for r, j in enumerate(roles)}
+    out = np.zeros((len(w), len(role)))
+    for j in range(w.shape[1]):
+        a = j
+        while a >= 0 and a not in role:
+            a = int(parents[a])
+        out[:, role.get(a, 0)] += w[:, j]
+    return out
+
+
+def layout_codes(layout):
+    """[(kind, side)] -> int array [K,2] (archives without pickled strings)."""
+    names = list(KINDS)
+    return np.asarray([[names.index(k), s] for k, s in layout], np.int64).reshape(-1, 2)
+
+
+def layout_from_codes(codes):
+    names = list(KINDS)
+    return [(names[int(k)], int(s)) for k, s in np.asarray(codes).reshape(-1, 2)]
+
+
+def finish(plan, root, quat, report):
+    """After the palm lock: elbow / forearm goals (in place) and the report. -> True when arm rotations changed."""
+    arms = plan.arm_goals(root, quat, report['hand_lock'].get('segments'), report['floor'])
+    report['body_contacts'] = plan.report()
+    return arms
 
 
 def intervals(mask):
@@ -102,12 +145,12 @@ class BodyContacts:
     ``ranges`` optionally fixes the timing per column.
     """
 
-    def __init__(self, probes, layout, fps=30., config=None, ranges=None, level=None):
+    def __init__(self, probes, layout, fps=30., config=None, ranges=None, level=None, preset='normal'):
         self.probes = np.asarray(probes, np.float64)
         self.level = self.probes[..., 1] if level is None else np.asarray(level, np.float64)
         self.layout = [tuple(x) for x in layout]
         self.fps = float(fps)
-        self.cfg = {**CONFIG, **(config or {})}
+        self.cfg = {**CONFIG, **PRESETS[preset], **(config or {})}
         self.ranges = ranges
         self.roles = np.array([KINDS[k][0][min(s, len(KINDS[k][0]) - 1)] for k, s in self.layout])
         self.kind = np.array([k for k, _ in self.layout])
@@ -129,7 +172,7 @@ class BodyContacts:
         lowest = np.minimum(self.probes[..., 1].min(1), np.asarray(foot_height).min(1))
         xz = gaussian_filter1d(self.probes[..., [0, 2]], max(.5, self.fps * .04), axis=0, mode='nearest')
         speed = np.linalg.norm(np.gradient(xz, axis=0), axis=-1) * self.fps
-        tol = np.array([KINDS[k][1] for k in self.kind])
+        tol = np.array([KINDS[k][1] for k in self.kind]) * cfg['tolerance']
         seat = np.isin(self.kind, SEAT_KINDS)
         gate = np.where(seat, cfg['seat_speed'], cfg['speed'])
         active = (h - lowest[:, None] < tol) & (speed < gate) & (~np.asarray(flight)[:, None] | seat)
@@ -347,7 +390,8 @@ class BodyContacts:
 
     # ------------------------------------------------------------------ arms
     def arm_goals(self, root, quat, palm_segments, floor):
-        """Elbow / forearm contacts of arms whose palm is free -> wrist goals for hand_lock.solve (in place)."""
+        """Elbow / forearm contacts of arms whose palm is free -> wrist goals for hand_lock.solve (in place).
+        -> True when an arm was solved."""
         from .correction import fk
         from .hand_lock import solve
         n = len(root)
@@ -390,7 +434,7 @@ class BodyContacts:
                         goal = self.anchor[m, c].copy()
                         goal[:, 1] = floor
                         self.stats['arm_goal_error_max_m'] = max(self.stats['arm_goal_error_max_m'], float(np.linalg.norm(p - goal, axis=1).max()))
-        return quat
+        return bool(active.any())
 
     def report(self):
         frames = {}

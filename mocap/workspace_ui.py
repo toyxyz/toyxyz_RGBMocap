@@ -528,10 +528,12 @@ def build_workspace(w):
     locks=QHBoxLayout();contact.addLayout(locks)
     w.foot_lock=QCheckBox('Foot');w.foot_lock.setChecked(True)
     w.hand_lock=QCheckBox('Hand');w.hand_lock.setChecked(False)
-    for checkbox in (w.foot_lock,w.hand_lock):
+    w.body_contact=QCheckBox('Body');w.body_contact.setChecked(False)
+    for checkbox in (w.foot_lock,w.hand_lock,w.body_contact):
         locks.addWidget(checkbox);checkbox.toggled.connect(w.correction_settings_changed)
     w.foot_lock.setToolTip(tooltip_text('Reduce foot sliding during ground contact. Click Apply Correction to update. Turning this off keeps your saved contact timings.'))
     w.hand_lock.setToolTip(tooltip_text('Reduce hand sliding when resting on a floor or table by adjusting the arm. Review contact timings in the timeline, then click Apply Correction. Does not reposition the whole body for hanging poses.'))
+    w.body_contact.setToolTip(tooltip_text('Body Contact: keep knees, shins, buttocks and elbows that rest on the floor from floating or sinking, for kneeling, sitting and crawling. Lowers or raises the whole body and adjusts the legs and arms; the torso is not bent. Timing is automatic and follows the Lock Preset. Flat Ground only. Click Apply Correction to update.'))
     w.correction_preset_label=QLabel('Lock Preset');contact.addWidget(w.correction_preset_label)
     w.correction_preset=QComboBox()
     for key in PRESETS:w.correction_preset.addItem(key.title(),key)

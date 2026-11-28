@@ -31,6 +31,7 @@ def solve(project, plan, output, report_path, emit):
     ids = [list(rig['names']).index(name) for name in BODY]
     with np.load(plan, allow_pickle=False) as inputs:
         probes, palms = inputs['probes'], inputs['palms']
+        body = {key: inputs[key] for key in ('body_probes', 'body_level', 'body_layout') if key in inputs.files}
     raw = np.load(project / POSE, mmap_mode='r', allow_pickle=False)
     try:
         world = raw[:, ids]
@@ -52,12 +53,21 @@ def solve(project, plan, output, report_path, emit):
     # GEM-X provides no contact logits. Let the shared solver classify contacts
     # from low/slow sole motion, keeping flight and manual timing precedence.
     scores = np.ones((n, 4), dtype=np.float32)
+    from .body_contacts import WARNING, BodyContacts, enabled, finish, layout_from_codes
+    contacts = None
+    if enabled(options) and body and len(body['body_layout']):
+        contacts = BodyContacts(body['body_probes'], layout_from_codes(body['body_layout']), FPS,
+                                level=body['body_level'], preset=options['preset'])
     corrected_root, corrected_quat, report = correction.correct_arrays(rest, root, quat, probes, scores,
         fps=FPS, floor=floor, preset=options['preset'], mode=options['mode'], pelvis_offset=options['pelvis_offset'],
-        foot_enabled=options['foot_lock'], contact_ranges=edited[:2] if edited is not None else None, emit=emit)
+        foot_enabled=options['foot_lock'], contact_ranges=edited[:2] if edited is not None else None, emit=emit, body=contacts)
     report['hand_lock'] = apply_hands(rest, root, quat, corrected_root, corrected_quat, palms, FPS,
         options['mode'], report['floor'], options['preset'], manual=edited[2:] if edited is not None and len(edited) == 4 else None,
         enabled=options['hand_lock'], emit=emit)
+    if contacts is not None:
+        finish(contacts, corrected_root, corrected_quat, report)
+    if options['body_contact'] and options['mode'] != 'flat':
+        warning = ' '.join(filter(None, (warning, WARNING)))
     report['warning'] = ' '.join(filter(None, (report['warning'], report['hand_lock']['warning'], warning)))
     updated = Rotation.from_quat(corrected_quat[..., [1, 2, 3, 0]].reshape(-1, 4)).as_matrix().reshape(n, 22, 3, 3)
     np.savez(output, local=updated.astype(np.float32), shift=corrected_root-root)

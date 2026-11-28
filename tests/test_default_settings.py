@@ -21,7 +21,7 @@ BUILT_IN = dict(flow_options=dict(camera_interval=0, vggt_opt=True, fast_sam=Tru
                 exmr_options=dict(static_camera=True, smoothing='global'),
                 prompthmr_options=dict(people=2, interaction=True),
                 correction=dict(auto_floor=True, floor=0.0, preset='normal', pelvis_offset=0.0, mode='flat',
-                                foot_lock=True, hand_lock=False),
+                                foot_lock=True, hand_lock=False, body_contact=False),
                 track_face=False)
 
 
@@ -121,7 +121,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(window.status.text(), status)
         self.assertEqual({group: len(values) for group, values in preview.items()},
                          {'GVHMR': 3, 'FlowHMR': 8, 'ExMR': 3, 'PromptHMR': 2, 'MAMMA': 1,
-                          'Motion Correction': 4, 'Processing Resources': 1, 'Face Tracking': 1})
+                          'Motion Correction': 5, 'Processing Resources': 1, 'Face Tracking': 1})
         self.assertEqual(preview['FlowHMR']['Camera / Sampling'], 'Every 5 Frames')
         self.assertEqual(preview['FlowHMR']['VGGT-Ω OPT'], 'Off')
         self.assertEqual(preview['MAMMA']['VGGT-Ω OPT'], 'Off')
@@ -149,7 +149,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(preview['Processing Resources'], {'Resource Mode': 'Automatic'})
         self.assertEqual(preview['PromptHMR'], {'Camera': 'Fixed Camera', 'Interaction Prompt': 'On'})
         self.assertEqual(preview['Motion Correction'], {'Correction Mode': 'Flat Ground', 'Lock Preset': 'Normal',
-                                                         'Foot': 'On', 'Hand': 'Off'})
+                                                         'Foot': 'On', 'Hand': 'Off', 'Body': 'Off'})
         self.assertEqual(preview['Face Tracking']['Track Face'], 'Off')
         self.assertEqual(preview, click_confirmation(reset, QDialogButtonBox.StandardButton.Ok))
         self.assertNotIn(DEFAULTS, self.read())
@@ -194,6 +194,7 @@ class DefaultSettingsTest(unittest.TestCase):
         window.track_face.setChecked(True)
         window.flow_hamer.setChecked(True)
         window.hand_lock.setChecked(True)
+        window.body_contact.setChecked(True)
         window.save_default_settings()
         self.assertFalse(window.busy)
         self.assertEqual(window.log.toPlainText().splitlines()[-1],
@@ -201,6 +202,7 @@ class DefaultSettingsTest(unittest.TestCase):
         expected = json.loads(json.dumps(BUILT_IN))
         expected['flow_options'].update(camera_interval=5, hamer=True)
         expected['correction']['hand_lock'] = True
+        expected['correction']['body_contact'] = True
         expected['track_face'] = True
         second = self.window()
         self.assertEqual(self.state(second), expected)
@@ -320,7 +322,7 @@ class DefaultSettingsTest(unittest.TestCase):
         saved = self.read()[DEFAULTS]
         self.assertEqual(set(saved), {'gvhmr_options', 'flow_options', 'exmr_options', 'prompthmr_options',
                                       'mamma_options', 'correction', 'track_face', 'processing_options'})
-        self.assertEqual(saved['correction'], dict(mode='flat', preset='normal', foot_lock=True, hand_lock=False))
+        self.assertEqual(saved['correction'], dict(mode='flat', preset='normal', foot_lock=True, hand_lock=False, body_contact=False))
         self.assertEqual(saved['prompthmr_options'], dict(interaction=True, camera='moving'))
         self.assertEqual(saved['mamma_options'], dict(vggt_opt=True))
         self.assertNotIn('result', json.dumps(saved))
