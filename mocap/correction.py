@@ -300,7 +300,7 @@ airborne intervals, and split anchors when the source intentionally travels.
     return active,anchors,offsets,shift,floor,segments
 
 
-def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None, core=CORE, output=None, emit=lambda *a,**k:None, preset='normal',contact_ranges=None,pelvis_offset=0.,mode='flat',foot_enabled=True):
+def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None, core=CORE, output=None, emit=lambda *a,**k:None, preset='normal',contact_ranges=None,pelvis_offset=0.,mode='flat',foot_enabled=True,body=None):
     from .correction_settings import correction_options
     pelvis_offset=correction_options({'pelvis_offset':pelvis_offset})['pelvis_offset']
     n=len(root)
@@ -319,6 +319,10 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
         del plan
         plan=prepare_contacts(probes,probabilities,fps,floor,preset,contact_ranges,mode)
     active,anchors,sole_points,shift,floor,segments=plan
+    if body is not None:
+        # Knee / shin / buttock supports ground the WHOLE body (root
+        # translation only). Stance foot goals do not depend on the shift.
+        shift,floor=body.ground(rest,root,quat,probes,active,shift,floor,fps,mode)
     out_root,out_quat=output if output is not None else (np.empty_like(root),np.empty_like(quat))
     if n==1:
         out_root[:]=root;out_quat[:]=quat
@@ -367,6 +371,7 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
     if np.any(drop):
         envelope=maximum_filter1d(drop,size=2*max(1,round(fps*.1))+1,mode='nearest')
         drop=np.maximum(drop,gaussian_filter1d(envelope,max(.5,fps*.03),mode='nearest'))
+        if body is not None:drop=body.limit_drop(drop)
         shift[:,1]-=drop
     reach_raise=np.zeros(n,np.float32)
     for first in range(0,n,core):
@@ -375,6 +380,7 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
         targets=j[:,[7,8]]+target_shift[first:last,None]+goal_offsets[first:last]
         reach_raise[first:last]=reachable_pelvis_lift(j[:,[1,2]]+shift[first:last,None],targets,
             minimum_reach_lengths(rest,g),reach_lengths(rest,g),active[first:last]|transition[first:last])
+    if body is not None:reach_raise=body.limit_raise(reach_raise)
     shift[:,1]+=reach_raise
     # Raise only as far as the automatic reach compensation lowered the body.
     # Negative adjustments fade with contacts; never offset an airborne clip.
@@ -421,6 +427,9 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
         floor_lift=np.where(active[left:right]&(mode=='flat'),np.minimum(np.maximum(floor-expected,0),.12),0.)
         targets[...,1]+=floor_lift
         solve_active=planned|guard
+        if body is not None:
+            # A knee / shin on the floor with a free foot becomes an ankle goal.
+            targets,solve_active=body.leg_goals(left,right,r,original_q,targets,solve_active,planned,floor)
         keep=slice(start-left,end-left)
         swing_frames+=int(guard[keep].sum());swing_lift=max(swing_lift,float(lift[keep].max()))
         q=original_q.copy();zero=np.zeros(len(r),np.float32)
@@ -497,6 +506,7 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
         report['warning']=' '.join(filter(None,(report['warning'],
             'Multi Level estimates contacts from motion. Terrain and object collisions are not solved.')))
     report.update(temporal_report)
+    if body is not None:report['body_contacts']=body.report()
     plans = ([temporal_report['contact_chain_plan']] if 'contact_chain_plan' in temporal_report else
              [tile['report']['contact_chain_plan'] for tile in
               temporal_report.get('bounded_contact_plan', {}).get('windows', [])
