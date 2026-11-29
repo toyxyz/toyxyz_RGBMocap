@@ -111,3 +111,6 @@ third_party/**/.git/
 
 # Local temporary shader/kernel caches
 /temp/
+
+# macOS Finder metadata
+.DS_Store
