@@ -28,7 +28,7 @@ def scene_take_rows(people, person_ids, take_paths=None):
     return matched
 
 
-def context(root,project):
+def context(root,project,*,include_alignment=True):
     root,project=Path(root).resolve(),Path(project).resolve()
     state=load_people(root)
     if root_for(project)!=root or not state or not any(
@@ -49,6 +49,11 @@ def context(root,project):
         if camera.get('placement_version')!=2 or not np.allclose(transform,np.eye(4),rtol=0,atol=1e-7):
             raise ValueError('FlowHMR placement needs updating. Use Prepare Preview')
         transform=np.eye(4) # Native Flow tensors already inhabit the common world.
+    if include_alignment:
+        from .camera_alignment import read_scene
+        alignment = read_scene(root, reference)
+        if alignment is not None:
+            transform = validate_transform(np.asarray(alignment) @ transform)
     return dict(root=str(root),transform=transform.tolist(),reference=file_stat(path),
                 camera=file_stat(project/'scene_camera.json'),anchor=file_stat(anchor_project/'scene_camera.json'),
                 sources=camera['sources'],anchor_sources=anchor['sources'],model=camera.get('model'))

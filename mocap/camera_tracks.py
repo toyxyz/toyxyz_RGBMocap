@@ -107,6 +107,7 @@ def paired_reference(project,cancelled,cache):
 
 
 def load(project,group=None,cancelled=lambda:False,reference_cache=None):
+    from .camera_alignment import FILENAME, SCENE_FILENAME, MODELS, read as read_alignment, read_scene, scene_source
     from .result_artifacts import file_stat
     project=Path(project).resolve();state=read(project/'project.json');dependencies={}
     def tracked(p):
@@ -159,11 +160,16 @@ def load(project,group=None,cancelled=lambda:False,reference_cache=None):
     if had_scene:tracked(project/'scene_camera.json')
     reference=validate_transform(camera['world_to_camera'])
     transform=np.eye(4)
+    shared_reference=None
     if group is not None:
         from .scene_export import context
-        placement=context(group,project);transform=validate_transform(placement['transform'])
-        tracked(group/'people_scene.json')
-    base=reference@np.linalg.inv(transform);items=[];note='';warning='';static_camera=False
+        group_reference=tracked(group/'people_scene.json')
+        placement=context(group,project,include_alignment=False);transform=validate_transform(placement['transform'])
+        if model in MODELS:shared_reference=read(group_reference)
+    # A shared clip has one camera. Use its exact reference for every take
+    # so equivalent trajectories also deduplicate in combined Blender export.
+    base=reference@np.linalg.inv(transform) if shared_reference is None else validate_transform(shared_reference['world_to_camera'])
+    items=[];note='';warning='';static_camera=False
     if model=='mamma':
         from .mamma_body import WORLD_ROTATION
         root=group or project;meta=read(tracked(root/'project.json'))
@@ -213,7 +219,7 @@ def load(project,group=None,cancelled=lambda:False,reference_cache=None):
             policy=read(tracked(root/'exmr_camera.json'))
             static_camera=bool(policy['identity']['static'])
             if not policy['identity']['static']:
-                anchor=project if group is None else (group/read(group/'people_scene.json')['anchor']).resolve()
+                anchor=project if group is None else (group/shared_reference['anchor']).resolve()
                 if group is not None and not anchor.is_relative_to(group):raise ValueError('Invalid camera reference take.')
                 try:path=paired_reference(anchor,cancelled,reference_cache)
                 except (OSError,ValueError,RuntimeError):path=None
@@ -230,10 +236,18 @@ def load(project,group=None,cancelled=lambda:False,reference_cache=None):
     else:
         items=[record('Camera 1',camera['K'],[state['width'],state['height']],base,state['start'],state['fps'],'Saved reference camera; no dynamic camera track exposed')]
         note='Saved reference camera only; no dynamic camera translation is available.'
-    from .camera_alignment import FILENAME, read as read_alignment
-    alignment_path=project/FILENAME
-    if alignment_path.is_file():tracked(alignment_path)
-    alignment=read_alignment(project)
+    align_source = None
+    if group is None:
+        alignment_path = project/FILENAME
+        if alignment_path.is_file():tracked(alignment_path)
+        alignment = read_alignment(project)
+    elif shared_reference is not None:
+        align_source = scene_source(group, shared_reference)
+        alignment_path = group/SCENE_FILENAME
+        if alignment_path.is_file():tracked(alignment_path)
+        alignment = read_scene(group, shared_reference)
+    else:
+        alignment = None
     if alignment is not None:
         world=np.asarray(alignment)
         inverse=np.linalg.inv(world)
@@ -243,7 +257,9 @@ def load(project,group=None,cancelled=lambda:False,reference_cache=None):
     if cancelled():return None
     if (project/'scene_camera.json').exists()!=had_scene:raise ValueError('Camera inputs changed while loading.')
     if model=='flowhmr' and not current(project):raise ValueError('FlowHMR placement changed while loading. Use Prepare Preview.')
+    if shared_reference is not None and read_scene(group) != alignment:
+        raise ValueError('Camera adjustment changed while loading.')
     if any(file_stat(p)!=stamp for p,stamp in dependencies.items()):raise ValueError('Camera inputs changed while loading.')
     return dict(cameras=items,model=model,note=note,warning=warning,project=str(project),
-                static_camera=static_camera,camera_alignment=alignment,
+                static_camera=static_camera,camera_alignment=alignment,scene_alignment_source=align_source,
                 camera_sources={str(p):stamp for p,stamp in dependencies.items()})

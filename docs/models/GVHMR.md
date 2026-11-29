@@ -49,7 +49,8 @@ it; the app reports it as unavailable rather than substituting another variant.
 Existing projects retain their saved selections.
 
 After reconstruction, **Adjust Camera** under **Camera** lets you adjust the
-camera and motion placement for a single-person take. See the
+camera and motion placement for a take or a **Find person** scene. In a shared
+scene, one adjustment applies to all reconstructed people. See the
 [manual camera controls and screenshot](../USER_GUIDE.md#adjust-the-camera-and-motion-together).
 
 ## Capture and export

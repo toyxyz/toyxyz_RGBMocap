@@ -166,6 +166,7 @@ class CharacterWorkspace:
         from .gemx_result import RECEIPT, is_project
         from .people_store import safe_child
         if self.people_state:
+            if self.scene_data is None:return []
             people=self.people_state['people']
         elif self.project:people=[dict(id=1,name=(self._single_actor or {}).get('name','Person 1'),takes=[dict(project=str(self.project),start=self.source_offset)])]
         else:people=[]
@@ -182,7 +183,7 @@ class CharacterWorkspace:
                 transform=None
                 if self.scene_data:
                     st=self.scene_data.by_project.get(path.resolve())
-                    if st is not None:transform=st.transform.tolist()
+                    if st is not None:transform=st.base_transform.tolist()
                 takes.append(dict(project=str(path),start=start,transform=transform))
             if takes:result.append(dict(name=p['name'],takes=sorted(takes,key=lambda t:t['start'])))
         return result
@@ -380,6 +381,15 @@ class CharacterWorkspace:
                 if take is not None and time_>=take['start']+take['frames']/take['fps']:take=None
                 if take is None:continue
                 path=self.character_path(c['animation']+'/'+take['folder']);frame=int((time_-take['start'])*take['fps']+1e-6);transform=take.get('transform')
+                scene=self.motion_view.people_scene
+                if scene is not None and take.get('source'):
+                    source=Path(take['source'])
+                    if source in scene.by_project:
+                        if scene.alignment is not None:
+                            transform=scene.by_project[source].transform
+                        edit=self.motion_view.camera_edit
+                        if edit is not None:
+                            transform=edit.transform if transform is None else edit.transform @ transform
             data=self.character_assets.get(str(path))
             if not data:
                 self.character_loader.request(path,frame,self.character_path(c['asset']));continue

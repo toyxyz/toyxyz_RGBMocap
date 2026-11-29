@@ -1,4 +1,4 @@
-"""Opt-in world placement for saved single-person motion."""
+"""Opt-in world placement for saved takes and shared camera scenes."""
 import json
 from pathlib import Path
 
@@ -12,6 +12,7 @@ from .storage import atomic_json
 FILENAME = 'camera_alignment.json'
 MODELS = frozenset(('exmr', 'gvhmr', 'flowhmr'))
 SOURCE = 'hmr4d_results.pt'
+SCENE_FILENAME = 'scene_camera_alignment.json'
 
 
 def read(project):
@@ -38,6 +39,58 @@ def save(project, transform, source, expected):
     result = None if np.allclose(value, np.eye(4), rtol=0, atol=1e-10) else value.tolist()
     if result != expected:
         atomic_json(project / FILENAME, dict(version=1, source=source, transform=value.tolist()))
+    return result != expected
+
+
+def scene_source(root, reference):
+    """Identify the unadjusted camera independently of derived previews and floors."""
+    from .people_store import media_receipt, read_people_json, safe_child
+    from .scene_camera import read_camera
+
+    root = Path(root)
+    model = read_people_json(root / 'project.json').get('pipeline', {}).get('model')
+    if model not in MODELS:
+        return None
+    if reference['input'] != media_receipt(root):
+        raise ValueError('Shared camera reference is out of date. Use Prepare Preview.')
+    anchor = read_camera(safe_child(root, reference['anchor']))
+    if (anchor is None or anchor['sources'] != reference['sources']
+            or anchor['world_to_camera'] != reference['world_to_camera']
+            or anchor['K'] != reference['K']):
+        raise ValueError('Shared camera reference is out of date. Use Prepare Preview.')
+    track = root / ('flow_camera.npz' if model == 'flowhmr' else 'exmr_camera.npy')
+    return dict(model=model, input=reference['input'], anchor=reference['anchor'],
+                motion=anchor['sources'][SOURCE], world_to_camera=reference['world_to_camera'],
+                intrinsics=reference['K'], track=file_stat(track) if track.is_file() else None)
+
+
+def read_scene(root, reference=None):
+    from .people_store import read_people_json
+
+    root = Path(root)
+    try:
+        record = read_people_json(root / SCENE_FILENAME)
+    except FileNotFoundError:
+        return None
+    if reference is None:
+        reference = read_people_json(root / 'people_scene.json')
+    if record.get('version') != 1 or record['source'] != scene_source(root, reference):
+        return None
+    value = validate_transform(record['transform'])
+    return None if np.allclose(value, np.eye(4), rtol=0, atol=1e-10) else value.tolist()
+
+
+def save_scene(root, transform, source, expected):
+    from .people_store import read_people_json
+
+    root = Path(root)
+    reference = read_people_json(root / 'people_scene.json')
+    if source is None or scene_source(root, reference) != source or read_scene(root, reference) != expected:
+        raise ValueError('The shared camera changed. Reopen Adjust Camera.')
+    value = validate_transform(transform)
+    result = None if np.allclose(value, np.eye(4), rtol=0, atol=1e-10) else value.tolist()
+    if result != expected:
+        atomic_json(root / SCENE_FILENAME, dict(version=1, source=source, transform=value.tolist()))
     return result != expected
 
 

@@ -251,7 +251,7 @@ class MotionView(ViewportBase):
             for take,frame in actors:
                 if take.target_asset is None or 'bones' not in take.target_asset or 'rig' not in take.arrays:
                     missing=True;continue
-                entries.append(((take.ident,str(take.project)),take.target_asset['bones'],take.arrays['rig'][frame],frame,take.transform))
+                entries.append(((take.ident,str(take.project)),take.target_asset['bones'],take.arrays['rig'][frame],frame,self.scene_draw_transform(take)))
         elif self.joints is not None:
             if self.target_asset is not None and 'bones' in self.target_asset and self.target_frames is not None:
                 entries.append(('single',self.target_asset['bones'],self.target_frames[self.index],self.index,
@@ -376,7 +376,7 @@ class MotionView(ViewportBase):
                 if joints is None:joints=take.arrays['joints']
                 rig=take.arrays.get('rig')
                 points=body_points(joints[frame],rig[frame] if rig is not None else None,
-                                   take.target_asset,take.transform)
+                                   take.target_asset,self.scene_draw_transform(take))
                 entries.append((self.scene_names.get(take.ident,f'Person {take.ident}'),points))
         elif self.single_actor_visible and self.joints is not None and not self.mesh_error and self.mesh_presented_index==self.index:
             points=body_points(self.joints[self.index],
@@ -422,9 +422,14 @@ class MotionView(ViewportBase):
                 target[[0, 2]] = self.joints[i, 0, [0, 2]]
         return target + self.pan
 
+    def scene_draw_transform(self,take):
+        return take.transform if self.camera_edit is None else self.camera_edit.transform @ take.transform
+
     def scene_joint_points(self,take,frame):
-        points=take.arrays.get('raw_joints') if getattr(take,'native_required',False) else take.arrays.get('joints')
-        return points[frame]@take.transform[:3,:3].T+take.transform[:3,3] if points is not None else take.points(frame)
+        points=take.arrays.get('raw_joints') if getattr(take,'native_required',False) else None
+        if points is None:points=take.arrays['joints']
+        transform=self.scene_draw_transform(take)
+        return points[frame]@transform[:3,:3].T+transform[:3,3]
 
     def fit_view(self):
         self.pan[:] = 0
@@ -839,18 +844,20 @@ class MotionView(ViewportBase):
             joints=self.scene_joint_points(take,frame)
             if self.show_trajectory:
                 path_points=points if points is not None else take.arrays['joints']
-                trail=path_points[max(0,frame-90):frame+1,0]@take.transform[:3,:3].T+take.transform[:3,3]
+                transform=self.scene_draw_transform(take)
+                trail=path_points[max(0,frame-90):frame+1,0]@transform[:3,:3].T+transform[:3,3]
                 trail[:,1]=self.floor+.006
                 lines3d(np.stack([trail[:-1],trail[1:]],axis=1),self.scene_colors.get(take.ident,'#b5b5b5'),1.3)
-            from .foot_contacts import contact_levels
-            levels=contact_levels(getattr(take,'contact_track',None),frame)
-            floor=self.people_scene.contact_floor if levels is None else levels
-            if take.ident==self.scene_selected and self.path is not None and take.project==self.path.parent:
-                self.draw_foot_locks(painter,frame,joints,floor=floor)
-            else:self.draw_foot_locks(painter,frame,joints,take.active_contacts(frame),floor)
-        # Both contact types use the same background pass; all actor meshes
-        # and export bones subsequently occlude them.
-        self.draw_people_hand_locks(painter,actors)
+            if self.camera_edit is None:
+                from .foot_contacts import contact_levels
+                levels=contact_levels(take.contact_track,frame)
+                floor=self.people_scene.contact_floor if levels is None else levels
+                if take.ident==self.scene_selected and self.path is not None and take.project==self.path.parent:
+                    self.draw_foot_locks(painter,frame,joints,floor=floor)
+                else:self.draw_foot_locks(painter,frame,joints,take.active_contacts(frame),floor)
+        # Contact discs share a background pass behind all actor meshes.
+        if self.camera_edit is None:
+            self.draw_people_hand_locks(painter,actors)
         if OPENGL_VIEW and actors:
             painter.beginNativePainting()
             try:
@@ -863,7 +870,7 @@ class MotionView(ViewportBase):
                         asset=take.raw_asset['raw_asset']
                         color=QColor(self.scene_colors.get(take.ident,'#b5b5b5'))
                         self.draw_target(slot,asset,take.arrays['native'][frame],(asset['key'],frame),
-                            (color.redF(),color.greenF(),color.blueF()),take.transform,clear_depth=drawn==0)
+                            (color.redF(),color.greenF(),color.blueF()),self.scene_draw_transform(take),clear_depth=drawn==0)
                         drawn+=1;self.scene_presented[take.ident]=(str(take.project),frame)
                         if take.ident==self.scene_selected:self.mesh_presented_index=frame
                     for slot in list(self.target_renderers):
@@ -892,7 +899,7 @@ class MotionView(ViewportBase):
                     renderer.deform(mesh[frame],(str(take.project),id(mesh),frame))
                     color=QColor(self.scene_colors.get(take.ident,'#b5b5b5'))
                     renderer.draw(*self._paint_camera,self.width(),self.height(),
-                        (color.redF(),color.greenF(),color.blueF()),transform=take.transform,clear_depth=slot==0)
+                        (color.redF(),color.greenF(),color.blueF()),transform=self.scene_draw_transform(take),clear_depth=slot==0)
                     self.scene_presented[take.ident]=(str(take.project),frame)
                     if take.ident==self.scene_selected:self.mesh_presented_index=frame
                 for ident in list(self.scene_renderers):
@@ -1050,7 +1057,7 @@ class MotionView(ViewportBase):
                     painter.setPen(QColor(theme_color('#ffcc82')));painter.drawText(QPointF(xy[0]+5,xy[1]-5),camera['name'])
             if self.camera_message:
                 painter.setPen(QColor(theme_color('#e8c38d')));painter.drawText(self.rect().adjusted(18,125,-18,-18),Qt.AlignTop|Qt.TextWordWrap,self.camera_message)
-        characters_drawn=self.draw_characters(painter) if self.camera_edit is None else False
+        characters_drawn=self.draw_characters(painter) if self.camera_edit is None or self.people_mode else False
         # Final independent depth layer: exported bones stay above characters,
         # with the same ordering whether Bone Overlay was on or off previously.
         self.draw_bones(painter,bone_actors)

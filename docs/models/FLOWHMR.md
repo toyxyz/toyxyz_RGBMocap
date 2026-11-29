@@ -62,10 +62,10 @@ motion model uses relative camera rotations. The viewport and Blender camera
 can show an estimated translation path, whose monocular scale is approximate.
 Static Camera keeps the focal estimate from the image dimensions.
 
-For a reconstructed single-person take, **Adjust Camera** below **Camera / Sampling**
-lets you move and rotate the saved camera and body together against the world grid.
-Use it when the reconstructed motion has a consistent tilt or height error.
-**Apply** updates the saved preview and exports using the existing reconstruction.
+After reconstruction, **Adjust Camera** below **Camera / Sampling** moves and
+rotates the saved camera and all reconstructed people together against the world
+grid. Use it to fix a consistent tilt or height error in a take or a **Find
+person** scene. **Apply** updates previews and exports from the saved motion.
 See [camera adjustment controls](../USER_GUIDE.md#adjust-the-camera-and-motion-together).
 
 These options apply on **Reconstruct 3D**. Fast SAM is an extraction option,

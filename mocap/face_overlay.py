@@ -25,7 +25,7 @@ def draw_faces(view, actors, lines3d):
             native='native' in take.arrays
             asset=take.raw_asset.get('raw_asset') if native and take.raw_asset else take.asset
             entries.append((take.ident,take.project,frame,take.arrays.get('native' if native else 'mesh'),
-                            asset,native,take.transform))
+                            asset,native,view.scene_draw_transform(take)))
     for person,project,frame,frames,asset,native,transform in entries:
         if asset is None or frames is None or not project.is_relative_to(archive.root):
             continue

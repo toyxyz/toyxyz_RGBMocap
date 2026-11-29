@@ -60,6 +60,7 @@ def ensure_config(root):
 
 
 def inputs(root):
+    from .camera_alignment import read_scene
     from .scene_camera import stamp,take_projects,validate_transform
     from .paths import MODELS
     root=Path(root).resolve();state=load_people(root)
@@ -87,8 +88,10 @@ def inputs(root):
         rows.append(dict(person=ident,project=project.relative_to(root).as_posix(),source=source,
             world_to_camera=camera['world_to_camera'],**({'body':camera['model']} if mamma else {})))
         if model_stamp is None and not mamma:model_stamp=camera.get('model')
+    alignment=read_scene(root,reference)
     return dict(version=VERSION,input=media_receipt(root),model=model_stamp,
-        reference=reference['world_to_camera'],actors=rows)
+        reference=reference['world_to_camera'],actors=rows,
+        **({'camera_alignment':alignment} if alignment is not None else {}))
 
 
 @snapshot_value
@@ -136,7 +139,7 @@ def resolve(root,body=None):
             model=MODELS/'body_models/smplx/SMPLX_NEUTRAL.npz'
             if not model.exists():raise FileNotFoundError('Import the body model to estimate the shared scene floor.')
             body=smplx.SMPLX(str(model),gender='neutral',num_pca_comps=12,flat_hand_mean=False,batch_size=1).eval()
-        inverse=np.linalg.inv(np.asarray(context['reference']))
+        inverse=scene_from_camera(context)
         estimates={};rows=context['actors']
         budget=max(2,min(512,8192//max(1,len(rows))))
         for row in rows:
@@ -176,6 +179,14 @@ def resolve(root,body=None):
     return record
 
 
+def scene_from_camera(context):
+    import numpy as np
+
+    inverse=np.linalg.inv(np.asarray(context['reference']))
+    alignment=context.get('camera_alignment')
+    return inverse if alignment is None else np.asarray(alignment)@inverse
+
+
 def binding(project,manifest,body):
     root=scene_root(project,manifest)
     if root is None:return None
@@ -185,9 +196,10 @@ def binding(project,manifest,body):
     import numpy as np
     relative=Path(project).resolve().relative_to(root).as_posix()
     row=next(row for row in record['inputs']['actors'] if row['project']==relative)
-    transform=np.linalg.inv(np.asarray(record['inputs']['reference']))@np.asarray(row['world_to_camera'])
+    transform=scene_from_camera(record['inputs'])@np.asarray(row['world_to_camera'])
     return dict(signature=record['signature'],floor=record['floor'],coordinate_frame='shared_world',
         local_to_shared=transform.tolist(),local_plane_normal=transform[1,:3].tolist(),
+        **({'camera_aligned':True} if 'camera_alignment' in record['inputs'] else {}),
         local_plane_height=float(record['floor']-transform[1,3]))
 
 

@@ -1,10 +1,18 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
-from mocap.camera_alignment import FILENAME, SOURCE, read, save
+from mocap.camera_alignment import (
+    FILENAME, SCENE_FILENAME, SOURCE, read, read_scene, save, save_scene, scene_source,
+)
+from mocap.camera_tracks import load
+from mocap.people_store import media_receipt, save_people
+from mocap.scene_camera import VERSION, camera_sources
+from mocap.scene_export import context
+from mocap.scene_floor import binding, current_resolution, read_config, resolve, save_config
 from mocap.result_artifacts import file_stat
 from mocap.storage import atomic_json
 
@@ -59,3 +67,97 @@ class CameraAlignmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'single-person'):
             save(self.project, self.transform, self.stamp, None)
         self.assertFalse((self.project / FILENAME).exists())
+
+
+class SharedCameraAlignmentTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        # This fixture tests the scene transforms without installed model assets.
+        models = patch('mocap.paths.MODELS', self.root / 'empty-models')
+        models.start()
+        self.addCleanup(models.stop)
+        state = dict(pipeline={'model': 'gvhmr'}, width=720, height=1280, start=0., fps=30.)
+        atomic_json(self.root / 'project.json', state)
+        (self.root / 'input.mp4').write_bytes(b'camera source')
+        people = []
+        self.actors = []
+        self.world_to_camera = np.diag([-1., -1., 1., 1.])
+        angle = .233
+        self.world_to_camera[:2, :2] = [[-np.cos(angle), np.sin(angle)], [-np.sin(angle), -np.cos(angle)]]
+        self.world_to_camera[:3, 3] = [.134, 1.123, 3.52]
+        self.K = [[730., 0., 360.], [0., 730., 640.], [0., 0., 1.]]
+        for ident, x in ((1, .0), (2, .6)):
+            name = f'take-{ident}'
+            take = self.root / name
+            atomic_json(take / 'project.json', dict(state, people_root='..'))
+            (take / SOURCE).write_bytes(b'original motion')
+            people.append(dict(id=ident, color='#aaaaaa', checked=ident == 1,
+                               preview=name+'/thumb.png', takes=[{'project': name}]))
+            camera = self.world_to_camera.copy()
+            camera[0, 3] += x
+            atomic_json(take / 'scene_camera.json', dict(version=VERSION, source_model='gvhmr', model=None,
+                        sources=camera_sources(take), world_to_camera=camera.tolist(), K=self.K))
+            self.actors.append(take)
+        input_stamp = media_receipt(self.root)
+        save_people(self.root, dict(version=1, input=input_stamp, people=people))
+        self.reference = dict(version=VERSION, input=input_stamp, anchor='take-1',
+                              sources=camera_sources(self.actors[0]), K=self.K, floor=0.,
+                              world_to_camera=self.world_to_camera.tolist())
+        atomic_json(self.root / 'people_scene.json', self.reference)
+        self.source = scene_source(self.root, self.reference)
+        self.alignment = np.array([[1., 0., 0., -.3], [0., 0., -1., .2],
+                                  [0., 1., 0., .15], [0., 0., 0., 1.]])
+
+    def test_scene_camera_projection_and_all_take_placements_are_consistent(self):
+        xyz = np.array([0., 1., 2., 1.])
+        before = [np.asarray(context(self.root, take)['transform']) for take in self.actors]
+        self.assertFalse((self.root / SCENE_FILENAME).exists())
+        self.assertTrue(save_scene(self.root, self.alignment, self.source, None))
+        reference_camera = load(self.actors[0], self.root)['cameras'][0]['matrices'][0]
+        for take, original in zip(self.actors, before):
+            transform = np.asarray(context(self.root, take)['transform'])
+            camera = load(take, self.root)['cameras'][0]['matrices'][0]
+            np.testing.assert_array_equal(camera, reference_camera)
+            np.testing.assert_allclose(transform, self.alignment @ original)
+            np.testing.assert_allclose(camera @ transform @ xyz, self.world_to_camera @ original @ xyz)
+            self.assertFalse((take / FILENAME).exists())
+        self.assertTrue(save_scene(self.root, np.eye(4), self.source, self.alignment.tolist()))
+        self.assertIsNone(read_scene(self.root))
+        for take, original in zip(self.actors, before):
+            np.testing.assert_allclose(context(self.root, take)['transform'], original)
+
+    def test_alignment_invalidates_floor_and_stale_editor(self):
+        save_config(self.root, dict(auto_floor=False, floor=.15))
+        floor = resolve(self.root)
+        self.assertEqual(floor['options'], read_config(self.root))
+        self.assertTrue(save_scene(self.root, self.alignment, self.source, None))
+        self.assertIsNone(current_resolution(self.root))
+        with patch('mocap.scene_camera.prepare_cameras'):
+            for take in self.actors:
+                result = binding(take, dict(people_root='..'), None)
+                np.testing.assert_allclose(result['local_to_shared'], context(self.root, take)['transform'])
+                self.assertEqual(result['floor'], floor['floor'])
+                self.assertNotEqual(result['signature'], floor['signature'])
+        with self.assertRaisesRegex(ValueError, 'shared camera changed'):
+            save_scene(self.root, np.eye(4), self.source, None)
+
+    def test_reset_blocks_export_of_an_outdated_corrected_character(self):
+        from mocap.retarget.worker import main as export_character
+        take = self.actors[0]
+        animation = self.root / 'animation'
+        atomic_json(animation / 'take' / 'receipt.json', {'result': 'corrected_initial'})
+        request = self.root / 'export-character.json'
+        atomic_json(request, dict(mode='export', output=str(self.root / 'export'),
+                    animation=str(animation), files=[str(self.root / 'character.fbx')],
+                    source_name='Character', takes=[dict(folder='take', source=str(take))]))
+        save_scene(self.root, self.alignment, self.source, None)
+        save_scene(self.root, np.eye(4), self.source, self.alignment.tolist())
+        self.assertIsNone(read_scene(self.root))
+        with (patch('mocap.motion_tools.result_is_current', return_value=False) as current,
+              patch('mocap.retarget.worker.invoke') as invoke):
+            with self.assertRaisesRegex(ValueError, 'Retarget the character again'):
+                export_character(['--request', str(request)])
+            current.assert_called_once_with(take, 'corrected_initial')
+            invoke.assert_not_called()

@@ -119,8 +119,9 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     params,geometry,roots,quats,probabilities=motion_geometry(project,body_contacts=enabled(options));n=len(roots)
     shared=binding(project,state,None);floor=shared['floor'] if shared else None if options['auto_floor'] else options['floor']
     alignment=read_alignment(project)
-    if alignment is not None:
-        transform=np.asarray(alignment)
+    placement=shared['local_to_shared'] if shared and shared.get('camera_aligned') else alignment
+    if placement is not None:
+        transform=np.asarray(placement)
         rotation,offset=transform[:3,:3],transform[:3,3]
         roots=(roots@rotation.T+offset).astype(np.float32)
         orientation=Rotation.from_matrix(rotation)*Rotation.from_quat(quats[:,0][:,[1,2,3,0]])
@@ -171,7 +172,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
         if legs:
             # Publish the corrected root in native space. The export stage applies
             # the alignment once to both corrected and uncorrected previews.
-            native_root=(out_root-offset)@rotation if alignment is not None else out_root
+            native_root=(out_root-offset)@rotation if placement is not None else out_root
             output['trans'][0]=torch.from_numpy((native_root-geometry.rest[0]).astype(np.float32))
     output['body_rot6d']=output['rot6d'][:,:,1:];output['root_rot6d']=output['rot6d'][:,:,0]
     # Derived upstream diagnostic fields are not valid after contact IK.

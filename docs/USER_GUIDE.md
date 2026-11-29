@@ -1406,7 +1406,7 @@ and display a notice.
 
 ### Adjust the camera and motion together
 
-For a reconstructed single-person **ExMR**, **GVHMR** or **FlowHMR** take, choose **Adjust Camera**
+For a reconstructed **ExMR**, **GVHMR** or **FlowHMR** take or shared scene, choose **Adjust Camera**
 under **Camera** (**Camera / Sampling** for FlowHMR). Drag the arrows to move the first camera along a world axis or
 drag a colored ring to rotate it. The motion follows the camera against the
 fixed world grid. This is useful for correcting a consistent tilt or height error.
@@ -1415,8 +1415,10 @@ fixed world grid. This is useful for correcting a consistent tilt or height erro
 
 *In this FlowHMR example, the arrows move Camera 1 along the world axes and the rings rotate it.*
 
-- **Apply** saves the placement for this take and rebuilds the motion preview
-  from the existing reconstruction. In-app retargets, Blender and Unreal live
+- **Apply** saves the placement for the take or shared scene and updates the
+  motion preview from the existing reconstruction. For a scene created with
+  **Find person**, one adjustment moves the camera and every reconstructed take
+  together, including people currently hidden in the viewport. In-app retargets, Blender and Unreal live
   streams, and new exports use the applied placement. If Motion Correction is
   enabled, the app recomputes contacts in the adjusted world with the current
   floor and contact settings.
@@ -1424,9 +1426,10 @@ fixed world grid. This is useful for correcting a consistent tilt or height erro
 - **Reset** previews the original estimated camera and motion. Click **Apply**
   to make that reset persistent.
 
-The edit applies the same rotation and translation across the take. A portable
+The edit applies the same rotation and translation at every frame. A portable
 Blender export with saved camera tracking includes the adjusted camera and motion
-in the same scene. Local pose errors and errors that vary with the camera trajectory
+in the same scene. For an older project with missing or stale preview data, run
+**Prepare Preview** to rebuild it from the saved reconstruction. Local pose errors and errors that vary with the camera trajectory
 can still be visible.
 
 The preview uses the saved calibration (or its optional display-only background

@@ -21,6 +21,8 @@ automatic tracking selects one person and may switch identity during overlap.
 On Windows, **Find person** also offers [optional SAM 3.1 tracking](SAM31.md)
 with text prompts and click selection for those three models. SAM 3.1 uses
 more VRAM than the Default tracker. See [measured VRAM](SAM31.md#vram-use).
+[Adjust Camera](../USER_GUIDE.md#adjust-the-camera-and-motion-together) can move the
+camera and all reconstructed people together in these three models.
 MAMMA detects and matches people across views during reconstruction; its
 **Find person** button is hidden.
 PromptHMR also tracks people during reconstruction. It defaults to two people

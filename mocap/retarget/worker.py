@@ -53,6 +53,17 @@ def main(args):
                 receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
                 kind = receipt.get('result')
                 source = Path(take['source'])
+                from ..scene_floor import scene_root
+                root = scene_root(source)
+                if root is not None:
+                    from ..camera_alignment import SCENE_FILENAME, read_scene
+                    if (root / SCENE_FILENAME).is_file():
+                        from ..motion_tools import result_is_current
+                        if kind and not result_is_current(source, kind):
+                            raise ValueError('Scene motion changed. Retarget the character again before exporting.')
+                        if read_scene(root) is not None:
+                            from ..scene_export import context
+                            transform = context(root, source)['transform']
                 correction_report = source / f'{kind}_correction.json'
                 expected = receipt.get('source_stats', {}).get(str(correction_report))
                 if expected is not None and correction_report.is_file():

@@ -2,6 +2,21 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Manual camera adjustment in shared scenes
+
+- The Windows editor exercised camera Apply, Cancel and Reset with one- and
+  two-person ExMR scenes and a two-person FlowHMR scene. The standard
+  single-take ExMR editor still opened its camera controls. The rigid transform
+  preserved relative actor placement, and the saved inference files retained
+  their timestamps.
+- ExMR and FlowHMR recalculated contacts for both actors against one adjusted
+  floor. GVHMR coverage used a synthetic shared-camera fixture to check
+  projection, floor invalidation and Reset.
+- Blender 4.5 reopened a combined two-person export with one camera and two
+  armatures. The checks also covered BVH, FBX character export, character
+  import and retarget, and the stream pose payload. A regression test verifies
+  that Reset blocks export of outdated corrected character motion.
+
 ## Clavicle retargeting and motion export round trips
 
 - Re-baked a 1,675-frame FlowHMR take to PMX, Mixamo and VRM targets in

@@ -11,6 +11,16 @@ order and saved state in sync in `mocap/workflow_jobs.py` and
 PromptHMR. Keep Qt viewport rendering in the preview helper. Do not introduce
 GUI dependencies into model workers or change their numerical defaults.
 
+## Shared camera adjustment
+
+**Adjust Camera** for ExMR, GVHMR and FlowHMR saves one optional placement at
+the root of a shared **Find person** scene. A scene can hold one or more actors.
+The saved placement is tied to the original camera reference. Keep raw
+reconstruction and per-take transforms intact. Apply the same placement to the
+camera path, all reconstructed takes, and downstream preview and export paths.
+When Motion Correction is enabled, resolve the common floor and recompute
+contacts in the adjusted world. See the [manual camera guide](USER_GUIDE.md#adjust-the-camera-and-motion-together).
+
 ## Start and update
 
 Use the Windows commands on `main`. For platform-specific setup and current

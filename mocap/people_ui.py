@@ -174,6 +174,7 @@ class PeopleWorkspace:
         self.sync_scene_visibility()
 
         self.restore_workspace_camera(consume=True)
+        if hasattr(self,'camera_tools'):self.camera_tools.sync()
 
     def sync_shared_floor_controls(self):
         if self.people_root is None:
@@ -197,7 +198,7 @@ class PeopleWorkspace:
         if self.correction_mode.currentData()=='multi_level':self.update_correction_description()
         self.sync_correction_floor_preview()
 
-    def apply_scene_correction(self,kind):
+    def apply_scene_correction(self,kind,*,camera_changed=False):
         """Rebuild all available actor/take corrections against one plane."""
         from .workflow_jobs import scene_correction_jobs
         jobs, skipped = scene_correction_jobs(self.people_root, self.people_state['people'], kind)
@@ -209,7 +210,7 @@ class PeopleWorkspace:
         self._people_inference_jobs=[]
         self._people_post_jobs=[];self._people_return_id=self.active_person_id
         self._people_return_project=self.project
-        self.start_jobs(jobs, refresh_characters=True)
+        self.start_jobs(jobs, refresh_characters=True, camera_changed=camera_changed)
 
     def people_scene_failed(self,generation,message):
         if generation==self.scene_loader.generation:
