@@ -68,7 +68,8 @@ def context(project, state):
 
 
 def contact_track(project, record, state):
-    from .foot_contacts import read_edit, segment_ranges
+    from .body_contact_overlay import track_from_report
+    from .foot_contacts import read_contact_edits, segment_ranges, timeline_timing
 
     source = context(project, state)
     report = record['report']
@@ -76,13 +77,12 @@ def contact_track(project, record, state):
     hand = report['hand_lock']
     generated = segment_ranges(feet) + segment_ranges(hand['segments'])
     automatic = report['automatic_ranges'] + hand['automatic']
-    edited, revision, warning = read_edit(project, 'initial', source)
-    if edited is not None and len(edited) == 2:
-        edited += generated[2:]
+    edited, body, revision, warning = read_contact_edits(project, 'initial', source)
+    timing = timeline_timing(report, source['frames'], generated, automatic, edited, body, revision, record['revision'])
     levels = [[[s['start'], s['end'], s['anchor'][1]] for s in feet if s['foot'] == side] for side in range(2)]
-    return dict(ranges=edited if edited is not None else (automatic if revision else generated), automatic=automatic,
-                context=source, revision=revision, applied_revision=record['revision'], manual=edited is not None,
+    return dict(**timing, context=source, revision=revision, applied_revision=record['revision'],
                 warning=warning, mode=report['mode'], levels=levels,
+                body_contacts=track_from_report(report),
                 level_starts=[[start for start, _, _ in side] for side in levels])
 
 

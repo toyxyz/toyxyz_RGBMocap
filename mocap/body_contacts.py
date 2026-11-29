@@ -1,4 +1,4 @@
-"""Knee, shin, buttock and elbow floor contacts for Motion Correction.
+"""Body surface contacts and upper-body floor clearance for Motion Correction.
 
 An extension of the foot / palm planner, not another solver:
 
@@ -26,6 +26,9 @@ from scipy.ndimage import gaussian_filter1d
 # kind: (role joint per side, contact height above the frame's lowest support)
 KINDS = {'knee': ((4, 5), .10), 'shin': ((4, 5), .06), 'thigh': ((1, 2), .05), 'hip': ((0,), .05), 'elbow': ((18, 19), .05)}
 ROOT_KINDS = ('knee', 'shin', 'thigh', 'hip')
+UPPER_ROLES = {'head': (15,), 'shoulder': (16, 17)}
+# Keep the existing layout codes stable for archived SOMA inputs.
+LAYOUT_KINDS = (*KINDS, *UPPER_ROLES)
 LEG_KINDS = ('knee', 'shin')
 CONFIG = dict(speed=.30, seat_speed=.60, leverage=2., wrist_move=.10, rate=.03, minimum=.15, gap=2, travel=.05, ramp=.2, iterations=4, clearance=.01, cap_raise=False,
               tolerance=1.)
@@ -60,18 +63,23 @@ def role_weights(weights, parents, roles=range(22)):
 
 def layout_codes(layout):
     """[(kind, side)] -> int array [K,2] (archives without pickled strings)."""
-    names = list(KINDS)
+    names = LAYOUT_KINDS
     return np.asarray([[names.index(k), s] for k, s in layout], np.int64).reshape(-1, 2)
 
 
 def layout_from_codes(codes):
-    names = list(KINDS)
+    names = LAYOUT_KINDS
     return [(names[int(k)], int(s)) for k, s in np.asarray(codes).reshape(-1, 2)]
 
 
-def finish(plan, root, quat, report):
-    """After the palm lock: elbow / forearm goals (in place) and the report. -> True when arm rotations changed."""
-    arms = plan.arm_goals(root, quat, report['hand_lock'].get('segments'), report['floor'])
+def finish(plan, root, quat, report, *, sample_body=None):
+    """Finish elbow goals and upper-body clearance after the existing palm solver."""
+    hands = report['hand_lock'].get('segments', ())
+    arms = plan.arm_goals(root, quat, hands, report['floor'])
+    locks = (*report.get('segments', ()), *hands)
+    plan.apply_upper_clearance(root, quat, report['floor'], locks, sample_body)
+    if plan.stats.get('upper_lift_frames', 0):
+        report['max_root_y_offset_m'] = float(np.abs(root[:, 1] - plan.source_root[:, 1]).max())
     report['body_contacts'] = plan.report()
     return arms
 
@@ -115,7 +123,15 @@ def region_vertices(rest_vertices, weights, rest, knee_radius=.09, elbow_radius=
         # elbow + proximal forearm (the wrist end is low whenever the palm is down)
         along = (v - rest[elbow]) @ (rest[wrist] - rest[elbow]) / np.sum((rest[wrist] - rest[elbow]) ** 2)
         out[('elbow', side)] = np.flatnonzero(arm & (near_elbow | (dom == elbow)) & (along < .5) & (w[:, wrist] < .3))
+        # The shoulder patch covers the collar and proximal upper arm.
+        shoulder_axis = rest[elbow] - rest[shoulder]
+        shoulder_distance = np.linalg.norm(v - rest[shoulder], axis=1)
+        along = (v - rest[shoulder]) @ shoulder_axis / np.dot(shoulder_axis, shoulder_axis)
+        collar = 13 + side
+        out[('shoulder', side)] = np.flatnonzero(
+            (w[:, collar] + w[:, shoulder] > .5) & (shoulder_distance < .17) & (along < .32))
     out[('hip', 0)] = np.flatnonzero(dom == 0)
+    out[('head', 0)] = np.flatnonzero(dom == 15)
     return {k: ids for k, ids in out.items() if len(ids) >= 3}
 
 
@@ -146,15 +162,26 @@ class BodyContacts:
     """
 
     def __init__(self, probes, layout, fps=30., config=None, ranges=None, level=None, preset='normal'):
-        self.probes = np.asarray(probes, np.float64)
+        probes = np.asarray(probes, np.float64)
+        layout = [tuple(item) for item in layout]
+        self.upper_cols = [i for i, (kind, _) in enumerate(layout) if kind in UPPER_ROLES]
+        self.upper_layout = [layout[i] for i in self.upper_cols]
+        self.upper_probes = probes[:, self.upper_cols] if self.upper_cols else None
+        lower_cols = [i for i, (kind, _) in enumerate(layout) if kind not in UPPER_ROLES]
+        self.probes = probes[:, lower_cols] if self.upper_cols else probes
         self.level = self.probes[..., 1] if level is None else np.asarray(level, np.float64)
-        self.layout = [tuple(x) for x in layout]
+        if level is not None and self.upper_cols:
+            self.level = self.level[:, lower_cols]
+        self.layout = [layout[i] for i in lower_cols]
+        self.upper_roles = np.asarray([UPPER_ROLES[kind][side] for kind, side in self.upper_layout], dtype=int)
+        self.upper_counts = {}
         self.fps = float(fps)
         self.cfg = {**CONFIG, **PRESETS[preset], **(config or {})}
-        self.ranges = ranges
-        self.roles = np.array([KINDS[k][0][min(s, len(KINDS[k][0]) - 1)] for k, s in self.layout])
-        self.kind = np.array([k for k, _ in self.layout])
-        self.side = np.array([s for _, s in self.layout])
+        self.ranges = ranges or {}
+        self.automatic_ranges = {}
+        self.roles = np.array([KINDS[k][0][min(s, len(KINDS[k][0]) - 1)] for k, s in self.layout], dtype=int)
+        self.kind = np.array([k for k, _ in self.layout], dtype=str)
+        self.side = np.array([s for _, s in self.layout], dtype=int)
         n, K = self.probes.shape[:2]
         self.active = np.zeros((n, K), bool)
         self.weight = np.zeros((n, K))
@@ -168,6 +195,8 @@ class BodyContacts:
     def detect(self, foot_height, flight):
         cfg = self.cfg
         n, K = self.probes.shape[:2]
+        if n < 2 or not K:
+            return
         h = self.level
         lowest = np.minimum(self.probes[..., 1].min(1), np.asarray(foot_height).min(1))
         xz = gaussian_filter1d(self.probes[..., [0, 2]], max(.5, self.fps * .04), axis=0, mode='nearest')
@@ -178,17 +207,18 @@ class BodyContacts:
         active = (h - lowest[:, None] < tol) & (speed < gate) & (~np.asarray(flight)[:, None] | seat)
         minimum = max(4, round(self.fps * cfg['minimum']))
         for k in range(K):
-            if self.ranges is not None:
-                active[:, k] = False
-                for s, e in self.ranges.get(self.layout[k], []):
-                    active[s:e, k] = True
-                continue
             for s, e in intervals(~active[:, k]):
                 if s > 0 and e < n and e - s <= cfg['gap']:
                     active[s:e, k] = True
             for s, e in intervals(active[:, k]):
                 if e - s < minimum:
                     active[s:e, k] = False
+            kind, side = self.layout[k]
+            self.automatic_ranges[f'{kind}_{side}'] = [(int(s), int(e)) for s, e in intervals(active[:, k])]
+            if (kind, side) in self.ranges:
+                active[:, k] = False
+                for s, e in self.ranges[kind, side]:
+                    active[s:e, k] = True
         self.active = active
         # One pin per stance; a travelling contact (crawling) starts a new pin
         # once it drifts, as the foot anchors do.
@@ -224,6 +254,9 @@ class BodyContacts:
         j, g = fk(rest, root, quat)
         rel = self.probes - j[:, self.roles]
         self.offsets = np.einsum('tkji,tkj->tki', g[:, self.roles], rel)          # probe in its role joint's frame
+        if self.upper_layout:
+            offsets = self.upper_probes - j[:, self.upper_roles]
+            self.upper_offsets = np.einsum('tkji,tkj->tki', g[:, self.upper_roles], offsets)
         foot_height = np.asarray(probes)[..., 1].reshape(n, 2, 2).min(2)
         self.foot_height = foot_height
         flight = airborne_excursions(probes, fps) if mode == 'flat' else np.zeros(n, bool)
@@ -436,13 +469,93 @@ class BodyContacts:
                         self.stats['arm_goal_error_max_m'] = max(self.stats['arm_goal_error_max_m'], float(np.linalg.norm(p - goal, axis=1).max()))
         return bool(active.any())
 
+    def apply_upper_clearance(self, root, quat, floor, locks, sample_body):
+        if not self.upper_layout or len(root) < 2:
+            return
+        if sample_body is None:
+            # The bridge from native SOMA has sampled probes and joint frames.
+            # Carry each probe by its role when final skinning runs separately.
+            from .correction import fk
+            joints, world = fk(self.rest, root, quat)
+            points = joints[:, self.upper_roles] + np.einsum(
+                'tkij,tkj->tki', world[:, self.upper_roles], self.upper_offsets)
+            heights = points[..., 1]
+            lowest = heights.min(1)
+            if self.layout:
+                lowest = np.minimum(lowest, self.probes[..., 1].min(1) + root[:, 1] - self.source_root[:, 1])
+        else:
+            points = np.empty_like(self.upper_probes)
+            lowest = np.empty(len(root))
+            for start in range(0, len(root), 128):
+                end = min(start + 128, len(root))
+                sampled, _ = sample_body(root[start:end], quat[start:end])
+                points[start:end] = sampled[:, self.upper_cols]
+                lowest[start:end] = sampled[..., 1].min(1)
+            heights = points[..., 1]
+
+        # A low shoulder/head can support a roll without a stationary XZ pin.
+        # Keep this pass vertical and leave all existing hand/foot locks intact.
+        eligible = ((heights <= floor + .045) & (heights <= lowest[:, None] + .055)
+                    & (heights < root[:, 1, None] + .06))
+        for col, (kind, side) in enumerate(self.upper_layout):
+            self.automatic_ranges[f'{kind}_{side}'] = [(int(s), int(e)) for s, e in intervals(eligible[:, col])]
+            if (kind, side) in self.ranges:
+                eligible[:, col] = False
+                for first, end in self.ranges[kind, side]:
+                    eligible[first:end, col] = heights[first:end, col] <= floor + .045
+        request = np.maximum(np.where(eligible, floor - .008 - heights, 0.).max(1), 0.)
+        locked = np.zeros(len(root), dtype=bool)
+        for segment in locks:
+            locked[segment['start']:segment['end']] = True
+        lift = bounded_upper_lift(request, locked, self.cfg['rate'] * 30. / self.fps)
+        root[:, 1] += lift.astype(root.dtype)
+        points[..., 1] += lift[:, None]
+        self.stats['upper_lift_frames'] = int(np.count_nonzero(lift))
+        self.stats['upper_lift_max_m'] = float(lift.max())
+        near_floor = eligible & (np.abs(points[..., 1] - floor) <= .025)
+        self.stats['upper_near_floor_frames'] = {}
+        for col, (kind, side) in enumerate(self.upper_layout):
+            name = f'{kind}_{"C" if kind == "head" else "LR"[side]}'
+            self.upper_counts[name] = int(eligible[:, col].sum())
+            self.stats['upper_near_floor_frames'][name] = int(near_floor[:, col].sum())
+            # Store nearby detected anchors for the viewport, including a
+            # residual when lift is bounded by the surrounding locks.
+            patch = points[:, col]
+            for start, end in intervals(eligible[:, col]):
+                first = start
+                while first < end:
+                    stop = first + 1
+                    while stop < end and np.linalg.norm(patch[stop, [0, 2]] - patch[first, [0, 2]]) < self.cfg['travel']:
+                        stop += 1
+                    anchor = np.median(patch[first:stop], axis=0)
+                    self.segments.append(dict(kind=kind, side=side, start=int(first), end=int(stop),
+                                              anchor=anchor.tolist()))
+                    first = stop
+
     def report(self):
-        frames = {}
+        frames = dict(self.upper_counts)
         for (k, s), col in zip(self.layout, self.active.T):
             frames[f'{k}_{"LR"[s] if k != "hip" else "C"}'] = int(col.sum())
-        return dict(method='Knee / shin / buttock / elbow floor contacts: whole-body root grounding, ankle / wrist goals',
-                    contact_frames=frames, segments=self.segments, root_support_frames=int((self.root_weight >= 1).sum()),
+        return dict(method='Body floor contacts: root grounding and clearance, ankle / wrist goals',
+                    contact_frames=frames, segments=self.segments, automatic_ranges=self.automatic_ranges,
+                    root_support_frames=int((self.root_weight >= 1).sum()),
                     **self.stats)
+
+
+def bounded_upper_lift(request, locked, rate):
+    """Fit a one-sided lift into the available time between existing locks."""
+    ceiling = np.where(locked, 0., .18)
+    for i in range(1, len(ceiling)):
+        ceiling[i] = min(ceiling[i], ceiling[i - 1] + rate)
+    for i in range(len(ceiling) - 2, -1, -1):
+        ceiling[i] = min(ceiling[i], ceiling[i + 1] + rate)
+    lift = np.minimum(request, ceiling)
+    for i in range(1, len(lift)):
+        lift[i] = max(lift[i], lift[i - 1] - rate)
+    for i in range(len(lift) - 2, -1, -1):
+        lift[i] = max(lift[i], lift[i + 1] - rate)
+    lift[locked] = 0.
+    return lift
 
 
 def _fk_local(rest, root, local, parents):

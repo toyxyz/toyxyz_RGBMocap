@@ -47,6 +47,7 @@ the marker time and repeat `--sam31-point X Y` for normalized image points.
 
 ```powershell
 .\RGBMoCapCLI.cmd correct "D:\projects\walk" --model flowhmr --preset strong
+.\RGBMoCapCLI.cmd correct "D:\projects\roll" --model flowhmr --mode flat --auto-floor --foot-lock --hand-lock --body-contact
 .\RGBMoCapCLI.cmd contacts list "D:\projects\walk" --model flowhmr --json
 .\RGBMoCapCLI.cmd export "D:\projects\duet" --all-takes --output-dir "D:\out" --dry-run
 .\RGBMoCapCLI.cmd export "D:\projects\duet" --all-takes --format blend --combined --output "D:\out\duet"
@@ -61,7 +62,9 @@ the marker time and repeat `--sam31-point X Y` for normalized image points.
 - `contacts set PROJECT RANGES.json` accepts two arrays for feet or four
   arrays for feet and hands, ordered left foot, right foot, left hand and
   right hand. Each range is a zero-based, end-exclusive `[start, end)` pair.
-  Run `correct` after setting or resetting manual contacts.
+  CLI contact edits and reset affect the foot and hand tracks. Use the
+  desktop **Body** tracks to edit body timing. Run `correct` after setting
+  or resetting manual contacts.
 - `export` uses the saved motion result unless you specify `--result`.
   `--output` names one output and `--output-dir` generates filenames for
   individual takes. `--format blend --output D:\out\walk.blend` creates a
@@ -138,10 +141,14 @@ Camera centers, body motion, and the source camera files stay unchanged.
   height retains its placement. To choose a floor for a saved take, use `correct
   PROJECT --mode flat --auto-floor` or `correct PROJECT --mode flat --floor 0`,
   with the take's `--model`. Include `--foot-lock` if foot correction is off.
-- `--body-contact` / `--no-body-contact` on `reconstruct` and `correct` turns
-  Body Contact (knee, shin, buttock and elbow floor contacts) on or off. It is
-  off by default and applies to Flat Ground only.
-  Use `prepare-preview` to rebuild an older FBX/source reference from existing motion.
+- Use `--body-contact` or `--no-body-contact` on `reconstruct` or `correct`.
+  Body Contact defaults off and runs in `--mode flat`. It uses the knees,
+  shins, upper thighs and buttocks, pelvis, elbows and nearby forearms, head,
+  and shoulders. The example above keeps **Foot** and **Hand** enabled for a
+  roll. Head and shoulder clearance preserves already locked hand and foot
+  poses. To inspect the red contact markers, open the corrected project in
+  the desktop and turn on **Lock**. [Body Contact guide](USER_GUIDE.md#body-contact)
+- Use `prepare-preview` to rebuild an older FBX/source reference from existing motion.
 - Use `stream --target blender` with the Blender receiver. `--port` overrides
   the Blender port. The receiver can request a bake of the saved take. Use
   `stream --target unreal` with the Live Link sender and receiver, and add

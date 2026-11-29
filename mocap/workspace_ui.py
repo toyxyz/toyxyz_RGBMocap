@@ -89,7 +89,6 @@ def fit_model_sidebar(window):
 
 def resize_appearance_controls(window):
     window.slider.refresh_appearance()
-    window.timeline_panel.setMinimumHeight(ui_px(260))
     window.timeline_help_button.setFixedWidth(ui_px(26))
     window.play_button.setFixedWidth(ui_px(34))
     window.play_button.setIconSize(QSize(ui_px(16), ui_px(16)))
@@ -176,6 +175,8 @@ def build_workspace(w):
     w.workspace_split = workspace_split
     workspace_split.setHandleWidth(4)
     editors = QSplitter(Qt.Horizontal)
+    # Allow the video and 3D editors to yield height to the expanded timeline.
+    editors.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
     editors.setHandleWidth(4)
     w.video_view = VideoView()
     w.motion_view = MotionView()
@@ -246,7 +247,7 @@ def build_workspace(w):
         check.setToolTip(tooltip_text({'show_grid': 'Show the reference grid at height zero. Does not change ground contact.', 'show_correction_floor': 'Show the correction floor height as an orange plane. Display only.', 'show_trajectory': 'Show the path followed by the person.', 'show_foot_locks': '', 'show_names': 'Show each person\'s name above their mesh. Rename people by right-clicking the People list. Display only.', 'show_cameras':'Show saved camera frustums and available camera motion. Display only; does not estimate or refit cameras.'}[attribute]))
         if attribute=='show_names':w.name_labels=check
         if attribute=='show_foot_locks':
-            check.setToolTip(tooltip_text('Show active foot and hand contacts as colored discs. Colors match the timeline. Display only; does not enable correction.'))
+            check.setToolTip(tooltip_text('Show active foot and hand contacts as colored discs. Body contacts use red points and floor discs. Expand Body in the timeline to show region names.'))
         def toggle(enabled, attr=attribute):
             setattr(w.motion_view, attr, enabled)
             if attr=='show_cameras':w.camera_tools.sync()
@@ -269,6 +270,7 @@ def build_workspace(w):
     w.motion_view.foot_lock_activity = w.slider.active_contacts
     w.motion_view.hand_lock_activity = w.slider.active_hand_contacts
     w.slider.contacts_preview_changed.connect(w.motion_view.update)
+    w.slider.contacts_toggle.toggled.connect(w.motion_view.set_body_contact_labels_visible)
     w.slider.trim_started.connect(w.stop_playback)
     w.slider.clip_changed.connect(w.clip_changed)
     w.slider.contacts_edit_started.connect(w.stop_playback)
@@ -286,7 +288,10 @@ def build_workspace(w):
         "Video clip edges: trim the playback and reconstruction range.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
-        "L/R foot and L/R hand: drag empty space to add a lock.\n"
+        "Left and right foot and hand tracks are always visible.\n"
+        "Body: the red row combines the 12 body regions. Click it to seek.\n"
+        "Use the arrow to the right of Body to expand its tracks, then scroll over them to see more. Ctrl+wheel zooms.\n"
+        "In an enabled track, drag empty space to add a lock.\n"
         "Drag a lock to move it; drag its edges to resize it.\n"
         "Double-click empty space to add a short lock.\n"
         "Delete: remove selected lock | Ctrl+Z / Ctrl+Y: undo / redo\n"
@@ -350,7 +355,7 @@ def build_workspace(w):
     w.clip_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
     action_bar.addWidget(w.clip_label, 1)
     w.reset_footlocks_button=button('Reset Locks',w.reset_foot_contacts,action_bar)
-    w.reset_footlocks_button.setToolTip(tooltip_text('Restore automatic foot and hand contact timings for this person. Click Apply Correction to update the motion.'))
+    w.reset_footlocks_button.setToolTip(tooltip_text('Restore automatic contact timings for this person. Click Apply Correction to update the motion.'))
     w.timeline_frame_all_button = button("Frame All", w.slider.frame_all, action_bar)
     w.timeline_frame_all_button.setToolTip('Fit the full clip in the timeline.')
     w.reset_trim_button = button("Reset Trim", w.slider.reset_trim, action_bar)
@@ -546,7 +551,7 @@ def build_workspace(w):
         locks.addWidget(checkbox);checkbox.toggled.connect(w.correction_settings_changed)
     w.foot_lock.setToolTip(tooltip_text('Reduce foot sliding during ground contact. Click Apply Correction to update. Turning this off keeps your saved contact timings.'))
     w.hand_lock.setToolTip(tooltip_text('Reduce hand sliding when resting on a floor or table by adjusting the arm. Review contact timings in the timeline, then click Apply Correction. Does not reposition the whole body for hanging poses.'))
-    w.body_contact.setToolTip(tooltip_text('Body Contact: keep knees, shins, buttocks and elbows that rest on the floor from floating or sinking, for kneeling, sitting and crawling. Lowers or raises the whole body and adjusts the legs and arms; the torso is not bent. Timing is automatic and follows the Lock Preset. Flat Ground only. Click Apply Correction to update.'))
+    w.body_contact.setToolTip(tooltip_text('Use body contacts for kneeling, sitting, crawling and rolls on Flat Ground. Open Body in the timeline to review or edit the 12 regions. Head and shoulder clearance gives hand and foot locks priority. Click Apply Correction to update the motion.'))
     w.correction_preset_label=QLabel('Lock Preset');contact.addWidget(w.correction_preset_label)
     w.correction_preset=QComboBox()
     for key in PRESETS:w.correction_preset.addItem(key.title(),key)

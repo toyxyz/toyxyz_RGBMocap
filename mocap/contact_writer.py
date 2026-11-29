@@ -15,12 +15,12 @@ class ContactWriter(QThread):
         super().__init__(parent)
         self.condition=Condition();self.pending=OrderedDict();self.stopping=False;self.sequence=0
 
-    def request(self,project,base,ranges,context):
+    def request(self,project,base,ranges,context,*,body=None):
         with self.condition:
             self.sequence+=1
             key=(str(Path(project).resolve()),base)
             if key not in self.pending and len(self.pending)>=8:raise RuntimeError('Foot-lock save queue is full; retry after saving completes')
-            self.pending[key]=(self.sequence,ranges,dict(context))
+            self.pending[key]=(self.sequence,ranges,dict(context),body)
             self.condition.notify()
             return self.sequence
 
@@ -32,9 +32,9 @@ class ContactWriter(QThread):
             with self.condition:
                 while not self.pending and not self.stopping:self.condition.wait()
                 if not self.pending and self.stopping:return
-                (project,base),(sequence,ranges,context)=self.pending.popitem(last=False)
+                (project,base),(sequence,ranges,context,body)=self.pending.popitem(last=False)
             try:
-                state=save_edit(project,base,ranges,context)
+                state=save_edit(project,base,ranges,context,body=body)
                 self.saved.emit(sequence,{'project':project,'base':base,'state':state,'ranges':ranges})
             except Exception as error:self.failed.emit(sequence,str(error))
             with self.condition:

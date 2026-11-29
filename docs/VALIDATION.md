@@ -33,6 +33,39 @@ Historical PEAR results below describe earlier versions. For current real-time t
   Source joint positions matched the shared transform, and both takes
   retargeted to a Mixamo rig with fixed bone lengths.
 
+## Body Contact roll comparison
+
+Ran two 30 fps FlowHMR takes through the Windows correction and preview
+paths with Foot and Hand on. Each comparison reused the same saved
+reconstruction, floor and Normal preset. The measurements are the deepest
+mesh point below the correction floor in each take.
+
+| Take | Frames | Maximum penetration, earlier → head and shoulder clearance | Frames with over 3 cm penetration |
+| --- | ---: | ---: | ---: |
+| Side-view forward-roll tutorial | 367 | 21.0 → 5.5 cm | 88 → 29 |
+| Front-view mat rolls | 404 | 39.3 → 21.9 cm | 80 → 73 |
+
+Existing hand and foot intervals and locked poses matched in the paired
+runs. The second take still had 21.3 cm of head penetration at 9.03 s.
+The maximum frame-to-frame change in the added Body Contact root offset
+increased from 1.6 to 3.2 cm in the side view and fell from 5.2 to 2.5 cm
+in the front view. Shoulder candidates appeared in both clips. Each
+remained more than 2.5 cm from the floor after correction. The desktop
+preview was checked for the red head marker and floor disc at frame 272
+in the second take.
+
+### Editable Body tracks and viewport labels
+
+- The Windows workspace shows the first two body tracks on expand in the
+  default layout. The hand and foot tracks stay visible. The checks cover
+  independent track edits, automatic reset, undo and redo, and contact labels
+  on active points in single- and two-person views.
+- The saved FlowHMR roll retained automatic left-foot timing while the right
+  foot and head were suppressed and a left-knee interval was set. The edit
+  blocked stale corrected export. Applying correction rebuilt a current BVH.
+- A saved 90-frame ExMR take applied a right-knee interval and suppressed
+  head contact. Both model checks reused the original motion tensors.
+
 ## Clavicle retargeting and motion export round trips
 
 - Re-baked a 1,675-frame FlowHMR take to PMX, Mixamo and VRM targets in

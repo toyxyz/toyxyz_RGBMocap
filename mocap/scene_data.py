@@ -31,6 +31,7 @@ class SceneTake:
         self.set_contacts(None)
         self.contact_revision=None
         self.contact_track=None
+        self.body_contacts=None
         from .scene_camera import camera_sources
         self.camera_sources=camera_sources(project)
 
@@ -277,9 +278,11 @@ class SceneDataLoader(QThread):
                     track=load_contact_track(project,base_result(kind),cancelled)
                     if track and track['context']['frames']==take.frames and track['context']['fps']==take.fps:
                         contact_intervals+=sum(len(ranges) for ranges in track['ranges'])
-                        if contact_intervals>65536:raise ValueError('Scene foot-lock metadata exceeds 65536 intervals. Trim the video.')
-                        take.set_contacts(track['ranges'])
+                        if contact_intervals>65536:raise ValueError('Scene contact metadata exceeds 65536 intervals. Trim the video.')
+                        take.set_contacts(track['ranges'][:4])
                         take.contact_track=track
+                        if kind.startswith('corrected_'):
+                            take.body_contacts=track.get('body_contacts')
                         take.contact_revision=track['revision']
                     scene.takes.setdefault(ident,[]).append(take)
                     # Summary sampling must not leave one mapped window per take resident.

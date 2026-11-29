@@ -191,7 +191,7 @@ def batch(args, report):
 
 def contacts(args, report):
     from .cli_workflows import manifest, select_takes, selected_kind
-    from .foot_contacts import read_edit, save_edit
+    from .foot_contacts import read_contact_edits, save_edit
     from .motion_tools import RESULTS, base_result, result_is_current
     from .result_artifacts import file_stat
 
@@ -209,8 +209,8 @@ def contacts(args, report):
     else:
         names = dict.fromkeys((RESULTS[base][0], 'hmr4d_results.pt'))
         receipt = dict(frames=state['frames'], fps=state['fps'], sources={name:file_stat(path/name) for name in names})
+    ranges, body, revision, warning = read_contact_edits(path, base, receipt)
     if args.action == 'list':
-        ranges, revision, warning = read_edit(path, base, receipt)
         if args.model == 'gemx':
             from .gemx_correct import contact_track, selected
             selection = selected(path, ignore_contacts=True, ignore_options=True)
@@ -219,7 +219,7 @@ def contacts(args, report):
             from .preview_data import load_contact_track
             track = load_contact_track(path, base)
         return {'project': str(path), 'ranges': ranges, 'revision': revision, 'warning': warning,
-                'automatic': track['automatic'] if track else None,
+                'automatic': track['automatic'][:4] if track else None,
                 'frames': receipt['frames'], 'fps': receipt['fps']}
     ranges = None
     if args.action == 'set':
@@ -231,7 +231,7 @@ def contacts(args, report):
         if not isinstance(ranges,list) or any(not isinstance(track,list) or
                 any(not isinstance(pair,list) for pair in track) for track in ranges):
             raise ValueError('Use two or four arrays of zero-based [start,end) ranges.')
-    record = save_edit(path, base, ranges, receipt)
+    record = save_edit(path, base, ranges, receipt, body=body)
     return {'project': str(path), 'revision': record['revision'], 'apply_correction': True}
 
 

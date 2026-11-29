@@ -15,7 +15,7 @@ def solve(project, plan, output, report_path, emit):
     from . import correction
     from .compute_policy import configure_worker_cpu
     from .correction_settings import correction_options
-    from .foot_contacts import read_edit
+    from .foot_contacts import read_contact_edits, body_overrides, timing_pair
     from .gemx_correct import context
     from .gemx_result import FPS, POSE, load_rig, manifest
     from .gemx_retarget import BODY
@@ -48,7 +48,7 @@ def solve(project, plan, output, report_path, emit):
     used = [i for i, name in enumerate(BODY) if name != 'Head']
     if np.max(np.abs(points[:, used] - world[:, :, :3, 3][:, used])) > .002:
         raise ValueError('The SOMA body proportions vary across this result. The original motion was kept.')
-    edited, _, warning = read_edit(project, 'initial', context(project, state))
+    edited, body_ranges, _, warning = read_contact_edits(project, 'initial', context(project, state))
     floor = None if options['auto_floor'] else options['floor']
     # GEM-X provides no contact logits. Let the shared solver classify contacts
     # from low/slow sole motion, keeping flight and manual timing precedence.
@@ -57,12 +57,12 @@ def solve(project, plan, output, report_path, emit):
     contacts = None
     if enabled(options) and body and len(body['body_layout']):
         contacts = BodyContacts(body['body_probes'], layout_from_codes(body['body_layout']), FPS,
-                                level=body['body_level'], preset=options['preset'])
+                                level=body['body_level'], preset=options['preset'], ranges=body_overrides(body_ranges))
     corrected_root, corrected_quat, report = correction.correct_arrays(rest, root, quat, probes, scores,
         fps=FPS, floor=floor, preset=options['preset'], mode=options['mode'], pelvis_offset=options['pelvis_offset'],
-        foot_enabled=options['foot_lock'], contact_ranges=edited[:2] if edited is not None else None, emit=emit, body=contacts)
+        foot_enabled=options['foot_lock'], contact_ranges=timing_pair(edited,0), emit=emit, body=contacts)
     report['hand_lock'] = apply_hands(rest, root, quat, corrected_root, corrected_quat, palms, FPS,
-        options['mode'], report['floor'], options['preset'], manual=edited[2:] if edited is not None and len(edited) == 4 else None,
+        options['mode'], report['floor'], options['preset'], manual=timing_pair(edited,2),
         enabled=options['hand_lock'], emit=emit)
     if contacts is not None:
         finish(contacts, corrected_root, corrected_quat, report)

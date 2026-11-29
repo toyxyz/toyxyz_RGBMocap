@@ -95,8 +95,10 @@ def load_scene(root,kind,cancelled):
                 track=load_contact_track(project,base_result(kind),cancelled)
                 if track and track['context']['frames']==take.frames and track['context']['fps']==take.fps:
                     interval_count+=sum(map(len,track['ranges']))
-                    if interval_count>65536:raise ValueError('Scene foot-lock metadata exceeds 65536 intervals. Trim the video.')
-                    take.set_contacts(track['ranges']);take.contact_revision=track['revision'];take.contact_track=track
+                    if interval_count>65536:raise ValueError('Scene contact metadata exceeds 65536 intervals. Trim the video.')
+                    take.set_contacts(track['ranges'][:4]);take.contact_revision=track['revision'];take.contact_track=track
+                    if kind.startswith('corrected_'):
+                        take.body_contacts=track.get('body_contacts')
                 scene.takes.setdefault(ident,[]).append(take)
                 for array in arrays.values():array.release_windows()
             except Exception:

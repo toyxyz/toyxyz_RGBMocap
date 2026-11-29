@@ -478,7 +478,7 @@ for RIFE. MAMMA keeps a common 30 fps grid for mixed camera rates. See
 2. For ExMR, FlowHMR and GVHMR with multiple people, use **Find person** and check the desired rows; without it, automatic tracking selects one person and can switch identity on overlap. PromptHMR tracks people jointly during reconstruction; its People setting is a maximum count and Interaction Prompt is optional. MAMMA instead detects and matches people during reconstruction; Find person is hidden and its People setting controls the count. A checked row controls visibility and ExMR/FlowHMR/GVHMR processing targets; the selected row controls the current timeline and contact edits.
 3. Choose camera and processing settings, then **Reconstruct 3D**. Processing runs on a 30 fps working clip, without changing the original video. Progress and cancellation are in the app. **Prepare Preview** rebuilds previews from existing motion without rerunning inference.
 4. Review motion and contacts. **Enable Correction** selects corrected output; Foot defaults on and Hand off for new work. Flat Ground uses a common floor; Multi Level retains inferred contact heights and does not reconstruct terrain. Inspect automatic contacts; hand contacts represent support, not hanging/object tracking.
-5. Edit L/R foot and hand intervals on the timeline, then **Apply Correction**. Pending changes are not applied until then; stale corrected export is blocked. Applying also refreshes linked retargeted characters. Correction and preview do not require fresh AI inference.
+5. Edit the fixed foot and hand tracks or expand **Body** to edit its 12 regions, then **Apply Correction**. Pending changes are not applied until then; stale corrected export is blocked. Applying also refreshes linked retargeted characters. Correction and preview do not require fresh AI inference.
 6. Open **File > Export...** and select FBX, BVH or Blender. Use **Export scope** to choose the current take, all takes for checked people, or individual takes through **Choose takes…**. A blocked export lists each affected person and frame range with the cause and next action. FBX and BVH save separate files for separate takes. Blender can also combine the selected takes in one file; MAMMA whole-scene export keeps the original timeline and all calibrated cameras. The BVH profile renames joints in the exported copy when Biped is selected. An optional leading reference frame shifts the exported motion by one frame and follows the FBX A/T reference-pose choice. Character exports have their own FBX/VMD dialog.
 
 See [the full workflow and controls](USER_GUIDE.md#start-here). Do not confuse viewport toggles, automatic detection and applied motion corrections. No general scene geometry or collision reconstruction is implied.
@@ -492,12 +492,29 @@ notices. Existing saved previews are not automatically replaced; use Apply
 Correction to recompute without inference. See the v9 measurements and limits
 in [validation](VALIDATION.md#contact-correction-v9-coherent-root-and-swing-transitions-2026-10-30).
 
-Body Contact (`body_contact`, default off) is `body_contacts.py`: knee, shin,
-buttock and elbow patches sampled from the SMPL-X, SMPL-H or SOMA skin feed
-hooks in `correct_arrays(..., body=...)`. Grounded patches adjust the root
-offset, a free foot gets an ankle goal for the native leg solver and a free palm
-a wrist goal for `hand_lock.solve`; the trunk is not edited. Off must keep the
-v9 result bit-identical. Its timing is automatic and follows the Lock Preset.
+Body Contact (`body_contact`, default off) uses skin regions from SMPL-X,
+SMPL-H and SOMA in Flat Ground. Knee, shin, upper thigh and buttock, pelvis,
+and elbow and forearm probes feed the existing hooks in
+`correct_arrays(..., body=...)`. They use the selected Lock Preset. Body
+Contact off must preserve the v9 result bit for bit.
+
+After the elbow and palm passes, `body_contacts.finish()` checks the head and
+left and right shoulders. SMPL-X and SMPL-H resample their skin in bounded
+batches. The SOMA bridge carries the sampled points with their joint frames
+until the native bake. The upper-body lift changes only root Y and caps
+the addition at 18 cm and 3 cm per frame at 30 fps. Applied hand and foot
+intervals have a zero lift budget. Preserve their root and joint poses when
+changing this pass.
+
+The correction report stores `body_contacts` segments and upper-body
+clearance statistics. The preview loaders read sparse segments once and
+use them to display red points and discs on the correction floor under
+**Lock**. Keep contact overlays tied to the applied result and source frame
+of each take. Manual timing stores foot, hand and body tracks in the same
+contact revision. A missing lane uses automatic timing and an empty override
+suppresses that lane. The **Body** timeline toggle also controls viewport
+region names. See the [user workflow](USER_GUIDE.md#body-contact) and the
+[FlowHMR roll comparison](VALIDATION.md#body-contact-roll-comparison).
 
 ### Treadmill and walking-pad root motion
 

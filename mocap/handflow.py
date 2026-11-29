@@ -116,12 +116,13 @@ def run(project,emit,result):
             detection_coverage=valid.mean(0).tolist(),prediction_cached=cached,warning=' '.join(warnings)))
         # Existing manual foot timings remain meaningful: all body tensors above
         # are bit-identical. Copy valid edits only for a brand-new hand variant.
-        from .foot_contacts import state_path,read_edit,save_edit
+        from .foot_contacts import state_path,read_contact_edits,save_edit
         if not state_path(project,kind).exists():
             context=dict(frames=n,fps=fps,sources={filename:source_stamp,'hmr4d_results.pt':file_stat(project/'hmr4d_results.pt')})
-            ranges,_,_=read_edit(project,source_kind,context)
-            if ranges is not None:
-                save_edit(project,kind,ranges,dict(frames=n,fps=fps,sources={target.name:file_stat(target),'hmr4d_results.pt':file_stat(project/'hmr4d_results.pt')}))
+            ranges,body_ranges,_,_=read_contact_edits(project,source_kind,context)
+            if ranges is not None or body_ranges:
+                save_edit(project,kind,ranges,dict(frames=n,fps=fps,sources={target.name:file_stat(target),'hmr4d_results.pt':file_stat(project/'hmr4d_results.pt')}),
+                          body=body_ranges)
         written.append(kind)
     if input_signature(project)[0]!=signature:raise ValueError('HandFlow inputs changed during merge.')
     atomic_json(project/'handflow_report.json',dict(results=written,cached=cached,frames=n,body_and_wrists_unchanged=True,

@@ -739,7 +739,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
              (self.project/RESULTS[base_result(self.active_result)][0]).exists()))
         self.slider.trim_enabled = not self.busy and self.info is not None
         self.slider.contact_edit_enabled=not self.busy and not self.contact_saving and self.motion_correction.isChecked() and self.slider.contacts_available
-        self.slider.contact_track_enabled=(self.foot_lock.isChecked(),)*2+(self.hand_lock.isChecked(),)*2
+        self.slider.contact_track_enabled=(
+            (self.foot_lock.isChecked(),)*2+(self.hand_lock.isChecked(),)*2+
+            (self.body_contact.isChecked() and flat,)*len(self.slider.body_tracks))
         self.slider.update()
         self.reset_footlocks_button.setEnabled(self.slider.contact_edit_enabled)
         self.reset_trim_button.setEnabled(self.slider.trim_enabled)
@@ -1473,26 +1475,36 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if info and self.info and (info['context']['frames']!=self.info['frames'] or info['context']['fps']!=self.info['fps']):info=None
         self.slider.set_contacts(info['ranges'] if info else None,info['automatic'] if info else None,
             editable=not self.busy and not self.contact_saving and self.motion_correction.isChecked(),
-            identity=(str(self.project),base),token=id(info))
+            identity=(str(self.project),base),token=id(info),overrides=info['overrides'] if info else None)
         from .foot_contacts import contact_levels
         self.motion_view.foot_lock_levels=lambda frame:contact_levels(info,frame)
 
-    def foot_contacts_changed(self,ranges):
-        self.save_foot_contacts(ranges)
+    def foot_contacts_changed(self,overrides,ranges):
+        self.save_foot_contacts(overrides,ranges)
 
     def reset_foot_contacts(self):
         self.save_foot_contacts(None)
 
-    def save_foot_contacts(self,ranges):
+    def save_foot_contacts(self,overrides,ranges=None):
         if self.project is None or self.busy or self.contact_saving:return
         base=base_result(self.active_result);info=self.contact_tracks.get(base)
         if info is None:return
+        from .foot_contacts import BODY_KEYS
+        if overrides is None:
+            overrides=[None]*len(info['ranges'])
+            ranges=info['automatic']
+        body={key:track for key,track in zip(BODY_KEYS,overrides[4:]) if track is not None}
         self.stop_playback();self.contact_saving=True
-        try:self.contact_save_token=self.contact_writer.request(self.project,base,ranges,info['context'])
+        try:self.contact_save_token=self.contact_writer.request(self.project,base,overrides[:4],info['context'],body=body)
         except Exception as error:
-            self.contact_saving=False;self.status.setText('Cannot save contact-lock timing: '+str(error));return
+            self.contact_saving=False
+            self.slider.set_contacts(info['ranges'],info['automatic'],self.motion_correction.isChecked(),
+                                     (str(self.project),base),object(),info['overrides'])
+            self.status.setText('Cannot save contact-lock timing: '+str(error));return
+        self.contact_previous=(self.project,base,info)
         # Keep immutable metadata while the writer commits off the GUI thread.
-        self.contact_tracks[base]={**info,'ranges':ranges if ranges is not None else info['automatic'],'manual':ranges is not None,'unsaved':True}
+        self.contact_tracks[base]={**info,'ranges':ranges,'overrides':overrides,
+                                   'manual':any(track is not None for track in overrides),'unsaved':True}
         self.status.setText('Saving contact-lock timing...')
         self.update_readiness()
 
@@ -1505,17 +1517,24 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             if base_result(key[1])==record['base']:
                 take=scene.by_project.get(self.project)
                 if take:
-                    take.set_contacts(info['ranges'])
+                    take.set_contacts(info['ranges'][:4])
                     take.contact_revision=record['state']['revision']
         if sequence==self.contact_save_token:
             if self.preview_data is not None:self.apply_preview()
+            else:self.update_foot_contacts()
             self.status.setText('Contact-lock timing saved. Apply Correction to update the motion and FBX.')
 
     def foot_contacts_failed(self,sequence,message):
-        if sequence==self.contact_save_token:self.status.setText('Cannot save contact-lock timing: '+message)
+        if sequence==self.contact_save_token:
+            project,base,previous=self.contact_previous
+            if project==self.project:
+                self.contact_tracks[base]=previous
+                self.update_foot_contacts()
+            self.status.setText('Cannot save contact-lock timing: '+message)
 
     def foot_contacts_settled(self,sequence):
         if sequence==self.contact_save_token:
+            self.contact_previous=None
             self.contact_saving=False;self.update_readiness()
 
     def prepare_mesh(self):
@@ -2120,12 +2139,15 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         # Source pose is the comparison reference. Never deform this surface
         # to make an imperfect export skeleton appear to fit it exactly.
         selected_mesh=None
+        contact_track=data.contact_tracks.get(base_result(display_kind),{})
+        body_contacts=contact_track.get('body_contacts') if overlay_available and display_kind.startswith('corrected_') else None
         # Preserve a selected legacy baked preview if the export skin has not
         # been prepared yet. Never pair it with a different result's bones.
         self.motion_view.set_motion((rig_points if rig_points is not None else data.arrays.get(camera_name)) if available or overlay_available else None,
                                    data.summaries.get(camera_name),data.project/(camera_name+'.npz'),
                                    rotations=data.arrays.get(camera_name.replace('_joints','_rotations')) if available or overlay_available else None,
-                                   mesh_frames=(selected_mesh if selected_mesh is not None else data.arrays.get(name.replace('_joints','_mesh'))) if available else None,mesh_asset=data.mesh_asset)
+                                   mesh_frames=(selected_mesh if selected_mesh is not None else data.arrays.get(name.replace('_joints','_mesh'))) if available else None,
+                                   mesh_asset=data.mesh_asset,body_contacts=body_contacts)
         self.motion_view.target_frames=data.arrays.get(display_kind+'_rig') if target_current else None
         self.motion_view.target_asset=data.target_assets.get(display_kind) if target_current else None
         self.motion_view.mesh_binding=self.motion_view.target_asset.get('binding') if selected_mesh is not None and self.motion_view.target_asset else None

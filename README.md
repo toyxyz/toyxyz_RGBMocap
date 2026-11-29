@@ -175,7 +175,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 
 - Manage model files across workflows in one window. See which workflows share each file, filter to dedicated models, and remove installed files after reviewing the affected workflows. [Model Manager guide](docs/USER_GUIDE.md#prepare-models)
 - Reconstruct one or several people and preview the body mesh and animation bones.
-- Reduce sliding with foot/palm contact correction and editable contact timings.
+- Edit foot, hand and body contact timing in the timeline. Body Contact adds 12 regions for flat-ground support and rolls. See the [Body Contact guide](docs/USER_GUIDE.md#body-contact).
 - Retarget motion to Mixamo FBX, VRM and PMX humanoid characters.
 - Export source animation as FBX or BVH (Generic/Blender or 3ds Max Biped), with FBX A/T reference poses, an optional leading reference frame, per-person origin placement and symmetrical rest pose; export characters as FBX with or without meshes,
   or PMX character motion as VMD for MMD.

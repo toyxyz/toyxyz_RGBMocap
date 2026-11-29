@@ -77,6 +77,28 @@ class BodyContactsTest(unittest.TestCase):
         out, _ = plan.ground(rest, root, quat, soles, active, np.zeros((60, 3)), 0., 30., 'flat')
         self.assertLessEqual(np.abs(np.diff(out[:, 1])).max(), .03 + 1e-9)
 
+    def test_upper_clearance_keeps_hand_and_foot_locks_and_adds_markers(self):
+        n = 40
+        _, root, quat, *_ = kneel(n)
+        layout = [('head', 0), ('shoulder', 0), ('shoulder', 1)]
+        probes = np.zeros((n, len(layout), 3))
+        probes[..., 1] = .6
+        probes[8:15, 0, 1] = -.075
+        probes[22:26, 1, 1] = -.065
+        probes[29:33, 2, 1] = -.055
+        locks = [{'start': 10, 'end': 11}, {'start': 23, 'end': 24}]
+        plan = BodyContacts(probes, layout, 30.)
+        before = root.copy()
+        plan.apply_upper_clearance(root, quat, 0., locks, lambda roots, quats: (probes, None))
+        added = root[:, 1] - before[:, 1]
+        np.testing.assert_array_equal(root[[10, 23]], before[[10, 23]])
+        self.assertLessEqual(np.abs(np.diff(added)).max(), .03 + 1.e-6)
+        self.assertGreater(added[13], .06)
+        self.assertGreater(added[31], .04)
+        report = plan.report()
+        self.assertEqual(report['contact_frames'], {'head_C': 7, 'shoulder_L': 4, 'shoulder_R': 4})
+        self.assertEqual({segment['kind'] for segment in report['segments']}, {'head', 'shoulder'})
+
     def test_limit_drop_keeps_supported_frames(self):
         rest, root, quat, soles, active, knees = kneel()
         plan = self.plan(knees)

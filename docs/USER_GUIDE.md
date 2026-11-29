@@ -970,10 +970,10 @@ and allocations outside PyTorch can still consume it.
 
 ## Motion Correction
 
-Contact correction reduces sliding when feet or palms rest on a support. It uses
-existing motion without rerunning AI inference. Original and corrected results
-are kept separately. Enable Correction and Foot default on for new work; Hand
-defaults off. Existing projects retain saved selections.
+Motion Correction stabilizes support on the feet, hands and body using the
+existing reconstruction. Original and corrected results are stored separately.
+For new work, **Enable Correction** and **Foot** default on. **Hand** and **Body**
+default off. Projects retain their saved selections.
 
 | Setting | Function and meaning |
 | --- | --- |
@@ -981,17 +981,27 @@ defaults off. Existing projects retain saved selections.
 | **Correction Mode → Flat Ground** | Use one correction floor for level ground. |
 | **Correction Mode → Multi Level** | Keep contacts at their inferred heights for stairs, slopes and changing levels. The single floor controls are inactive. Terrain geometry is not reconstructed. |
 | **Foot / Hand** | Correct only checked contact types. Disabling one retains its saved timing edits. Hand correction adjusts the arm for support contacts while retaining hand orientation. |
-| **Body** | Body Contact, off by default. Keeps knees, shins, buttocks and elbows that rest on the floor from floating above it or sinking into it, for kneeling, sitting and crawling. The whole body is raised or lowered, then the legs and arms are adjusted; the pelvis, spine, neck and head rotations are not changed. Timing is automatic, follows **Lock Preset** and is not shown in the timeline. Flat Ground only. Off keeps the previous result. |
+| **Body** | Enable [Body Contact](#body-contact) for kneeling, sitting, crawling and rolling on a flat floor. Use **Apply Correction** to update the result. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
 | **Pelvis Height Offset (from Auto)** | Zero keeps automatic hip adjustment. Positive values undo some automatic lowering; negative values lower the hips further during contact. Raising can weaken foot locks. |
 | **Apply Correction** | Commit current settings and timeline timings, update the source preview/export, and recalculate linked characters. |
 
-Edit **L foot / R foot / L hand / R hand** tracks below the video track. Drag empty
-space to add an interval, drag it to move, or drag its edges to resize. Delete
-removes a selected interval; Ctrl+Z / Ctrl+Y undo/redo. **Reset Locks** restores
-automatic timings. The timeline's **?** has full editing instructions.
+The four foot and hand tracks are always visible above **Body**. The
+red row combines the active intervals of the 12 body regions for the selected
+take. Click the red row to seek. Use the arrow to the right of **Body** to
+expand the tracks. Two detail rows are visible in the default layout. Scroll
+over them for more regions while the frame ruler, hand and foot tracks, and
+summary stay visible. Use Ctrl+wheel over the detail tracks to zoom in time.
+
+In an enabled track, drag empty space to add an interval, drag the interval to
+move it, or drag its edges to resize it. Delete removes the selected interval.
+Ctrl+Z and Ctrl+Y undo and redo. Right-click a row and choose **Reset This Track
+to Automatic** to restore that region's detected timing. **Reset Locks** restores
+all regions for the selected take. Click **Apply Correction** to update the
+motion and 3D markers. You can use this on an existing reconstruction to
+generate the new head and shoulder contacts.
 
 Apply pending changes before export; stale corrected export is blocked. Automatic
 hand detection is intended for stable support such as a floor, or raised supports
@@ -999,11 +1009,34 @@ in Multi Level. Inspect its timing. Hanging poses, object interaction and larger
 animation edits are best handled in a 3D animation editor. Contact detection is
 an estimate and can leave residual sliding or penetration.
 
-Body Contact grounds the lowest knee, shin or buttock of a frame. A knee whose
-foot on the same side is locked has no separate target and can keep a gap; a
-hand or fingers that Hand correction does not plan can end below the floor when
-the body is lowered, as without Body Contact; knee sliding along the floor is
-not reduced. Inspect kneeling and sitting passages after applying it.
+### Body Contact
+
+Body Contact checks 12 surface regions. The left and right sides each have
+a knee, shin, upper thigh and buttock, elbow and nearby forearm, and shoulder
+region. The central pelvis and head each have their own region.
+
+1. Enable **Motion Correction → Enable Correction** and choose **Flat Ground**.
+2. Enable **Body**. For rolls with hand and foot support, enable **Foot** and
+   **Hand** as well. Click **Apply Correction**.
+3. Turn on **Lock** below the 3D viewport and scrub through the motion. A red
+   dot shows the detected Body Contact point. The matching red disc shows its
+   projection onto the correction floor. Compare the mesh with the disc
+   to check for gaps or penetration. Expand **Body** to review or edit
+   the 12 body regions below the four foot and hand tracks. While **Body**
+   is expanded, the region name appears beside each active red point.
+
+For kneeling and sitting, the lowest detected knee, shin or seat region can
+move the whole body vertically. Locked feet and palms take priority over an
+extra knee or elbow goal on the same side. Inspect any resulting gaps or
+sliding at these contacts.
+
+For rolls, the head and shoulders can add a limited upward correction
+between existing hand and foot locks. This pass keeps locked poses in place
+and preserves head and spine rotations. Some floor penetration can remain
+when a pose is already far below the floor or a lock limits the available
+lift. Manual head and shoulder intervals set when each region can request
+lift. The lift eases in and out around those frames.
+Inspect the roll from the side with **Lock** on.
 
 ## People, preview and navigation
 
@@ -1019,7 +1052,7 @@ not reduced. Inspect kneeling and sitting passages after applying it.
 | **View direction / Frame All** | Choose a camera direction / fit visible people in the 3D view. Left drag orbits, middle/right drag pans, wheel zooms. |
 | **Floor Grid / Correction Floor** | Show the gray zero-height reference grid / orange correction floor preview. Neither applies correction. |
 | **Motion Path / Follow Actor** | Show the person's path / move the viewing camera with the person. |
-| **Lock** | Show active hand/foot contacts as translucent horizontal discs in timeline colors. Hand discs are at palm height, including raised supports. Display only. |
+| **Lock** | Show active hand and foot contacts as horizontal discs in timeline colors. Hand discs are at palm height. [Body Contact](#body-contact) uses red points and discs on the correction floor. This control only changes the display. |
 | **Name** | Show list names above visible people and imported characters. Text stays upright and the same screen size as you move the camera. Rename a person from the list's right-click menu. |
 | **Timeline ruler / blue frame box** | Click or drag to seek. Track editing does not seek. Wheel zooms; middle drag or Shift+wheel pans. |
 | **Playback / frame number / speed** | Space plays/pauses; arrows step one frame, Shift+arrows one second. Enter a frame number to jump. Playback plays the video's audio when available. MAMMA uses the selected camera's audio. Playback speed affects preview only. |

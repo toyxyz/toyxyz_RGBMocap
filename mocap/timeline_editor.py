@@ -2,15 +2,15 @@
 import math
 from PySide6.QtCore import Qt, QRectF, QPointF, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QSlider, QSizePolicy
+from PySide6.QtWidgets import QSlider, QSizePolicy, QStyle
 from .theme import current_appearance, theme_color, ui_px
-from .footlock_editor import FootLockEditor
+from .footlock_editor import BODY_SUMMARY_LABEL, FootLockEditor
 
 
 class TimelineSlider(FootLockEditor,QSlider):
     clip_changed = Signal(int, int)  # Inclusive in, exclusive out, in media frames.
     trim_started = Signal()
-    contacts_changed=Signal(object)
+    contacts_changed=Signal(object,object)
     contacts_edit_started=Signal()
     contacts_reset=Signal()
     contacts_preview_changed=Signal()
@@ -40,12 +40,19 @@ class TimelineSlider(FootLockEditor,QSlider):
         self.refresh_appearance()
 
     def refresh_appearance(self):
-        self.LEFT, self.RIGHT = ui_px(64), ui_px(14)
+        metrics=self.fontMetrics()
+        self.LEFT=max(ui_px(95),metrics.horizontalAdvance('R thigh / seat')+ui_px(16),
+                      metrics.horizontalAdvance(BODY_SUMMARY_LABEL)+ui_px(34))
+        self.RIGHT= max(ui_px(14), self.contact_scroll.style().pixelMetric(QStyle.PM_ScrollBarExtent))
         self.TRACK_TOP, self.TRACK_HEIGHT = ui_px(28), ui_px(26)
         self.RULER_HEIGHT = ui_px(25)
-        self.setMinimumHeight(ui_px(190))
         self._cache_key = None
+        self._layout_contacts()
         self.update()
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self._layout_contacts()
 
     def frame_all(self, *_):
         self.view_start = float(self.minimum())
@@ -130,6 +137,13 @@ class TimelineSlider(FootLockEditor,QSlider):
 
     def mousePressEvent(self, event):
         if self._foot_press(event):return
+        pos=event.position()
+        if (getattr(self,"contacts_supported",True) and event.button()==Qt.LeftButton and self.contact_summary_y()<=pos.y()<self.contact_detail_y()
+                and self.LEFT<=pos.x()<=self.width()-self.RIGHT):
+            self.setFocus(Qt.MouseFocusReason)
+            self.setValue(self._position(event))
+            event.accept()
+            return
         if event.button() == Qt.MiddleButton:
             self._pan_origin = (event.position().x(), self.view_start)
             event.accept()
@@ -198,6 +212,12 @@ class TimelineSlider(FootLockEditor,QSlider):
             super().mouseReleaseEvent(event)
 
     def wheelEvent(self, event):
+        if (self.contact_scroll.isVisible() and event.position().y()>=self.contact_detail_y()
+                and not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)):
+            delta=event.pixelDelta().y() or round(event.angleDelta().y()*self.TRACK_HEIGHT/120)
+            self.contact_scroll.setValue(self.contact_scroll.value()-delta)
+            event.accept()
+            return
         old_span = self.span()
         if event.modifiers() & Qt.ShiftModifier:
             self.view_start -= event.angleDelta().y() / 120 * old_span * .12
@@ -214,7 +234,7 @@ class TimelineSlider(FootLockEditor,QSlider):
     def paintEvent(self, _):
         key = (current_appearance(), self.size(), self.devicePixelRatioF(), self.minimum(), self.maximum(), self.view_start,
                self.span(), self.fps, self.has_motion, self.clip_in, self.clip_out,self.contact_revision,self.contact_edit_enabled,self.contact_track_enabled,
-               self.person_color,self.person_name,self.video_track_label,
+               self.person_color,self.person_name,self.video_track_label,self.contacts_toggle.isChecked(),self.contact_scroll.value(),
                (self._foot_drag['foot'],self._foot_drag['index']) if self._foot_drag else None,self._selected_contact)
         if key != self._cache_key:
             ratio = self.devicePixelRatioF()

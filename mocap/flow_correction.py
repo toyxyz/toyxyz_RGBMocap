@@ -105,7 +105,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     from .correction import correct_arrays,prepare_contacts,sole_metrics,contact_strength,backend
     from .correction_settings import effective_options
     from .scene_floor import binding,receipt_matches
-    from .foot_contacts import read_edit,contact_revision
+    from .foot_contacts import read_contact_edits, body_overrides, timing_pair,contact_revision
     from .camera_alignment import read as read_alignment
     project=Path(project);kind='corrected_initial';started=time.monotonic()
     if result!=kind:raise ValueError('FlowHMR supports original or corrected original motion only')
@@ -127,9 +127,9 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
         orientation=Rotation.from_matrix(rotation)*Rotation.from_quat(quats[:,0][:,[1,2,3,0]])
         quats[:,0]=orientation.as_quat()[:,[3,0,1,2]]
     context=dict(frames=n,fps=fps,sources=sources)
-    ranges,revision,warning=read_edit(project,'initial',context)
-    hand_ranges=ranges[2:] if ranges is not None and len(ranges)==4 else None
-    ranges=ranges[:2] if ranges is not None else None
+    edited,body_ranges,revision,warning=read_contact_edits(project,'initial',context)
+    hand_ranges=timing_pair(edited,2)
+    ranges=timing_pair(edited,0)
     if not options['foot_lock']:ranges=[[],[]]
     probes=np.empty((n,4,3),np.float32)
     for first in range(0,n,128):probes[first:first+128]=geometry.sample(roots[first:first+128],quats[first:first+128])[0]
@@ -138,7 +138,8 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
         body_probes=np.empty((n,len(geometry.body_layout),3));body_level=np.empty((n,len(geometry.body_layout)))
         for first in range(0,n,128):
             body_probes[first:first+128],body_level[first:first+128]=geometry.body_sample(roots[first:first+128],quats[first:first+128])
-        plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'])
+        plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'],
+                          ranges=body_overrides(body_ranges))
     # Mark before publishing any payload; interrupted generations cannot export.
     begin_update(project,kind,'correct')
     out_root,out_quat,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
@@ -147,7 +148,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_root,out_quat,geometry.palm_offsets,fps,options['mode'],report['floor'],options['preset'],hand_ranges,options['hand_lock'],emit)
     report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
     arms=bool(report['hand_lock']['contacts'])
-    if plan is not None:arms=finish(plan,out_root,out_quat,report) or arms
+    if plan is not None:arms=finish(plan,out_root,out_quat,report,sample_body=geometry.body_sample) or arms
     if options['body_contact'] and options['mode']!='flat':report['warning']=' '.join(filter(None,(report['warning'],WARNING)))
     # Body supports move the root and legs even without a foot contact.
     legs=bool(report['contacts']) or (plan is not None and bool(plan.active.any()))
@@ -169,7 +170,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     if n>1:
         for joint in ((1,2,4,5,7,8) if legs else ()) + ((13,14,16,17,18,19,20,21) if arms else ()):
             output['rot6d'][0,:,joint]=torch.from_numpy(matrices[:,joint,:,:2].reshape(n,6).astype(np.float32))
-        if legs:
+        if legs or (plan is not None and plan.stats.get('upper_lift_frames', 0)):
             # Publish the corrected root in native space. The export stage applies
             # the alignment once to both corrected and uncorrected previews.
             native_root=(out_root-offset)@rotation if placement is not None else out_root

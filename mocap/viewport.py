@@ -12,8 +12,9 @@ from PySide6.QtCore import Qt, QPointF, QRectF, QLineF, Signal, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF, QRadialGradient, QSurfaceFormat
 from PySide6.QtWidgets import QWidget
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
+from .body_contact_overlay import active_points
 from .preview_data import mapped_array, motion_summary, close_array
-from .foot_contacts import FOOT_COLORS
+from .foot_contacts import BODY_COLORS, FOOT_COLORS
 from .footlock_editor import CONTACT_COLORS
 from .theme import theme_color, ui_px
 
@@ -89,6 +90,8 @@ class MotionView(ViewportBase):
         self.correction_floor_enabled = True
         self.show_trajectory = True
         self.show_foot_locks = True
+        self.body_contacts = None
+        self.show_body_contact_labels = False
         self.show_names = True
         self.show_cameras=False;self.camera_records=[];self.camera_message='';self.camera_translation_scale=0.
         self.actor_name = 'Person 1'
@@ -145,8 +148,9 @@ class MotionView(ViewportBase):
         close_array(old_rotations)
 
     def set_motion(self, joints, summary=None, path=None, rotations=None, mesh_frames=None, mesh_asset=None,
-                   *,first_person_hands=None,first_person_bones=None,first_person_head=None,
+                   *,body_contacts=None,first_person_hands=None,first_person_bones=None,first_person_head=None,
                    first_person_mano=None,first_person_arms=None):
+        self.body_contacts = body_contacts if joints is not None else None
         if self.mesh_frames is not mesh_frames or self.mesh_asset is not mesh_asset:
             self.mesh_error=None
         self.mesh_binding=None
@@ -715,6 +719,89 @@ class MotionView(ViewportBase):
             activity=None if selected else take.active_contacts(frame)[2:4]
             self.draw_hand_locks(painter,frame,rig[frame],activity,take.transform)
 
+    def set_body_contact_labels_visible(self, visible):
+        self.show_body_contact_labels = visible
+        self.update()
+
+    def body_contact_markers(self, frame, track, transform=None):
+        if not self.show_foot_locks or track is None:
+            return []
+        markers = []
+        for point, floor, label in active_points(track, frame):
+            center = point.copy()
+            center[1] = floor + .008
+            circle = center + self._contact_circle
+            if transform is not None:
+                rotation, translation = transform[:3, :3], transform[:3, 3]
+                point = point @ rotation.T + translation
+                circle = circle @ rotation.T + translation
+            markers.append((point, circle, label))
+        return markers
+
+    def draw_body_contact_discs(self, painter, markers):
+        self.draw_contact_discs(painter, ((0, circle) for _, circle, _ in markers),
+                                (theme_color(*BODY_COLORS),))
+
+    def draw_body_contact_points(self, painter, markers):
+        if not markers:
+            return
+        points, depth, _ = self.project([point for point, _, _ in markers])
+        visible = [(QPointF(*point), marker[2]) for point, distance, marker in zip(points, depth, markers)
+                   if distance >= .08 and 0 <= point[0] < self.width() and 0 <= point[1] < self.height()]
+        radius = ui_px(4)
+        if self.show_body_contact_labels:
+            self.draw_body_contact_labels(painter, visible, radius + ui_px(6))
+        painter.setBrush(QColor(theme_color(*BODY_COLORS)))
+        painter.setPen(QPen(QColor(theme_color('#481716', '#ffffff')), 1.3))
+        for point, _ in visible:
+            painter.drawEllipse(point, radius, radius)
+
+    def draw_body_contact_labels(self, painter, points, gap):
+        painter.save()
+        font = QFont(painter.font())
+        font.setPixelSize(ui_px(12))
+        painter.setFont(font)
+        metrics = painter.fontMetrics()
+        padding = ui_px(5)
+        height = metrics.height() + ui_px(4)
+        bounds = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        placed = []
+        for point, label in points:
+            if not label or bounds.height() < height or bounds.width() <= 2*padding:
+                continue
+            text = metrics.elidedText(label, Qt.ElideRight, int(bounds.width()) - 2*padding)
+            width = metrics.horizontalAdvance(text) + 2*padding
+            distance = height + ui_px(3)
+            # Prefer nearby space across either side of the marker. Check only
+            # a few positions per point so dense multi-person scenes stay responsive.
+            candidates = []
+            for offset in (0, -1, 1, -2, 2):
+                top = min(max(point.y() - height/2 + offset*distance, bounds.top()), bounds.bottom() - height)
+                for x in (point.x() + gap, point.x() - gap - width):
+                    left = min(max(x, bounds.left()), bounds.right() - width)
+                    rect = QRectF(left, top, width, height)
+                    if not rect.adjusted(-2,-2,2,2).contains(point):
+                        candidates.append(rect)
+            if not candidates:
+                continue
+            rect = min(candidates, key=lambda r: sum(r.intersects(other) for _, _, other in placed))
+            placed.append((point, text, rect))
+
+        painter.setPen(QPen(QColor(theme_color('#e88c89', '#ab4745')), 1))
+        for point, _, rect in placed:
+            edge = QPointF(min(max(point.x(), rect.left()), rect.right()),
+                           min(max(point.y(), rect.top()), rect.bottom()))
+            painter.drawLine(point, edge)
+        background = QColor(theme_color('#241d20', '#fff6f5'))
+        background.setAlpha(235)
+        for _, text, rect in placed:
+            painter.setPen(QPen(QColor(theme_color('#795253', '#d9a5a2')), 1))
+            painter.setBrush(background)
+            painter.drawRoundedRect(rect, 3, 3)
+            painter.setPen(QColor(theme_color('#ffe5e2', '#742421')))
+            painter.drawText(rect, Qt.AlignCenter, text)
+        painter.restore()
+
     def correction_floor_geometry(self):
         if not getattr(self,'correction_floor_applicable',True):return None
         if not self.show_correction_floor or self.correction_floor is None:return None
@@ -837,7 +924,7 @@ class MotionView(ViewportBase):
             self.scene_renderers={};self.mesh_renderer.close();self.mesh_renderer=None
         if self.mesh_renderer is None:self.mesh_renderer=renderer_type()
 
-    def draw_people_scene(self,painter,actors,lines3d):
+    def draw_people_scene(self,painter,actors,lines3d,body_markers):
         self.scene_presented={};self.mesh_presented_index=None
         for take,frame in actors:
             points=take.arrays.get('raw_joints') if getattr(take,'native_required',False) else take.arrays.get('joints')
@@ -855,9 +942,10 @@ class MotionView(ViewportBase):
                 if take.ident==self.scene_selected and self.path is not None and take.project==self.path.parent:
                     self.draw_foot_locks(painter,frame,joints,floor=floor)
                 else:self.draw_foot_locks(painter,frame,joints,take.active_contacts(frame),floor)
-        # Contact discs share a background pass behind all actor meshes.
+        # The floor discs share a background pass behind all actor meshes.
         if self.camera_edit is None:
             self.draw_people_hand_locks(painter,actors)
+            self.draw_body_contact_discs(painter,body_markers)
         if OPENGL_VIEW and actors:
             painter.beginNativePainting()
             try:
@@ -965,11 +1053,16 @@ class MotionView(ViewportBase):
         correction_plane_visible=self.first_person_hands is None and self.draw_correction_floor(painter,lines3d)
         self.name_labels_presented=[]
         bone_actors=[]
+        body_markers=[]
 
         if self.people_mode:
             if self.people_scene is not None:
                 actors=self.scene_actors()
-                self.draw_people_scene(painter,actors,lines3d)
+                if self.show_foot_locks and self.camera_edit is None:
+                    for take,frame in actors:
+                        shared=take.contact_track and take.contact_track.get('shared_world')
+                        body_markers.extend(self.body_contact_markers(frame,take.body_contacts,None if shared else take.transform))
+                self.draw_people_scene(painter,actors,lines3d,body_markers)
                 bone_actors=actors
             else:
                 painter.setPen(QColor(theme_color('#bcbcbc')))
@@ -1017,6 +1110,8 @@ class MotionView(ViewportBase):
                 self.draw_foot_locks(painter,index,joints)
                 if self.show_foot_locks and self.target_frames is not None:
                     self.draw_hand_locks(painter,index,self.target_frames[index])
+                body_markers=self.body_contact_markers(index,self.body_contacts)
+                self.draw_body_contact_discs(painter,body_markers)
             # Floor arrow indicates the actor's forward direction, independent of camera.
             forward = self.rotations[index,0,:,2].copy() if self.rotations is not None else np.cross(joints[16]-joints[17],joints[12]-joints[0])
             if self.rotations is not None and self.camera_edit is not None:
@@ -1061,6 +1156,7 @@ class MotionView(ViewportBase):
         # Final independent depth layer: exported bones stay above characters,
         # with the same ordering whether Bone Overlay was on or off previously.
         self.draw_bones(painter,bone_actors)
+        self.draw_body_contact_points(painter,body_markers)
         if edit is not None:
             edit.draw(self, painter)
         if self.show_faces and self.face_archive is not None:

@@ -248,12 +248,8 @@ airborne intervals, and split anchors when the source intentionally travels.
         for first,end in intervals(active[:,foot]):
             if end-first<minimum:active[first:end,foot]=False
     active[airborne_excursions(probes,fps)]=False
-    if contact_ranges is not None:
-        from .foot_contacts import normalize_ranges
-        contact_ranges=normalize_ranges(contact_ranges,n)
-        active[:]=False
-        for foot in range(2):
-            for first,end in contact_ranges[foot]:active[first:end,foot]=True
+    from .foot_contacts import apply_timing_overrides
+    manual_feet=apply_timing_overrides(active,contact_ranges)
     values=height[active]
     floor=float(np.quantile(values,.05) if floor is None and len(values) else (height.min() if floor is None else floor))
     if not math.isfinite(floor):raise ValueError('Floor height must be finite')
@@ -273,12 +269,12 @@ airborne intervals, and split anchors when the source intentionally travels.
             start=first
             while start<end:
                 stop=start+1
-                while stop<end and (contact_ranges is not None or np.linalg.norm(point[stop,[0,2]]-point[start,[0,2]])<config['anchor_drift']):
+                while stop<end and (manual_feet[foot] or np.linalg.norm(point[stop,[0,2]]-point[start,[0,2]])<config['anchor_drift']):
                     stop+=1
                 # A one/two-sample tail is not a new stance. Starting an
                 # independent anchor there caused a snap while the timeline
                 # still showed one continuous contact. Keep timing unchanged.
-                if contact_ranges is None and end-stop<minimum:stop=end
+                if not manual_feet[foot] and end-stop<minimum:stop=end
                 path=rolling_anchor(probes[start:stop,2*foot:2*foot+2],weights[start:stop,foot],floor)
                 anchors[start:stop,foot]=path
                 segments.append({'foot':foot,'start':int(start),'end':int(stop),'anchor':path[0].tolist(),
@@ -287,8 +283,10 @@ airborne intervals, and split anchors when the source intentionally travels.
     from .contact_trajectory import couple_anchors,smooth_auto_handoffs
     # Only explicit user stances need cross-gap position coupling. Applying
     # this to auto travel splits can accumulate a false long-duration pin.
-    if contact_ranges is not None:couple_anchors(anchors,offsets,segments,fps)
-    else:smooth_auto_handoffs(anchors,probes,weights,segments,fps)
+    if any(manual_feet):
+        couple_anchors(anchors,offsets,[s for s in segments if manual_feet[s['foot']]],fps)
+    if not all(manual_feet):
+        smooth_auto_handoffs(anchors,probes,weights,[s for s in segments if not manual_feet[s['foot']]],fps)
     shift=np.zeros((n,3),np.float32);shift[:,1]=np.clip(target,-.75,.75)
     if support.any():
         drift=np.sum((anchors-offsets)*active[...,None],axis=1)/np.maximum(active.sum(1,keepdims=True),1)
@@ -315,7 +313,8 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
     plan=prepare_contacts(probes,probabilities,fps,floor,preset,mode=mode)
     automatic_ranges=segment_ranges(plan[5]) if foot_enabled else [[],[]]
     if not foot_enabled:contact_ranges=[[],[]]
-    if contact_ranges is not None:
+    manual_feet=[track is not None for track in contact_ranges] if contact_ranges is not None else [False,False]
+    if any(manual_feet):
         del plan
         plan=prepare_contacts(probes,probabilities,fps,floor,preset,contact_ranges,mode)
     active,anchors,sole_points,shift,floor,segments=plan
@@ -348,12 +347,12 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
     if mode=='flat':flight=airborne_excursions(probes,fps)
     else:
         from .multilevel_contacts import flight_mask
-        flight=flight_mask(probes,fps,active) if contact_ranges is None else np.zeros(n,bool)
+        flight=flight_mask(probes,fps,active) if not all(manual_feet) else np.zeros(n,bool)
     target_shift=shift.copy()
     from .contact_trajectory import contact_offsets
     # Manual timing owns its finite approach/release even when the source's
     # automatic flight guess disagrees. Farther flight stays unmodified.
-    transition_flight=flight if contact_ranges is None else np.zeros_like(flight)
+    transition_flight=flight[:,None] & ~np.asarray(manual_feet)[None,:]
     goal_offsets,transition=contact_offsets(probes,active,anchors,sole_points,target_shift,segments,fps,strength,transition_flight)
     drop=np.zeros(n,np.float32)
     # Resolve globally before bounded native windows, including transitions.
@@ -397,7 +396,7 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
         np.minimum(np.maximum(floor-probes[...,1].min(1)-shift[:,1],0),.12),0.)
     shift[:,1]+=air_clearance
     from .contact_pose_plan import optimise
-    planner_flight=flight if contact_ranges is None else flight&~transition.any(1)
+    planner_flight=flight if not any(manual_feet) else flight&~transition.any(1)
     shift,temporal_report=optimise(rest,root,quat,probes,shift,target_shift,goal_offsets,active,transition,planner_flight,floor,fps,mode=mode,emit=emit)
     max_goal_error=0.;transition_error=0.;knee_reversals=0;rotation_error=0.;native_seconds=0.;straight_knees=0
     anatomical_error=0.;anatomical_delta=0.;anatomical_flex=0.;swing_lift=0.;swing_frames=0
@@ -483,7 +482,7 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
         'max_corrected_knee_flex_deg':anatomical_flex,
         'swing_clearance_frames':swing_frames,'max_swing_clearance_lift_m':swing_lift,
         'air_clearance_frames':int((air_clearance>0).sum()),'max_air_clearance_lift_m':float(air_clearance.max()),
-        'airborne_rejected_frames':int(flight.sum()) if contact_ranges is None else 0,
+        'airborne_rejected_frames':int(flight.sum()) if not all(manual_feet) else 0,
         'transition_frames':int(transition.sum()),
         'support_model':'geometry-driven heel/forefoot material handoff; physical minimum Y',
         'method':'RGB MoCap Motion Correction; native anatomical contacts; continuous sole support; source global ankle rotations retained',
@@ -643,11 +642,11 @@ def run(project,emit,result):
         record=torch.load(project/filename,map_location='cpu',weights_only=False,mmap=True)
         params=record[key];n=len(params['body_pose'])
         if not n:raise ValueError('Motion contains no frames')
-        from .foot_contacts import read_edit
+        from .foot_contacts import read_contact_edits, body_overrides, timing_pair
         context={'frames':n,'fps':fps,'sources':sources}
-        contact_ranges,contact_revision,contact_warning=read_edit(project,base,context)
-        hand_ranges=contact_ranges[2:] if contact_ranges is not None and len(contact_ranges)==4 else None
-        contact_ranges=contact_ranges[:2] if contact_ranges is not None else None
+        ranges,body_ranges,contact_revision,contact_warning=read_contact_edits(project,base,context)
+        hand_ranges=timing_pair(ranges,2)
+        contact_ranges=timing_pair(ranges,0)
         if not options['foot_lock']:contact_ranges=[[],[]]
         if n!=len(probabilities):raise ValueError('Contact and motion frame counts differ')
         if not torch.allclose(params['betas'],params['betas'][:1].expand_as(params['betas']),atol=1e-5,rtol=0):
@@ -676,7 +675,7 @@ def run(project,emit,result):
                     probes[start:end]=geometry.sample(roots[start:end],quats[start:end])[0]
                     if body_layout:body_probes[start:end],body_level[start:end]=geometry.body_sample(roots[start:end],quats[start:end])
                 from .body_contacts import BodyContacts,finish,WARNING
-                plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset) if body_layout else None
+                plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset,ranges=body_overrides(body_ranges)) if body_layout else None
                 _,_,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
                     output=(out_roots,out_quats),emit=emit,preset=preset,contact_ranges=contact_ranges,
                     pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],body=plan)
@@ -684,7 +683,7 @@ def run(project,emit,result):
                 report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_roots,out_quats,geometry.palm_offsets,fps,options['mode'],report['floor'],preset,hand_ranges,options['hand_lock'],emit)
                 report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
                 arms=bool(report['hand_lock']['contacts'])
-                if plan is not None:arms=finish(plan,out_roots,out_quats,report) or arms
+                if plan is not None:arms=finish(plan,out_roots,out_quats,report,sample_body=geometry.body_sample) or arms
                 if options['body_contact'] and options['mode']!='flat':report['warning']=' '.join(filter(None,(report['warning'],WARNING)))
                 report['contact_revision']=contact_revision
                 if shared:report['shared_floor']=shared
