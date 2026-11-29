@@ -108,9 +108,32 @@ NATIVE="$PAYLOAD/prebuilt/motion-correction/_motion_correction.cpython-310-darwi
 SIZE=$(du -sh "$APP" | cut -f1)
 say "Bundle assembled ($SIZE)"
 
+# ---- resolve the signing identity automatically
+# The value codesign needs is exactly the quoted name from `security find-identity`,
+# i.e. "Developer ID Application: <Name> (<TEAMID>)". Both parts come from the
+# certificate itself, so there is nothing to look up by hand.
+if [ -z "$IDENTITY" ]; then
+    IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null |
+        sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+    if [ -n "$IDENTITY" ]; then
+        say "Auto-detected signing identity: $IDENTITY"
+    fi
+fi
+if [ -z "$PROFILE" ]; then
+    # Use a stored notarization profile if one is already configured.
+    for candidate in rgbmocap default; do
+        if xcrun notarytool history --keychain-profile "$candidate" >/dev/null 2>&1; then
+            PROFILE=$candidate
+            say "Auto-detected notarization profile: $PROFILE"
+            break
+        fi
+    done
+fi
+
 # ---- signing
 if [ -n "$IDENTITY" ]; then
-    say "Signing with $IDENTITY"
+    TEAM=$(printf '%s' "$IDENTITY" | sed -n 's/.*(\([A-Za-z0-9]*\))$/\1/p')
+    say "Signing with $IDENTITY (Team ID: $TEAM)"
     ENT="$ROOT/installer/macos/entitlements.plist"
     # Nested code first: every Mach-O inside the bundle must be signed before the app.
     find "$APP/Contents" -type f \( -name '*.so' -o -name '*.dylib' \) -print0 |
