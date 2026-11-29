@@ -73,15 +73,21 @@ fi
 say "Copying application payload"
 mkdir -p "$PAYLOAD"
 rsync -a \
-    --exclude '.git' --exclude '.gitignore' --exclude '.DS_Store' \
-    --exclude 'models' --exclude 'projects' --exclude 'cache' --exclude 'character_scenes' \
-    --exclude 'runtime' --exclude 'runtime_*' --exclude '.setup' \
-    --exclude 'build' --exclude 'releases' --exclude '__pycache__' --exclude '*.pyc' \
+    --exclude '/.git' --exclude '/.gitignore' --exclude '.DS_Store' \
+    --exclude '/models' --exclude '/projects' --exclude '/cache' --exclude '/character_scenes' \
+    --exclude '/runtime' --exclude '/runtime_*' --exclude '/.setup' \
+    --exclude '/build' --exclude '/releases' --exclude '__pycache__' --exclude '*.pyc' \
     --exclude 'inputs' --exclude 'checkpoints' --exclude 'ckpts' --exclude 'outputs' \
     --exclude '*.pt' --exclude '*.pth' --exclude '*.ckpt' --exclude '*.safetensors' --exclude '*.onnx' \
     --exclude '*.mp4' --exclude '*.mov' --exclude '*.avi' --exclude '*.fbx' --exclude '*.bvh' --exclude '*.blend' \
-    --exclude 'AGENTS.md' \
+    --exclude '/AGENTS.md' \
     "$ROOT/" "$PAYLOAD/"
+
+# Guard: these must never be dropped by an exclude (they are top-level in the repo,
+# not the runtime directories above -- e.g. mocap/runtime_registry.py).
+for required in mocap/runtime_registry.py mocap/runtime_limits.py tools/runtime_support.py tools/runtime_verification.py; do
+    [ -f "$PAYLOAD/$required" ] || { echo "Payload is missing $required" >&2; exit 1; }
+done
 
 # ---- self-contained FFmpeg (this is what removes the Homebrew requirement)
 say "Bundling FFmpeg"
