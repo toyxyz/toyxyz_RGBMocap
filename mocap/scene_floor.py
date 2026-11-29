@@ -184,7 +184,11 @@ def binding(project,manifest,body):
     record=resolve(root,body)
     import numpy as np
     relative=Path(project).resolve().relative_to(root).as_posix()
-    row=next(row for row in record['inputs']['actors'] if row['project']==relative)
+    # The scene root carries people.json but has no take row of its own, and its camera is the
+    # shared reference frame itself. Bind it as the reference (identity transform) instead of
+    # raising StopIteration, which aborted every correction run on a project that had tracking.
+    row=next((row for row in record['inputs']['actors'] if row['project']==relative),None)
+    if row is None:row=dict(world_to_camera=record['inputs']['reference'])
     transform=np.linalg.inv(np.asarray(record['inputs']['reference']))@np.asarray(row['world_to_camera'])
     return dict(signature=record['signature'],floor=record['floor'],coordinate_frame='shared_world',
         local_to_shared=transform.tolist(),local_plane_normal=transform[1,:3].tolist(),
