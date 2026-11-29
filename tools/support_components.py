@@ -52,20 +52,24 @@ def stage(destination,cache,lock):
         blender=download(cache,'blender-4.5.0',lock['blender'])
         out=destination/'runtime_character'; extract(blender,lock['blender']['archive_root'],out,lambda parts:bool(parts))
         if not (out/'blender.exe').is_file():raise ValueError('Blender executable missing in archive')
-    if 'system' in lock['ffmpeg']:
+    binaries=[name+('.exe' if os.name=='nt' else '') for name in ('ffmpeg','ffprobe')]
+    if all((ROOT/'tools/bin'/name).is_file() for name in binaries):
+        # Supplied with the signed app bundle (macOS release); nothing to fetch.
+        pass
+    elif 'system' in lock['ffmpeg']:
         missing=[name for name in lock['ffmpeg']['system'] if not shutil.which(name)]
         if missing:raise RuntimeError('Install FFmpeg first (for example: sudo apt install ffmpeg); missing '+', '.join(missing))
     else:
         ffmpeg=download(cache,'ffmpeg-7.1.1',lock['ffmpeg'])
-        ffroot=destination/'ffmpeg-stage'; extract(ffmpeg,lock['ffmpeg']['archive_root'],ffroot,lambda p:bool(p) and (p[-1] in ('ffmpeg.exe','ffprobe.exe') or p[-1].lower() in ('license','license.txt','copying','readme.txt')))
+        ffroot=destination/'ffmpeg-stage'; extract(ffmpeg,lock['ffmpeg']['archive_root'],ffroot,lambda p:bool(p) and (p[-1] in binaries or p[-1].lower() in ('license','license.txt','copying','readme.txt')))
         binout=destination/'tools/bin';binout.mkdir(parents=True)
-        for name in ('ffmpeg.exe','ffprobe.exe'):
+        for name in binaries:
             matches=list(ffroot.rglob(name))
             if len(matches)!=1:raise ValueError('Expected one '+name+' in archive')
             shutil.copy2(matches[0],binout/name)
         notices=binout/'notices';notices.mkdir()
         for path in ffroot.rglob('*'):
-            if path.is_file() and path.name not in ('ffmpeg.exe','ffprobe.exe'):
+            if path.is_file() and path.name not in binaries:
                 shutil.copy2(path,notices/path.name)
     target=destination/'third_party/KimodoMotionCorrection/bin';target.mkdir(parents=True)
     if 'path' in correction:

@@ -1,5 +1,14 @@
 {
   "version": 2,
-  "ffmpeg": {"system": ["ffmpeg", "ffprobe"]},
-  "correction": {"build": "third_party/KimodoMotionCorrection"}
+  "ffmpeg": {
+    "system": [
+      "ffmpeg",
+      "ffprobe"
+    ]
+  },
+  "correction": {
+    "path": "prebuilt/motion-correction/_motion_correction.cpython-310-darwin.so",
+    "bytes": 391544,
+    "sha256": "3a022ac21280e2bfb8dd8f0d6a97d4f4fd8d86bb674c8475ec4ea8a260cfaca0"
+  }
 }
