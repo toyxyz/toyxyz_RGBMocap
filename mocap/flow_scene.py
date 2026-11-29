@@ -69,6 +69,8 @@ def load_scene(root,kind,cancelled):
     if not usable:return scene
     prepare_cameras(root,rows)
     scene.reference=json.loads((root/'people_scene.json').read_text(encoding='utf-8'))
+    from .camera_alignment import read_scene
+    scene.alignment=read_scene(root,scene.reference)
     from .scene_floor import current_resolution
     resolved=current_resolution(root)
     if resolved:scene.reference['floor']=resolved['floor'];scene.contact_floor=resolved['floor']
@@ -85,7 +87,7 @@ def load_scene(root,kind,cancelled):
                 arrays['joints'].max_blocks=1
                 manifest=json.loads((project/'project.json').read_text(encoding='utf-8'))
                 if len(arrays['joints'])!=manifest['frames']:raise ValueError('FlowHMR scene frame counts differ')
-                take=SceneTake(ident,project,manifest,np.eye(4),arrays,motion_summary(arrays['joints']),None)
+                take=SceneTake(ident,project,manifest,np.eye(4),arrays,motion_summary(arrays['joints']),None,alignment=scene.alignment)
                 take.native_required=True;take.raw_asset=asset;take.target_asset=asset
                 take.target_stamp=take.raw_target_stamp=file_stat(project/(kind+'_mixamo.json'))
                 from .preview_data import load_contact_track
@@ -93,8 +95,10 @@ def load_scene(root,kind,cancelled):
                 track=load_contact_track(project,base_result(kind),cancelled)
                 if track and track['context']['frames']==take.frames and track['context']['fps']==take.fps:
                     interval_count+=sum(map(len,track['ranges']))
-                    if interval_count>65536:raise ValueError('Scene foot-lock metadata exceeds 65536 intervals. Trim the video.')
-                    take.set_contacts(track['ranges']);take.contact_revision=track['revision']
+                    if interval_count>65536:raise ValueError('Scene contact metadata exceeds 65536 intervals. Trim the video.')
+                    take.set_contacts(track['ranges'][:4]);take.contact_revision=track['revision'];take.contact_track=track
+                    if kind.startswith('corrected_'):
+                        take.body_contacts=track.get('body_contacts')
                 scene.takes.setdefault(ident,[]).append(take)
                 for array in arrays.values():array.release_windows()
             except Exception:

@@ -86,6 +86,20 @@ the exact files listed by the manager.
 | Body correspondence / means / regressors | Four files under `prompthmr/body_models/`, listed individually in Model Manager |
 | Registered standard bodies | `body_models/smplx/SMPLX_NEUTRAL.npz`, `body_models/smpl/SMPL_NEUTRAL.pkl` |
 
+### CamCalib checkpoint download
+
+Automatic download tries PromptHMR's original Google Drive file first. If it
+fails, RGB MoCap downloads the official SPEC ZIP, extracts the CamCalib
+checkpoint and verifies its SHA-256 before registering it.
+
+For manual setup, try the [original PromptHMR checkpoint](https://drive.google.com/file/d/1t4tO0OM5s8XDvAzPW-5HaOkQuV3dHBdO/view).
+If access is blocked, get [the official SPEC ZIP](https://drive.google.com/file/d/1o4-ilb3GF7CqH0LWI6RE7fRWQ6qEyDzE/view)
+and extract `data/camcalib/checkpoints/camcalib_sa_biased_l2.ckpt`.
+In **PromptHMR > Model Manager**, use **Import** on the
+`camcalib_sa_biased_l2.ckpt` row and select the extracted checkpoint.
+Review the [SPEC license](https://spec.is.tue.mpg.de/license.html) for this file.
+The SPEC variants of Fixed Camera and Moving Camera use this checkpoint.
+
 ### Shared supporting-model download cache
 
 The upstream tracking backend also uses torchvision DeepLab segmentation
@@ -156,7 +170,7 @@ Prepare **DroidCalib** (16,049,525 bytes) and **Metric3D ViT-Large**
 (1,647,972,663 bytes) in Model Manager. Together they add **1.55 GiB**
 (1.66 GB) of weights, separate from the 14 base model/body files. Imports and
 downloads use the declared SHA-256 hashes. Tracking masks, PromptHMR weights,
-SPEC gravity and registered bodies are reused. Metric3D reads the verified file
+The default Moving Camera choice uses SPEC for gravity. Both moving choices reuse registered bodies. Metric3D reads the verified file
 directly; it does not download another copy into each video generation.
 
 Select Moving Camera and **Reconstruct 3D**. The official masked DroidCalib
@@ -186,6 +200,72 @@ Registration: `.setup/prompthmr-camera-runtime.json`. Never edit it to bypass a
 failed build. Rerun setup on a new GPU architecture. Providers' source/licenses
 are downloaded locally; compiled camera modules and weights are not in Git.
 
+## GeoCalib gravity options
+
+**Fixed Camera + GeoCalib** and **Moving Camera + GeoCalib** level the scene
+using multiple background samples. People are masked and up to 17 estimates
+are combined after accounting for the camera's per-frame rotation. This keeps
+one vertical direction for the scene. An unreliable result stops reconstruction
+with a message and preserves the previous take.
+
+In Model Manager's **PromptHMR** tab, prepare **Scene Gravity / GeoCalib**.
+The same checkpoint and camera-alignment support are shared with MAMMA.
+The two GeoCalib choices use this file in place of SPEC CamCalib.
+**Moving Camera + GeoCalib** still needs DroidCalib and Metric3D for the
+camera trajectory. The original Fixed and Moving choices use SPEC.
+
+## Optional FastCam world correction
+
+**FastCam World Correction (Experimental)** is off by default. It applies
+WorldHMR-FastCam's camera drift estimation and world optimization to the
+existing PromptHMR reconstruction. It shares the detected tracks, 2D keypoints,
+SMPL-X poses and shapes, foot-contact confidence, and estimated camera. It reuses
+PromptHMR's SMPL-X model and requires no additional model weights or runtime.
+
+1. With Git on PATH, close RGB MoCap and run `Setup_FastCam.cmd`. You can also
+   choose FastCam when running `Setup_PromptHMR.cmd`. Review and accept the
+   [WorldHMR-FastCam license](https://github.com/chien90190/worldhmr-fastcam/blob/9a51161def35034bd31e27e9e78105bdab0e3ff2/LICENSE)
+   when prompted. Setup fetches the pinned Git revision and verifies and installs
+   only the optimizer files and license in `runtime_fastcam/`. It reuses an
+   existing verified installation. After you opt in, `install.cmd` and
+   `update.cmd` recheck the optimizer and repair missing or damaged files from
+   the same pinned source. A new license requires another confirmation in
+   `Setup_FastCam.cmd`. Setup failures for this optional component appear in
+   `.setup/git-components.json` while the base app remains ready.
+2. Open RGB MoCap, enable **FastCam World Correction (Experimental)** under
+   **PromptHMR Settings**, and select **Reconstruct 3D**. The app finds the
+   installed source automatically. Existing manual source selections still work
+   when a managed source has not been installed.
+
+Changing the checkbox can reuse tracking, pose and
+camera from a verified intermediate cache for the same source, trim and
+settings. A project created before pose-cache receipts may need one new
+reconstruction. Turn it off and reconstruct to use the native PromptHMR result.
+
+FastCam adjusts the camera and world trajectory for each actor while preserving
+the inferred joint rotations. Camera scale correction depends on movement and
+usable foot-contact observations. Fixed Camera can still run world optimization
+without a drift-scale change. Compare stance and foot sliding on your clip.
+**Motion Correction** is a separate step applied after the chosen world result.
+
+On an RTX 5090, the FastCam world stage took 51.4 seconds in a moving-camera test
+with seven actors and 300 frames, using 2.89 GiB of peak PyTorch CUDA allocations.
+It fitted camera drift from 239 samples. A 400-frame fixed-camera test with
+three actors took 48.1 seconds and used 1.68 GiB, with no drift scale fitted.
+Both reused existing pose and camera intermediates and published all actors with
+the inferred joint rotations intact. Times include the world worker's video and
+result I/O and exclude tracking, pose estimation and project publication.
+
+### Seven-person FastCam sample
+
+This 33-second preview of BTS's mirrored "IDOL" dance practice shows the input
+video beside the seven-person PromptHMR reconstruction with FastCam World
+Correction enabled. [Source video](https://www.youtube.com/watch?v=tqBHlgqV7sE)
+
+[![Seven dancers and their PromptHMR reconstruction with FastCam enabled](../samples/prompthmr-fastcam.jpg)](../samples/prompthmr-fastcam.mp4)
+
+[Watch the sample (MP4, 33 seconds)](../samples/prompthmr-fastcam.mp4)
+
 ## Controls and supported workflow
 
 - **One video**. **Camera > Fixed Camera** is the default and preserves the previous workflow. **Moving Camera / DroidCalib + Metric3D** tracks camera rotation and translation from the background. It requires the optional camera build and two additional models. Continuous focal-length changes/zoom, shot cuts, blur and poor background texture can break tracking or scale.
@@ -196,9 +276,9 @@ are downloaded locally; compiled camera modules and weights are not in Git.
   together. Off follows the official default video path. On was not uniformly
   better in our comparison. Changes apply on reconstruction.
 - Click **Reconstruct 3D**. PromptHMR performs SAM2 tracking itself; **Find person**
-  is hidden. Image/video inference, gravity/world placement and native
-  post-optimization are retained. The app does not independently space or
-  rescale actors. Progress/activity and cancellation use the normal worker UI.
+  is hidden. Image/video inference and gravity/world placement feed native
+  post-optimization by default, or FastCam world correction when enabled.
+  Progress/activity and cancellation use the normal worker UI.
 - SMPL-X body motion is generated. The official video settings used here
   **do not generate animated fingers**. Missing zero-matrix hand placeholders
   are replaced with the registered body's fixed relaxed hand pose. Hand contact
@@ -215,7 +295,7 @@ These are app limits, not claimed upstream limits. Long unobserved absences are
 not displayed as stationary poses or replaced with another actor.
 
 Both Automatic and Low Memory keep the validated **one-image batch**, model
-precision, full temporal context and native post-optimization. Additional
+precision, full temporal context and selected world optimizer. Additional
 PromptHMR block offloading is not implemented. RAM/Windows headroom stopping
 and CUDA allocator budgets follow [Resource Safety](../PERFORMANCE.md#resource-safety),
 default on. Actual allocation-error handling remains active in either setting. Low Memory is not a promise of a smaller PromptHMR footprint; trim or

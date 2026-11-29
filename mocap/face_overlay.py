@@ -15,7 +15,8 @@ def draw_faces(view, actors, lines3d):
         native=view.native_vertices is not None
         asset=view.raw_asset.get('raw_asset') if native and view.raw_asset else view.mesh_asset
         frames=view.native_vertices if native else view.mesh_frames
-        entries=[(None,view.path.parent,view.index,frames,asset,native,None)]
+        edit=view.camera_edit
+        entries=[(None,view.path.parent,view.index,frames,asset,native,None if edit is None else edit.transform)]
     else:
         entries=[]
         for take,frame in actors:
@@ -24,7 +25,7 @@ def draw_faces(view, actors, lines3d):
             native='native' in take.arrays
             asset=take.raw_asset.get('raw_asset') if native and take.raw_asset else take.asset
             entries.append((take.ident,take.project,frame,take.arrays.get('native' if native else 'mesh'),
-                            asset,native,take.transform))
+                            asset,native,view.scene_draw_transform(take)))
     for person,project,frame,frames,asset,native,transform in entries:
         if asset is None or frames is None or not project.is_relative_to(archive.root):
             continue

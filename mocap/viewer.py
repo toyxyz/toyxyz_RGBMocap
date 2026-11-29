@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 from .video_preview import PreviewDecoder
 from .viewport import MotionView
+from .theme import theme_color
 
 COCO_BONES = [(5, 6), (5, 7), (7, 9), (6, 8), (8, 10), (5, 11), (6, 12), (11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (0, 1), (0, 2), (1, 3), (2, 4)]
 
@@ -210,6 +211,7 @@ class VideoView(QWidget):
         self.keypoints = arrays.get("keypoints")
         confidence = arrays.get("confidence")
         self.confidence = confidence
+        self.first_person_points=arrays.get("first_person_points")
         self.update()
 
     def seek(self, index: int):
@@ -228,9 +230,9 @@ class VideoView(QWidget):
     def paintEvent(self, _):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#202020"))
+        painter.fillRect(self.rect(), QColor(theme_color("#202020", "#f1f3f6") if self.frame is None else "#202020"))
         if self.frame is None:
-            painter.setPen(QColor("#afbdd2"))
+            painter.setPen(QColor(theme_color("#afbdd2")))
             painter.drawText(self.rect(), Qt.AlignCenter, "Open a video to begin\nMP4 · MOV · AVI")
             return
         rect = self.image_rect()
@@ -263,6 +265,18 @@ class VideoView(QWidget):
                 if score >= 0.25:
                     painter.setBrush(QColor("#fff6cf"))
                     painter.drawEllipse(QPointF(offset_x + point[0] * ratio, offset_y + point[1] * ratio), 3, 3)
+        first_person=getattr(self,"first_person_points",None)
+        if self.show_observations and first_person is not None and self.index < len(first_person):
+            from .first_person.motion import HAND_PARENTS
+            painter.save()
+            painter.setClipRect(rect)
+            for points,hue in zip(first_person[self.index],("#44c5ec","#f0a04e")):
+                painter.setPen(QPen(QColor(hue),2))
+                for j,parent in enumerate(HAND_PARENTS):
+                    if parent>=0 and np.isfinite(points[[j,parent]]).all():
+                        pair=points[[j,parent]]*[rect.width(),rect.height()]+[rect.x(),rect.y()]
+                        painter.drawLine(QPointF(*pair[0]),QPointF(*pair[1]))
+            painter.restore()
         if self.show_observations and self.projected_overlay is not None:
             self.projected_overlay(painter,rect)
         painter.end()

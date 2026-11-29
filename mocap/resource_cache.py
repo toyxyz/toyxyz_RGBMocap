@@ -22,6 +22,7 @@ POLICY_ONLY = {
 # UTF-8 log streams change no SAM features. Complete-byte matching means
 # any subsequent numerical edit still invalidates the affected cache.
 LOGGING_ONLY = {
+    # Worker diagnostics and UTF-8 output only.
     "17aa8fe0702554071c70b348eb3caea421c16dfd2051de52e30ade4be14138cf": "883d9dde808cf27c86611cb85f0e28ffcb3541639d417d2f68c4c7e1b2d00855",
     "db6fd57ca78c6dfab27142b9e99db207fcc1021933f1c4cfeb599c5fdad321ed": "c1abd10ec3143cfa7d7b97283a461fa858b73f55338cde7d7842cf030eff0b95",
     "141809da55236c2cbbf3f26f9e925362bcac6197d3883406347fa6b3ac7b7174": "319f211033a21d0fa1a83dd01a45676844df93cf95680e0d9fb7242883e3ba42"
@@ -67,9 +68,27 @@ MODEL_LOCATION_ONLY = {
 }
 
 
+# RIFE opts into a separate MAMMA identity. The original FFmpeg command is unchanged.
+DEFAULT_VIDEO_PREPARATION = {
+    '8787f0a0f4542a45509f6af5215767ec4929b3430144643aa953f3261765627d':
+    '8252ef60d906f1c36a8d3b832fbdf9da8204bedf66d3adecb55de52580121413',
+}
+
+
+# Camera adjustment is opt-in. Adjusted artifacts validate their transform separately.
+CAMERA_ALIGNMENT_COMPAT = {
+    "3bc1645352b6210898ff91eba2ac2936f19dac7323ea8f8dde4f4f0d0c8ca8e7": "6fb33f433ece03ef19099a86d803a31a2b67ac23c70aa95a892906afc20e4d7a",  # flow_correction.py
+    "af842335ab58b275103d7ebc8d01bfe33a2c983b2f9c3a1731bb57a7f8942a8a": "7b25e1eb57ed810bdf995a918d7b7633e7e558c25f982ba273f7d64783105ec3",  # correction.py
+    "5eb2b7e0dd378767aab348bb318dfaf7a6ab198f1ef92ee63189e93c88d4d923": "feec558f7957911972a548ac104d45bee277ef91fe998486dc19d9c4f65df8d3",  # mesh_data.py
+}
+
 def alias(digest):
     """Identity value of reviewed source bytes; any other digest is its own identity."""
-    return MODEL_LOCATION_ONLY.get(digest,PLATFORM_ONLY.get(digest,DOWNLOAD_PROGRESS_ONLY.get(digest,LOGGING_ONLY.get(digest,POLICY_ONLY.get(digest,digest)))))
+    for table in (CAMERA_ALIGNMENT_COMPAT, DEFAULT_VIDEO_PREPARATION, MODEL_LOCATION_ONLY,
+                  PLATFORM_ONLY, DOWNLOAD_PROGRESS_ONLY, LOGGING_ONLY, POLICY_ONLY):
+        if digest in table:
+            digest = table[digest]
+    return digest
 
 
 def code_hash(path):

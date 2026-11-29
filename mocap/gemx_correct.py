@@ -53,7 +53,7 @@ def selected(project, ignore_contacts=False, ignore_options=False):
         if (record['version'] != 1 or not re.fullmatch('[0-9a-f]{32}', generation)
                 or folder.resolve() != folder
                 or not current(project) or record['source'] != file_stat(project / RECEIPT)
-                or (not ignore_options and record['options'] != correction_options(manifest(project).get('correction')))
+                or (not ignore_options and correction_options(record['options']) != correction_options(manifest(project).get('correction')))
                 or (not ignore_contacts and record['revision'] != contact_revision(project, 'initial'))
                 or set(record['outputs']) != {POSE, MESH}
                 or any(file_stat(folder / name) != stamp for name, stamp in record['outputs'].items())):
@@ -68,7 +68,8 @@ def context(project, state):
 
 
 def contact_track(project, record, state):
-    from .foot_contacts import read_edit, segment_ranges
+    from .body_contact_overlay import track_from_report
+    from .foot_contacts import read_contact_edits, segment_ranges, timeline_timing
 
     source = context(project, state)
     report = record['report']
@@ -76,13 +77,12 @@ def contact_track(project, record, state):
     hand = report['hand_lock']
     generated = segment_ranges(feet) + segment_ranges(hand['segments'])
     automatic = report['automatic_ranges'] + hand['automatic']
-    edited, revision, warning = read_edit(project, 'initial', source)
-    if edited is not None and len(edited) == 2:
-        edited += generated[2:]
+    edited, body, revision, warning = read_contact_edits(project, 'initial', source)
+    timing = timeline_timing(report, source['frames'], generated, automatic, edited, body, revision, record['revision'])
     levels = [[[s['start'], s['end'], s['anchor'][1]] for s in feet if s['foot'] == side] for side in range(2)]
-    return dict(ranges=edited if edited is not None else (automatic if revision else generated), automatic=automatic,
-                context=source, revision=revision, applied_revision=record['revision'], manual=edited is not None,
+    return dict(**timing, context=source, revision=revision, applied_revision=record['revision'],
                 warning=warning, mode=report['mode'], levels=levels,
+                body_contacts=track_from_report(report),
                 level_starts=[[start for start, _, _ in side] for side in levels])
 
 
@@ -123,6 +123,23 @@ def sample_surface(surface, groups):
             samples[start:stop, k] = surface[start:stop, bottom].mean(1)
             samples[start:stop, k, 1] = surface[start:stop, region, 1].min(1)
     return samples
+
+
+def body_plan(neutral, surface, weights, parents, indices, rest):
+    """Body Contact patches of the SOMA surface for the CPU solver: probes, contact heights and layout codes."""
+    import numpy as np
+    from .body_contacts import layout_codes, region_vertices, role_weights, sample
+
+    if weights.shape != (len(neutral), len(parents)):
+        raise ValueError('SOMA skin weights do not match the Native77 rig.')
+    regions = region_vertices(neutral, role_weights(weights, parents, indices), rest)
+    layout = sorted(regions)
+    n = len(surface)
+    probes, level = np.empty((n, len(layout), 3)), np.empty((n, len(layout)))
+    for start in range(0, n, 256):
+        stop = min(n, start + 256)
+        probes[start:stop], level[start:stop] = sample(np.asarray(surface[start:stop]), [regions[key] for key in layout])
+    return dict(body_probes=probes, body_level=level, body_layout=layout_codes(layout))
 
 
 def run(project, cfg, emit):
@@ -193,7 +210,13 @@ def run(project, cfg, emit):
                 plan = Path(temporary) / 'plan.npz'
                 solved = Path(temporary) / 'solved.npz'
                 report_path = Path(temporary) / 'report.json'
-                np.savez(plan, probes=probes, palms=palms)
+                inputs = dict(probes=probes, palms=palms)
+                from .body_contacts import enabled
+                if enabled(options):
+                    emit('progress', stage=STAGE, message='Motion Correction: reading SOMA body contact surface')
+                    weights = layer.public_skinning_weights().detach().cpu().numpy()[:, 1:]
+                    inputs.update(body_plan(neutral, surface, weights, rig['parents'], indices, rest))
+                np.savez(plan, **inputs)
                 arguments = [project, plan, solved, report_path]
                 with subprocess.Popen(command(ROOT, 'gemx_contact_solve', arguments, frozen=True),
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8',

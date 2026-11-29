@@ -54,10 +54,12 @@ def write_bvh(path: Path, rest_joints: np.ndarray, root_positions: np.ndarray, l
 
 def export_project(project: Path, result="auto"):
     from .motion_tools import require_supported_project
-    require_supported_project(project)
+    if require_supported_project(project).key=="vidihand2":
+        raise ValueError("Export the ViDiHand2 first-person skeleton as FBX.")
     from .engines import activate, link_models
     import json
-    mamma=json.loads((project/"project.json").read_text(encoding="utf-8")).get("pipeline",{}).get("model")=="mamma"
+    model=json.loads((project/"project.json").read_text(encoding="utf-8")).get("pipeline",{}).get("model")
+    mamma=model=="mamma"
     if not mamma:
         root = activate("GVHMR")
         link_models(root)
@@ -65,18 +67,21 @@ def export_project(project: Path, result="auto"):
     if not mamma:
         from hmr4d.utils.smplx_utils import make_smplx
     from .result_artifacts import begin_update,commit_artifacts,file_stat
+    from .camera_alignment import read as read_alignment, apply_smplx
     from .models import BY_KEY
     from .mamma_body import body_path,model_for
     registered_body=body_path(project)
     model_stamp=file_stat(registered_body)
     body = model_for(project) if mamma else make_smplx("supermotion").eval()
+    alignment=read_alignment(project)
     result = resolve_motion_result(project, result)
     import json
     fps=float(json.loads((project/'project.json').read_text(encoding='utf-8')).get('fps',30)) if (project/'project.json').exists() else 30.
     if not all(result_is_current(project, name) for name in result_sources(result)):
         raise ValueError("Motion result is incomplete or out of date. Apply Correction or reconstruct the selected motion before exporting.")
     source_stamps={name:file_stat(project/RESULTS[name][0]) for name in result_sources(result)}
-    motions = [(name, torch.load(project / RESULTS[name][0], map_location="cpu", weights_only=False,mmap=True)[RESULTS[name][1]])
+    motions = [(name, apply_smplx(torch.load(project / RESULTS[name][0], map_location="cpu", weights_only=False,
+                                            mmap=True)[RESULTS[name][1]], body, alignment))
                for name in result_sources(result)]
     with torch.no_grad():
         for name, parameters in motions:
@@ -99,7 +104,7 @@ def export_project(project: Path, result="auto"):
     prepare_target(project,result,body=body)
     if file_stat(registered_body)!=model_stamp or not all(result_is_current(project,name) for name,_ in motions):
         raise ValueError('Motion inputs changed during export. Run export again.')
-    for name,_ in motions:commit_artifacts(project,name,source_stamps[name],fps)
+    for name,_ in motions:commit_artifacts(project,name,source_stamps[name],fps,alignment)
     state=json.loads((project/'project.json').read_text(encoding='utf-8')) if (project/'project.json').exists() else {}
     import shutil
     target = project / "motion.bvh"

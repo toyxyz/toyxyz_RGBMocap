@@ -32,6 +32,11 @@ class Model:
 
 
 MODELS_LIST = [
+    Model("rife49", "RIFE 4.9 / Frame Interpolation (Optional)", "rife/rife49.pth",
+          "https://github.com/hzwer/Practical-RIFE",
+          minimum_bytes=21345274,
+          download_url="https://huggingface.co/Isi99999/Frame_Interpolation_Models/resolve/bfbc870b7155e71d1ec2255f8dd800d065650e3d/rife49.pth",
+          expected_sha256="e55fd00f3cc184e3c65961f4bb827a9da022e78eed36b055242c0ac30000d533"),
     Model("sam31_people", "SAM 3.1 Person Tracking (Optional)", "sam31/sam3.1_multiplex_fp16.safetensors",
           "https://huggingface.co/Comfy-Org/sam3.1/blob/5febd4769e8802cdfdb75e1f733abd8c68434a85/checkpoints/sam3.1_multiplex_fp16.safetensors",
           minimum_bytes=1745546848,
@@ -111,18 +116,27 @@ MODELS_LIST.extend([
 ])
 from .mamma_models import ASSETS as MAMMA_ASSETS, KEYS as MAMMA_KEYS, INSTRUCTIONS as MAMMA_INSTRUCTIONS
 MODELS_LIST.extend(Model(**entry) for entry in MAMMA_ASSETS)
-from .prompthmr_models import ASSETS as PHMR_ASSETS,KEYS as PHMR_KEYS,CAMERA_KEYS as PHMR_CAMERA_KEYS,INSTRUCTIONS as PHMR_INSTRUCTIONS
-from .pear_models import ASSETS as PEAR_ASSETS,KEYS as PEAR_KEYS,INSTRUCTIONS as PEAR_INSTRUCTIONS
+from .prompthmr_models import (ASSETS as PHMR_ASSETS, KEYS as PHMR_KEYS,
+    CAMERA_KEYS as PHMR_CAMERA_KEYS, INSTRUCTIONS as PHMR_INSTRUCTIONS,
+    CAMCALIB_KEY, SPEC_ARCHIVE_NAME, SPEC_ARCHIVE_ENTRY, SPEC_ARCHIVE_PAGE)
 from .gemx_models import ASSETS as GEMX_ASSETS,KEYS as GEMX_KEYS,INSTRUCTIONS as GEMX_INSTRUCTIONS
-MODELS_LIST.extend(Model(**entry) for entry in PEAR_ASSETS)
+from .first_person.assets import ASSETS as VIDIHAND2_ASSETS, KEYS as VIDIHAND2_KEYS
+# Keep the original storage key/path so existing GeoCalib weights and receipts work.
+MODELS_LIST.append(Model(
+    'pear_geocalib', 'Scene Gravity / GeoCalib', 'pear/geocalib-pinhole.tar',
+    'https://github.com/cvg/GeoCalib', minimum_bytes=116074121,
+    download_url='https://github.com/cvg/GeoCalib/releases/download/v1.0/geocalib-pinhole.tar',
+    expected_sha256='86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac',
+))
 MODELS_LIST.extend(Model(**entry) for entry in PHMR_ASSETS)
 MODELS_LIST.extend(Model(**entry) for entry in GEMX_ASSETS)
+MODELS_LIST.extend(Model(**entry) for entry in VIDIHAND2_ASSETS)
 BY_KEY = {model.key: model for model in MODELS_LIST}
 if len(BY_KEY)!=len(MODELS_LIST):raise ValueError('Duplicate model identifiers in the model registry.')
 MANUAL_INSTRUCTIONS = {
     'flow_metadata': 'Download config.json from the root of the supported FlowHMR Hugging Face revision. Auto Download can fetch this small public file. Import the original JSON in this row. This checkpoint metadata is separate from flowhmr_latest/config.yml; do not replace the inference YAML with it.',
     'exmr_config': 'Download config.json using the Supported file link below. It is the official ExMR checkpoint metadata, pinned to the same revision as exmr.safetensors. Return to the ExMR configuration row and click Import. Import the original JSON file without editing or renaming it. Auto Download can obtain this small public file directly.',
-    'mano_right': '1. Open the Recommended download link below, or click Open Download Page. This opens the official download server for the exact archive. Sign in and accept the provider terms; register on the official MANO website if needed.\n2. Download mano_v1_2.zip. If browsing the MANO website instead, this is Models & Code > Models & Code.\n3. Extract the ZIP and open mano_v1_2/models.\n4. Return to Hand Model / MANO Right, click Import and select MANO_RIGHT.pkl. Keep this PKL file intact.\nHandFlow uses a right-hand canonical model for both hands, reflecting the left result back. The separate SMPL-H downloads cannot replace this hand model.',
+    'mano_right': '1. Open the Recommended download link below, or click Open Download Page. This opens the official download server for the exact archive. Sign in and accept the provider terms; register on the official MANO website if needed.\n2. Download mano_v1_2.zip. If browsing the MANO website instead, this is Models & Code > Models & Code.\n3. Extract the ZIP and open mano_v1_2/models.\n4. Return to Hand Model / MANO Right, click Import and select MANO_RIGHT.pkl. Keep this PKL file intact.\nHandFlow and ViDiHand2 use the right-hand model for both hands. The separate SMPL-H downloads cannot replace this hand model.',
     'smplx': '1. Open the SMPL-X download page below. Register or sign in and accept the provider terms.\n2. In the "SMPL-X Model" section, choose "Download SMPL-X v1.1 (NPZ+PKL, 830 MB)". Choose the standard v1.1 download listed above.\n3. Download models_smplx_v1_1.zip and extract the outer ZIP archive.\n4. Inside the extracted folder, open models, then smplx. Choose SMPLX_NEUTRAL.npz. Leave this NPZ file intact.\n5. Return to the Body Model / SMPL-X Neutral row and click Import. Select that single NPZ file; Missing changes to Ready after validation.',
 
     "pva": "Download pvanet.pt using the official Google Drive link below, then import that file here. Google Drive may temporarily limit downloads of this public file. If the limit also affects your browser, retry later. You can import a previously downloaded official copy. The app does not sign in or use account tokens.",
@@ -135,7 +149,11 @@ MANUAL_INSTRUCTIONS = {
 
 MANUAL_INSTRUCTIONS.update(MAMMA_INSTRUCTIONS)
 MANUAL_INSTRUCTIONS.update(PHMR_INSTRUCTIONS)
-MANUAL_INSTRUCTIONS.update(PEAR_INSTRUCTIONS)
+MANUAL_INSTRUCTIONS['pear_geocalib'] = (
+    'Shared by MAMMA automatic calibration and the PromptHMR GeoCalib camera choices. '
+    'Download geocalib-pinhole.tar from the official v1.0 release and import it here. '
+    'Code: Apache-2.0. Checkpoint: CC BY 4.0. See the official GeoCalib LICENSE-WEIGHTS.'
+)
 MANUAL_INSTRUCTIONS.update(GEMX_INSTRUCTIONS)
 
 for _key in ('mano_right','smplh'):
@@ -153,6 +171,7 @@ for _key, _file in SAM_MANUAL_FILES.items():
         'The app does not need your account password or access token.')
 
 MANUAL_DETAILS = {
+    CAMCALIB_KEY: dict(location=SPEC_ARCHIVE_ENTRY, avoid='The ZIP archive or another SPEC checkpoint.'),
     'exmr':dict(selection='twehrbein/ExMR > Files and versions > exmr.safetensors',location='exmr.safetensors',avoid='FootMR standalone weights, config.json (use the separate ExMR configuration row), or repository ZIPs.'),
     'exmr_config':dict(selection='twehrbein/ExMR > Files and versions > config.json',location='config.json',avoid='Edited JSON, a different revision, an HTML page, or exmr.safetensors. Use the Supported file link for the matching revision.'),
     'exmr_sapiens':dict(selection='facebook/sapiens2-pose-1b > Files and versions > sapiens2_1b_pose.safetensors',location='sapiens2_1b_pose.safetensors',avoid='Sapiens v1, 0.3B models, segmentation, depth or normal checkpoints.'),
@@ -216,6 +235,10 @@ def manual_instructions_html(key: str) -> str:
         links.append(('Download file: ' + model.path.name, 'https://drive.google.com/file/d/' + model.drive_id + '/view'))
     elif model.download_url:
         links.append(('Download file: ' + model.path.name, model.download_url))
+    if key == CAMCALIB_KEY:
+        links.append(('Alternative download: official SPEC archive (' + SPEC_ARCHIVE_NAME + ')',
+                      SPEC_ARCHIVE_PAGE))
+        links.append(('SPEC license', 'https://spec.is.tue.mpg.de/license.html'))
     if key == 'smplh':
         links.insert(0,('Recommended AMASS download: smplh.tar.xz (sign-in required)',
             manual_download_page(key)))
@@ -243,11 +266,10 @@ def manual_instructions_html(key: str) -> str:
 
 
 STAGE_REQUIREMENTS = {
+    'vidihand_track': VIDIHAND2_KEYS,
     'gemx_assets': GEMX_KEYS,
     'gemx_reconstruct': GEMX_KEYS,
     'prompthmr_camera_assets': PHMR_CAMERA_KEYS,
-    'pear_assets': ('pear','pear_geometry','pear_yolo'),
-    'pear_align': ('flow_vggt','pear_geocalib'),
     "people": ("yolo", "person_reid"),
     "sam31_people": ("sam31_people",),
     "track": ("yolo",), "pva": ("pva",),
@@ -275,11 +297,8 @@ STAGE_REQUIREMENTS = {
 
 
 def ready(model: Model) -> bool:
-    if model.key=='pear_geometry':
-        from .pear_models import geometry_ready
-        return geometry_ready()
     valid=model.path.is_file() and model.path.stat().st_size >= model.minimum_bytes
-    if valid and (model.key.startswith(('flow','hand','exmr','mamma','phmr','pear','gemx','sam31')) or model.key in ('smplh','mano_right')):
+    if valid and (model.key.startswith(('flow','hand','exmr','mamma','phmr','gemx','sam31','rife','vidihand2_')) or model.key in ('smplh','mano_right','pear_geocalib')):
         import json
         try:
             receipt=json.loads(model.receipt.read_text(encoding='utf-8'))
@@ -299,6 +318,7 @@ def download(key: str, progress=None) -> Path:
         from .gemx_models import download_model
         return download_model(key, progress)
     import gdown
+    import requests
     if key == 'flowhmr':
         # Hugging Face checkpoint metadata uses the same pinned revision. It is
         # not the inference YAML and must not invalidate existing motion caches.
@@ -312,6 +332,28 @@ def download(key: str, progress=None) -> Path:
         raise RuntimeError(model.name + ' is registered in place. Import a replacement, or use Import > Copy to store it in the models folder.')
     model.path.parent.mkdir(parents=True, exist_ok=True)
     part = model.path.with_suffix(model.path.suffix + ".part")
+    try:
+        source, checksum = _receive_model(model, part, progress)
+    except (gdown.exceptions.DownloadError, requests.exceptions.RequestException, RuntimeError):
+        if key != CAMCALIB_KEY:
+            raise
+        from .prompthmr_models import receive_camcalib_from_spec
+        source, checksum = receive_camcalib_from_spec(model, part, progress)
+    part.replace(model.path)
+    model.receipt.parent.mkdir(parents=True, exist_ok=True)
+    atomic_json(model.receipt, {
+        "source": source, "drive_id": model.drive_id, "bytes": model.path.stat().st_size,
+        "sha256": checksum,
+        'stat': [model.path.stat().st_size, model.path.stat().st_mtime_ns],
+    })
+    return model.path
+
+
+def _receive_model(model, part, progress):
+    import gdown
+    import requests
+
+    key = model.key
     source = model.url
     def receive(response):
         import time
@@ -327,14 +369,14 @@ def download(key: str, progress=None) -> Path:
                     progress('progress',current=current,total=total,message='Downloading '+model.name,unit='B');last=now
     try:
         if model.download_url:
-            import requests
             source = model.download_url
             with requests.get(source, stream=True, timeout=(30, 120)) as response:
                 response.raise_for_status()
                 receive(response)
             result = str(part)
         else:
-            result = gdown.download(id=model.drive_id, output=str(part), quiet=False, resume=True)
+            options = {'timeout': (15, 45)} if key == CAMCALIB_KEY else {}
+            result = gdown.download(id=model.drive_id, output=str(part), quiet=False, resume=True, **options)
     except gdown.exceptions.FileURLRetrievalError as error:
         if key == "pva":
             detail = str(error).lower()
@@ -348,13 +390,12 @@ def download(key: str, progress=None) -> Path:
         if key not in {"gvhmr", "hmr2", "vitpose"}:
             raise
         # Same public mirror used by the official README-linked demo.
-        import requests
         source = "https://huggingface.co/camenduru/GVHMR/resolve/main/" + model.relative.replace("=", "%3D")
         with requests.get(source, stream=True, timeout=(30, 120)) as response:
             response.raise_for_status()
             receive(response)
         result = str(part)
-    if result is None or part.stat().st_size < model.minimum_bytes:
+    if result is None or not part.is_file() or part.stat().st_size < model.minimum_bytes:
         raise RuntimeError(f"Model download did not complete: {model.name}")
     if progress:progress('progress',current=0,total=0,message='Verifying '+model.name)
     checksum = sha256(part)
@@ -362,14 +403,7 @@ def download(key: str, progress=None) -> Path:
         raise RuntimeError("The downloaded model checksum does not match: " + model.name)
     if key == "gvhmr" and checksum != "4fae7da2de388d5da3514cb27a2d003f364dacb280e9cf88972b710e589c6b91":
         raise RuntimeError("The GVHMR model file hash does not match.")
-    part.replace(model.path)
-    model.receipt.parent.mkdir(parents=True, exist_ok=True)
-    atomic_json(model.receipt, {
-        "source": source, "drive_id": model.drive_id, "bytes": model.path.stat().st_size,
-        "sha256": checksum,
-        'stat': [model.path.stat().st_size, model.path.stat().st_mtime_ns],
-    })
-    return model.path
+    return source, checksum
 
 
 def import_model_file(key: str, source: Path, in_place: bool = False) -> Path:
@@ -379,10 +413,6 @@ def import_model_file(key: str, source: Path, in_place: bool = False) -> Path:
     it is copied to the models folder and any remembered location is forgotten.
     """
     import os, uuid
-    if key=='pear_geometry':
-        if in_place:raise ValueError('PEAR geometry is extracted from its archive and cannot be used in place.')
-        from .pear_models import import_bundle
-        return import_bundle(source)
     model=BY_KEY[key]; source=Path(source).resolve()
     if source.stat().st_size < model.minimum_bytes:
         raise ValueError('The file is too small for '+model.name)
