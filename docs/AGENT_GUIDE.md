@@ -19,7 +19,11 @@ The saved placement is tied to the original camera reference. Keep raw
 reconstruction and per-take transforms intact. Apply the same placement to the
 camera path, all reconstructed takes, and downstream preview and export paths.
 When Motion Correction is enabled, resolve the common floor and recompute
-contacts in the adjusted world. See the [manual camera guide](USER_GUIDE.md#adjust-the-camera-and-motion-together).
+contacts in the adjusted world. Solve linked character contacts in that same
+space, then write the bake in take coordinates for preview and export. Existing
+adjustments remain valid when Prepare Preview replaces derived joints or meshes.
+Tie placement validity to the saved camera reference and its reconstruction.
+See the [manual camera guide](USER_GUIDE.md#adjust-the-camera-and-motion-together).
 
 ## Start and update
 

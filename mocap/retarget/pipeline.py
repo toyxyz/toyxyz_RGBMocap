@@ -11,6 +11,18 @@ def run(folder,kind):
  finally:
   m.source_safe_reach=original_safe;m.two_bone=original_two
 
+def restore_take_space(data, source):
+    for key in ('root','points'):
+        data[key]+=source['origin']
+    placement=source.get('contact_world')
+    if placement is not None:
+        rotation, offset=placement[:3,:3], placement[:3,3]
+        for key in ('root','points'):
+            data[key]=(data[key]-offset)@rotation
+        data['world']=rotation.T@data['world']
+        data['local']=m.local_from_world(data['world'])
+
+
 def _run(folder,kind):
  OUT=Path(folder);label='motion'
  os.environ['PERFORMANCE_FAST']='1';os.environ['STOP_STAGNATION']='1'
@@ -67,10 +79,11 @@ def _run(folder,kind):
  length=np.linalg.norm(new['points'][:,1:]-new['points'][:,m.PARENTS[1:]],axis=-1);expect=np.linalg.norm(rest[1:]-rest[m.PARENTS[1:]],axis=-1)
  assert np.max(abs(length-expect))<1e-8 and np.isfinite(new['world']).all()
 
- # Restore the selected source's absolute world anchor after proportion scaling.
+ # Restore the trajectory anchor after proportion scaling. Publish in take
+ # coordinates so the viewer and exporters apply the shared placement once.
  for method in ['stance','rotation']:
   path=OUT/f'{label}-{kind}-{method}.npz';data=dict(np.load(path))
-  data['root']+=source['origin'];data['points']+=source['origin']
+  restore_take_space(data,source)
   np.savez(path,**data)
  m.source_safe_reach=original_safe;m.two_bone=original_two
  return dict(seconds=time.perf_counter()-started,fixed_length_error_mm=float(abs(length-expect).max()*1000),frames=len(active))

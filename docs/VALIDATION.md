@@ -17,6 +17,22 @@ Historical PEAR results below describe earlier versions. For current real-time t
   import and retarget, and the stream pose payload. A regression test verifies
   that Reset blocks export of outdated corrected character motion.
 
+### Character floor alignment after a camera edit
+
+- On a saved 285-frame FlowHMR scene with two PMX characters, maximum sole
+  height error during active contacts fell from 169.3 to 1.48 mm and from
+  146.3 to 1.06 mm. The adjusted scene floor was the reference for both
+  measurements.
+- With correction enabled, Apply and Reset rebuilt both existing character
+  animations. Retargeting after camera adjustment matched the automatic
+  rebuild. With correction disabled, Reset preserved existing character
+  bakes and a manual retarget produced equal poses. Prepare Preview retained
+  the saved camera adjustment, and inference file timestamps matched before
+  and after the test. The final run exported FBX and VMD successfully.
+- The ExMR check reused both 443-frame SMPL-X takes in an adjusted scene.
+  Source joint positions matched the shared transform, and both takes
+  retargeted to a Mixamo rig with fixed bone lengths.
+
 ## Clavicle retargeting and motion export round trips
 
 - Re-baked a 1,675-frame FlowHMR take to PMX, Mixamo and VRM targets in

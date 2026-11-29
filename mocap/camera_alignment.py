@@ -45,7 +45,6 @@ def save(project, transform, source, expected):
 def scene_source(root, reference):
     """Identify the unadjusted camera independently of derived previews and floors."""
     from .people_store import media_receipt, read_people_json, safe_child
-    from .scene_camera import read_camera
 
     root = Path(root)
     model = read_people_json(root / 'project.json').get('pipeline', {}).get('model')
@@ -53,14 +52,15 @@ def scene_source(root, reference):
         return None
     if reference['input'] != media_receipt(root):
         raise ValueError('Shared camera reference is out of date. Use Prepare Preview.')
-    anchor = read_camera(safe_child(root, reference['anchor']))
-    if (anchor is None or anchor['sources'] != reference['sources']
-            or anchor['world_to_camera'] != reference['world_to_camera']
-            or anchor['K'] != reference['K']):
+    anchor = safe_child(root, reference['anchor'])
+    motion = file_stat(anchor / SOURCE)
+    # Publishing new rig/mesh previews can change the per-take camera
+    # receipt without changing the reconstruction or its reference camera.
+    if reference['sources'][SOURCE] != motion:
         raise ValueError('Shared camera reference is out of date. Use Prepare Preview.')
     track = root / ('flow_camera.npz' if model == 'flowhmr' else 'exmr_camera.npy')
     return dict(model=model, input=reference['input'], anchor=reference['anchor'],
-                motion=anchor['sources'][SOURCE], world_to_camera=reference['world_to_camera'],
+                motion=motion, world_to_camera=reference['world_to_camera'],
                 intrinsics=reference['K'], track=file_stat(track) if track.is_file() else None)
 
 

@@ -113,6 +113,21 @@ in the background on first display; reimporting or retargeting is not required.
 Textures are reused during playback. Oversized textures produce a clear error
 instead of being silently reduced in resolution.
 
+### Retargeting after a shared camera adjustment
+
+In a shared **Find person** scene, **Adjust Camera > Apply** with
+**Enable Correction** on recomputes contacts on the adjusted floor and updates
+linked character animations. This also applies when you choose **Reset** and
+then **Apply**. With correction off, a camera edit moves the existing animation
+with the scene. Retargeting a corrected take after a camera edit uses the same
+adjusted floor as the source motion.
+
+If a character saved by an earlier version sinks or floats after a camera
+adjustment, open the project with **Enable Correction** on and click **Apply
+Correction**. This refreshes the linked characters from the saved reconstruction.
+You can also run **Retarget** on the affected character using the corrected take.
+See [manual camera adjustment](#adjust-the-camera-and-motion-together).
+
 ### Included Blender runtime
 
 `install.cmd` installs a separate **Blender 4.5 LTS** runtime in
@@ -1421,7 +1436,8 @@ fixed world grid. This is useful for correcting a consistent tilt or height erro
   together, including people currently hidden in the viewport. In-app retargets, Blender and Unreal live
   streams, and new exports use the applied placement. If Motion Correction is
   enabled, the app recomputes contacts in the adjusted world with the current
-  floor and contact settings.
+  floor and contact settings and
+  [updates linked characters](#retargeting-after-a-shared-camera-adjustment).
 - **Cancel** discards the edit.
 - **Reset** previews the original estimated camera and motion. Click **Apply**
   to make that reset persistent.

@@ -143,6 +143,16 @@ class SharedCameraAlignmentTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'shared camera changed'):
             save_scene(self.root, np.eye(4), self.source, None)
 
+    def test_preparing_preview_keeps_adjusted_floor_current(self):
+        save_scene(self.root, self.alignment, self.source, None)
+        save_config(self.root, dict(auto_floor=False, floor=.15))
+        floor = resolve(self.root)
+        (self.actors[0] / 'initial_joints.npz').write_bytes(b'derived preview')
+        self.assertEqual(read_scene(self.root), self.alignment.tolist())
+        self.assertEqual(current_resolution(self.root), floor)
+        (self.actors[0] / SOURCE).write_bytes(b'new reconstruction')
+        self.assertIsNone(current_resolution(self.root))
+
     def test_reset_blocks_export_of_an_outdated_corrected_character(self):
         from mocap.retarget.worker import main as export_character
         take = self.actors[0]
@@ -160,4 +170,39 @@ class SharedCameraAlignmentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Retarget the character again'):
                 export_character(['--request', str(request)])
             current.assert_called_once_with(take, 'corrected_initial')
+            invoke.assert_not_called()
+
+    def test_contact_bake_restores_take_coordinates_for_one_scene_transform(self):
+        from mocap.retarget.pipeline import restore_take_space
+        from mocap.retarget.solver import local_from_world
+
+        rotation, translation = self.alignment[:3, :3], self.alignment[:3, 3]
+        points = np.arange(66, dtype=float).reshape(1, 22, 3) * .01
+        world = np.broadcast_to(np.eye(3), (1, 22, 3, 3)).copy()
+        world[:, 0] = rotation
+        origin = np.array([.7, -.2, 1.1])
+        data = dict(root=points[:, 0] @ rotation.T + translation - origin,
+                    points=points @ rotation.T + translation - origin,
+                    world=rotation @ world)
+        restore_take_space(data, dict(origin=origin, contact_world=self.alignment))
+        np.testing.assert_allclose(data['root'], points[:, 0], atol=1e-10)
+        np.testing.assert_allclose(data['points'], points, atol=1e-10)
+        np.testing.assert_allclose(data['world'], world, atol=1e-10)
+        np.testing.assert_allclose(data['local'], local_from_world(world), atol=1e-10)
+
+    def test_rejects_legacy_avatar_baked_against_the_wrong_floor(self):
+        from mocap.retarget.worker import main as export_character
+        take = self.actors[0]
+        animation = self.root / 'animation'
+        atomic_json(animation / 'take' / 'receipt.json', {'result': 'corrected_initial'})
+        atomic_json(take / 'corrected_initial_correction.json', {'shared_floor': {'camera_aligned': True}})
+        request = self.root / 'export-character.json'
+        atomic_json(request, dict(mode='export', output=str(self.root / 'export'),
+                    animation=str(animation), files=[str(self.root / 'character.fbx')],
+                    source_name='Character', takes=[dict(folder='take', source=str(take))]))
+        save_scene(self.root, self.alignment, self.source, None)
+        with (patch('mocap.motion_tools.result_is_current', return_value=True),
+              patch('mocap.retarget.worker.invoke') as invoke):
+            with self.assertRaisesRegex(ValueError, 'outdated adjusted floor'):
+                export_character(['--request', str(request)])
             invoke.assert_not_called()

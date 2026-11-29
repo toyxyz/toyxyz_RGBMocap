@@ -66,12 +66,17 @@ def main(args):
                             transform = context(root, source)['transform']
                 correction_report = source / f'{kind}_correction.json'
                 expected = receipt.get('source_stats', {}).get(str(correction_report))
-                if expected is not None and correction_report.is_file():
-                    if file_stat(correction_report) != expected:
+                if correction_report.is_file():
+                    if expected is not None and file_stat(correction_report) != expected:
                         raise ValueError('Motion Correction changed. Retarget the character again before exporting.')
-                    aligned = align_auto_floor(transform, recorded_auto_floor(source, kind))
-                    if aligned is not transform:
-                        transform = aligned.tolist()
+                    if root is not None and not receipt.get('shared_camera_contacts'):
+                        correction = json.loads(correction_report.read_text(encoding='utf-8'))
+                        if (correction.get('shared_floor') or {}).get('camera_aligned'):
+                            raise ValueError('This character uses an outdated adjusted floor. Retarget it again before exporting.')
+                    if expected is not None:
+                        aligned = align_auto_floor(transform, recorded_auto_floor(source, kind))
+                        if aligned is not transform:
+                            transform = aligned.tolist()
             invoke('export',out,folder,target,json.dumps(transform),job['source_name'],json.dumps(options))
         if job.get('export_face'):
             from ..face_export import publish
