@@ -478,6 +478,13 @@ notices. Existing saved previews are not automatically replaced; use Apply
 Correction to recompute without inference. See the v9 measurements and limits
 in [validation](VALIDATION.md#contact-correction-v9-coherent-root-and-swing-transitions-2026-10-30).
 
+Body Contact (`body_contact`, default off) is `body_contacts.py`: knee, shin,
+buttock and elbow patches sampled from the SMPL-X, SMPL-H or SOMA skin feed
+hooks in `correct_arrays(..., body=...)`. Grounded patches adjust the root
+offset, a free foot gets an ankle goal for the native leg solver and a free palm
+a wrist goal for `hand_lock.solve`; the trunk is not edited. Off must keep the
+v9 result bit-identical. Its timing is automatic and follows the Lock Preset.
+
 ### Treadmill and walking-pad root motion
 
 FlowHMR and ExMR use the sequence of body observations to estimate root
@@ -1073,7 +1080,7 @@ The app uses separate runtime profiles to maintain compatibility, with bounded b
 - MAMMA inputs/UI: `mocap/mamma_inputs.py`, `mamma_ui.py`; processing: `mamma_pipeline.py`, `mamma_camera.py`, `mamma_publish.py`, `mamma_body.py`; runtime/assets: `mamma_runtime.py`, `mamma_manager.py`, `mamma_models.py`, `installer/mamma-runtime-lock.json`, `tools/setup_mamma.py`. Follow [the native-build runbook](MAMMA_AGENT_SETUP.md) instead of guessing module build commands.
 - PromptHMR UI/pipeline: `mocap/prompthmr_ui.py`, `prompthmr_pipeline.py`, `prompthmr_cache.py`, `prompthmr_publish.py`, `prompthmr_scene.py`; runtime/assets: `prompthmr_runtime.py`, `prompthmr_manager.py`, `prompthmr_models.py`, `prompthmr_worker_boot.py`, `installer/prompthmr-runtime-lock.json`, `installer/prompthmr_adapters.py`, `installer/verify_prompthmr.py`, `tools/setup_prompthmr.py`. Follow the separate setup/verification steps above.
 - ViDiHand2: `mocap/first_person/` owns runtime configuration, tracking, arm IK, camera alignment and the saved rig. Check the regular workspace, Model Manager and native FBX when changing the take format. [ViDiHand2 verification guidance](#vidihand2-first-person-capture)
-- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`.
+- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`, `body_contacts.py`.
 - Source mesh / bone fit and preview: `source_animation.py`, `source_surface.py`, `surface_roll.py`, `preview_data.py`, `viewer.py`, `viewport.py`; source export: `fbx_export.py`, `fbx_writer.py`, `scene_export.py`.
 - Character pipeline: `mocap/retarget/` plus `character_data.py` and `character_ui.py`; Blender backend and model-specific constraints must be considered separately from source-person export.
 - Installation/update: `install.cmd`, `update.cmd`, `tools/git_bootstrap.ps1`, `tools/git_managed_install.py`, `tools/git_update.py`, `installer/runtime-lock.json`. Native correction source/build instructions: [developer-build/motion-correction](../developer-build/motion-correction/README.md).

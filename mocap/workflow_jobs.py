@@ -11,6 +11,7 @@ def correction_arguments(options, *, floor_last=False):
     floor = ['--floor', str(options['floor'])] if not options['auto_floor'] else []
     locks = ['--correction-preset', options['preset'], '--correction-mode', options['mode'],
              '--foot-lock', str(int(options['foot_lock'])), '--hand-lock', str(int(options['hand_lock'])),
+             '--body-contact', str(int(options['body_contact'])),
              '--pelvis-offset', str(options['pelvis_offset'])]
     return locks + floor if floor_last else floor + locks
 

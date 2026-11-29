@@ -48,6 +48,7 @@ DEFAULT_SETTINGS = {
         'preset': ('correction_preset', 'Lock Preset'),
         'foot_lock': ('foot_lock', None),
         'hand_lock': ('hand_lock', None),
+        'body_contact': ('body_contact', None),
     }),
     'processing_options': ('Processing Resources', {
         'resource_mode': ('compute_mode', 'Resource Mode'),

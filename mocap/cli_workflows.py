@@ -143,9 +143,9 @@ def chosen_settings(args, state=None, base_correction=None):
     for key, choices in [('preset', PRESETS), ('mode', MODES)]:
         if fallback.get(key) in choices:
             correction[key] = fallback[key]
-    correction.update({key: fallback[key] for key in ('foot_lock', 'hand_lock') if type(fallback.get(key)) is bool})
+    correction.update({key: fallback[key] for key in ('foot_lock', 'hand_lock', 'body_contact') if type(fallback.get(key)) is bool})
     correction.update(state.get('correction', {}) if base_correction is None else base_correction)
-    for key in ('preset', 'mode', 'foot_lock', 'hand_lock', 'pelvis_offset'):
+    for key in ('preset', 'mode', 'foot_lock', 'hand_lock', 'body_contact', 'pelvis_offset'):
         if getattr(args, key, None) is not None:
             correction[key] = getattr(args, key)
     if args.floor is not None:

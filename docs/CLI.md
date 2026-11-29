@@ -138,6 +138,9 @@ Camera centers, body motion, and the source camera files stay unchanged.
   height retains its placement. To choose a floor for a saved take, use `correct
   PROJECT --mode flat --auto-floor` or `correct PROJECT --mode flat --floor 0`,
   with the take's `--model`. Include `--foot-lock` if foot correction is off.
+- `--body-contact` / `--no-body-contact` on `reconstruct` and `correct` turns
+  Body Contact (knee, shin, buttock and elbow floor contacts) on or off. It is
+  off by default and applies to Flat Ground only.
   Use `prepare-preview` to rebuild an older FBX/source reference from existing motion.
 - Use `stream --target blender` with the Blender receiver. `--port` overrides
   the Blender port. The receiver can request a bake of the saved take. Use

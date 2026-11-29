@@ -53,7 +53,7 @@ def selected(project, ignore_contacts=False, ignore_options=False):
         if (record['version'] != 1 or not re.fullmatch('[0-9a-f]{32}', generation)
                 or folder.resolve() != folder
                 or not current(project) or record['source'] != file_stat(project / RECEIPT)
-                or (not ignore_options and record['options'] != correction_options(manifest(project).get('correction')))
+                or (not ignore_options and correction_options(record['options']) != correction_options(manifest(project).get('correction')))
                 or (not ignore_contacts and record['revision'] != contact_revision(project, 'initial'))
                 or set(record['outputs']) != {POSE, MESH}
                 or any(file_stat(folder / name) != stamp for name, stamp in record['outputs'].items())):
@@ -125,6 +125,23 @@ def sample_surface(surface, groups):
     return samples
 
 
+def body_plan(neutral, surface, weights, parents, indices, rest):
+    """Body Contact patches of the SOMA surface for the CPU solver: probes, contact heights and layout codes."""
+    import numpy as np
+    from .body_contacts import layout_codes, region_vertices, role_weights, sample
+
+    if weights.shape != (len(neutral), len(parents)):
+        raise ValueError('SOMA skin weights do not match the Native77 rig.')
+    regions = region_vertices(neutral, role_weights(weights, parents, indices), rest)
+    layout = sorted(regions)
+    n = len(surface)
+    probes, level = np.empty((n, len(layout), 3)), np.empty((n, len(layout)))
+    for start in range(0, n, 256):
+        stop = min(n, start + 256)
+        probes[start:stop], level[start:stop] = sample(np.asarray(surface[start:stop]), [regions[key] for key in layout])
+    return dict(body_probes=probes, body_level=level, body_layout=layout_codes(layout))
+
+
 def run(project, cfg, emit):
     import numpy as np
     import torch
@@ -193,7 +210,13 @@ def run(project, cfg, emit):
                 plan = Path(temporary) / 'plan.npz'
                 solved = Path(temporary) / 'solved.npz'
                 report_path = Path(temporary) / 'report.json'
-                np.savez(plan, probes=probes, palms=palms)
+                inputs = dict(probes=probes, palms=palms)
+                from .body_contacts import enabled
+                if enabled(options):
+                    emit('progress', stage=STAGE, message='Motion Correction: reading SOMA body contact surface')
+                    weights = layer.public_skinning_weights().detach().cpu().numpy()[:, 1:]
+                    inputs.update(body_plan(neutral, surface, weights, rig['parents'], indices, rest))
+                np.savez(plan, **inputs)
                 arguments = [project, plan, solved, report_path]
                 with subprocess.Popen(command(ROOT, 'gemx_contact_solve', arguments, frozen=True),
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8',
