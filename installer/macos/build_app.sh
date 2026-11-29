@@ -145,6 +145,25 @@ if [ -n "$IDENTITY" ]; then
         [ -f "$f" ] || continue
         codesign --force --options runtime --timestamp --entitlements "$ENT" --sign "$IDENTITY" "$f" >/dev/null
     done
+
+    # Signing the native module changes its bytes, so the pins copied from the repo
+    # no longer describe the file that will actually ship. Refresh the *bundled*
+    # copy of the lock to match the signed module, before sealing the app bundle.
+    # The repository's lock keeps the unsigned pins used by source installs.
+    NATIVE_SO="$PAYLOAD/prebuilt/motion-correction/_motion_correction.cpython-310-darwin.so"
+    BUNDLED_LOCK="$PAYLOAD/installer/git-support-lock-macos.json"
+    if [ -f "$NATIVE_SO" ] && [ -f "$BUNDLED_LOCK" ]; then
+        "$PY" - "$NATIVE_SO" "$BUNDLED_LOCK" <<'PYEOF'
+import hashlib, json, pathlib, sys
+native, lock = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+data = json.loads(lock.read_text())
+data['correction']['bytes'] = native.stat().st_size
+data['correction']['sha256'] = hashlib.sha256(native.read_bytes()).hexdigest()
+lock.write_text(json.dumps(data, indent=2) + "\n")
+print("refreshed bundled lock for the signed native module", file=sys.stderr)
+PYEOF
+    fi
+
     codesign --force --options runtime --timestamp --entitlements "$ENT" --sign "$IDENTITY" "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"
 else
