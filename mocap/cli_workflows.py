@@ -456,7 +456,8 @@ def prepare_people_scene(root, env, report):
         for _, project in projects:
             context(root, project)
     except (OSError, ValueError, KeyError):
-        command = [str(ROOT / 'runtime/python.exe'), '-I', '-X', 'utf8', str(ROOT / 'scene_boot.py'), str(root)]
+        from .runtime_registry import managed_python
+        command = [str(managed_python(ROOT, 'shared')), '-I', '-X', 'utf8', str(ROOT / 'scene_boot.py'), str(root)]
         run_process(command, 'Prepare shared scene', env, report, env['RGB_MOCAP_RESOURCE_SAFETY'] == '1')
 
 

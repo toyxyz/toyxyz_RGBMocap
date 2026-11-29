@@ -45,6 +45,11 @@
       "sha256": "2e1d23596b39f9891a8517348c129882bf12482d81bb882c3cf1a05fc4441527"
     },
     {
+      "path": "RGBMoCapCLI.sh",
+      "bytes": 469,
+      "sha256": "376fc5d272972dee22d166386d34870614f578c08e23a384af0c3d7d2594d137"
+    },
+    {
       "path": "Setup_GEMX.cmd",
       "bytes": 937,
       "sha256": "62d59069b4d612e92d3ff8db5f7cf75c70e0d1b2cb2f02d0112a10eee7ff76b9"
@@ -121,8 +126,8 @@
     },
     {
       "path": "cli_boot.py",
-      "bytes": 284,
-      "sha256": "280493e6aba73ab1bc8134160961812df26c9340edd70ec8d041ab7bf8799df8"
+      "bytes": 583,
+      "sha256": "f1d47f088ea02762a5dcf4e53b1898c35c3ea98a48ad5ba6f874e7f32ab248af"
     },
     {
       "path": "cli_preview_boot.py",
@@ -196,8 +201,8 @@
     },
     {
       "path": "docs/LINUX.md",
-      "bytes": 8322,
-      "sha256": "52a703ade822ab0dc87f0076d4d71a7d83b5620b78ae9741aedc2b40a260cfda"
+      "bytes": 8626,
+      "sha256": "835d67506a13dc8af9addb14079c9344d06b33ce5227b6187dd47fb11246e00e"
     },
     {
       "path": "docs/MAMMA.md",
@@ -1381,8 +1386,8 @@
     },
     {
       "path": "mocap/cli.py",
-      "bytes": 10535,
-      "sha256": "a67d46626f1e2f53f84a098be179ef57366aa5ef64ab59f6010cd9361cec4789"
+      "bytes": 10665,
+      "sha256": "3c389ac69033423d5018fe852e93a1c264d247e46d09db5e2613d5d5b5602a00"
     },
     {
       "path": "mocap/cli_arguments.py",
@@ -1391,13 +1396,13 @@
     },
     {
       "path": "mocap/cli_media.py",
-      "bytes": 14481,
-      "sha256": "76364ad9ec298f5ff4615587b5eeb82e6efa1b540655037af8672418c23abf17"
+      "bytes": 14532,
+      "sha256": "46b9eae502e0843657f2582c8894122eef29efb1651b048ee9fd099b2461935d"
     },
     {
       "path": "mocap/cli_runner.py",
-      "bytes": 4887,
-      "sha256": "f48ecbb295173c5b0d706dc2ef60b29b4e0443bd4d89aa746a9af5340b4a6425"
+      "bytes": 5036,
+      "sha256": "e293cb54959ce199824eab225b86592b39abf49208da33a1ac088a9da378ec16"
     },
     {
       "path": "mocap/cli_tools.py",
@@ -1406,8 +1411,8 @@
     },
     {
       "path": "mocap/cli_workflows.py",
-      "bytes": 35455,
-      "sha256": "1aaba3f24a0db8005cdaf8ae3f3dd31f3e6146b11054f8df641aaea6b9f619be"
+      "bytes": 35511,
+      "sha256": "714caff9c16077f7f1a9f360e883054f2b517e9a79e61d199cbe939c5e67cf9a"
     },
     {
       "path": "mocap/compute_policy.py",
@@ -1676,8 +1681,8 @@
     },
     {
       "path": "mocap/gemx_correct.py",
-      "bytes": 15634,
-      "sha256": "4167c15000ee03d98b306bb60e41824bc803c9b13c0cd50b6a945bd8b5712f01"
+      "bytes": 15649,
+      "sha256": "ebb58e6f9b0bb2acec93e7c1eaba257df74c725d0b71277635c3c72ed4a8cf40"
     },
     {
       "path": "mocap/gemx_models.py",
@@ -1686,8 +1691,8 @@
     },
     {
       "path": "mocap/gemx_pipeline.py",
-      "bytes": 15978,
-      "sha256": "0cfa52a80a4dc1c044eacba73a048b5680b0e39394177182d0639657b7c50fa4"
+      "bytes": 15993,
+      "sha256": "00821da821b1913dc0d922f1871b903b715654d42fb6aa6b8a7cd5f7ceb13d43"
     },
     {
       "path": "mocap/gemx_result.py",
@@ -1786,8 +1791,8 @@
     },
     {
       "path": "mocap/mamma_gravity.py",
-      "bytes": 7567,
-      "sha256": "69aa1bf25d5c69045bf92b12067bec0014cab7a8d4ca9a8cb43b8aaff9e35759"
+      "bytes": 7650,
+      "sha256": "a9d65de659b68e55ee047c579021875e45d7947dc1bdade7c101ca88f58f1c41"
     },
     {
       "path": "mocap/mamma_gravity_worker.py",
@@ -1816,8 +1821,8 @@
     },
     {
       "path": "mocap/mamma_publish.py",
-      "bytes": 10023,
-      "sha256": "32d2628c327ae3ef8f2f2bc88dc05f87f00713943dd71a8aa16652708ee2f6a0"
+      "bytes": 10053,
+      "sha256": "e799b1039771e5a3986e2ee47ec7fab22d674ab764491f694986a60c825acefe"
     },
     {
       "path": "mocap/mamma_runtime.py",
@@ -2046,13 +2051,13 @@
     },
     {
       "path": "mocap/prompthmr_pipeline.py",
-      "bytes": 17333,
-      "sha256": "e737a47bdd5b568bc444b94c00415362c69d52898ac33575f6e3da70cc6a5d71"
+      "bytes": 17363,
+      "sha256": "4179db2ab5bf1fe8bf4a1eb46fa8f233d4a0c12be872c08c2acc377cf661b5aa"
     },
     {
       "path": "mocap/prompthmr_publish.py",
-      "bytes": 12530,
-      "sha256": "64ae03cbe8d2b5de419ac6347b659a29d29aba43a69bf1a9441c9e8601b81f2e"
+      "bytes": 12560,
+      "sha256": "d16ca3bb3100021aff82169cefbafd970cc25b3f58124abc344fe1e2f41b3cf4"
     },
     {
       "path": "mocap/prompthmr_runtime.py",

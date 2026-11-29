@@ -54,6 +54,7 @@ def to_camera_up(up):
 def infer(pipe, work, emit):
     import cv2
     from .paths import ROOT
+    from .runtime_registry import managed_python
     from prompt_hmr.utils.one_euro_filter import smooth_one_euro
 
     camera = pipe.results['camera']
@@ -74,12 +75,12 @@ def infer(pipe, work, emit):
         request = Path(folder)/'samples.npz'
         output = request.with_suffix('.json')
         np.savez(request, frames=frames, images=images, background=background)
-        command = [str(ROOT/'runtime/python.exe'), '-I', '-X', 'utf8', '-B', '-u',
+        command = [str(managed_python(ROOT, 'shared')), '-I', '-X', 'utf8', '-B', '-u',
                    str(ROOT/'worker_boot.py'), 'flow_prompthmr_gravity', str(request)]
         emit('progress', current=0, total=len(frames), message='PromptHMR: estimate background vertical with GeoCalib')
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, encoding='utf-8', errors='replace',
-                              creationflags=0x08000000) as process:
+                              creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)) as process:
             tail = []
             try:
                 for line in process.stdout:

@@ -144,7 +144,7 @@ def reconstruct(request, cfg):
         if interpolation:
             convert(video, clip, local_start, length, layout='pad', emit=emit)
         else:
-            child = subprocess.run(command, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            child = subprocess.run(command, capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             if child.returncode:
                 raise ValueError('Cannot prepare working video: ' + child.stderr[-1000:].decode('utf-8', 'replace'))
         media = probe(clip)

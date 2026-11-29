@@ -8,6 +8,7 @@ import numpy as np
 
 from mocap.first_person.arm_ik import estimate_lengths
 from mocap.first_person.runtime import command, load_chumpy, load_settings, source_path
+from mocap.runtime_registry import INSTALL_COMMAND, managed_python
 
 
 class FirstPersonTests(unittest.TestCase):
@@ -15,10 +16,10 @@ class FirstPersonTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root = Path(folder)
             settings = root / ".setup" / "first-person-arms.json"
-            with self.assertRaisesRegex(FileNotFoundError, "install.cmd"):
+            with self.assertRaisesRegex(FileNotFoundError, INSTALL_COMMAND):
                 load_settings(settings, root=root)
-            python = root / "runtime" / "python.exe"
-            python.parent.mkdir()
+            python = managed_python(root, "flow")
+            python.parent.mkdir(parents=True)
             python.touch()
             (root / "runtime_flow").mkdir()
             with self.assertRaisesRegex(FileNotFoundError, "Setup_ViDiHand2.cmd"):

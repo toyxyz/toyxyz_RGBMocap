@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -138,9 +139,11 @@ def open_app(path):
             arguments = [flag, str(path.parent if flag == '--project' else path)]
         else:
             raise ValueError('Choose a video or a project containing project.json.')
-    command = [str(ROOT / 'runtime/python.exe'), '-I', '-X', 'utf8', '-u', '-B',
+    from .runtime_registry import managed_python
+    command = [str(managed_python(ROOT, 'gui')), '-I', '-X', 'utf8', '-u', '-B',
                str(ROOT / 'launch_source.py'), *arguments]
-    subprocess.Popen(command, cwd=ROOT, creationflags=subprocess.CREATE_NEW_CONSOLE, close_fds=True)
+    subprocess.Popen(command, cwd=ROOT, creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0),
+                     start_new_session=os.name != 'nt', close_fds=True)
     return {'launch_requested': True, 'path': str(path) if path is not None else None}
 
 

@@ -50,12 +50,12 @@ def source_ready(path):
 
 
 def managed_settings(root):
-    from ..runtime_registry import PROFILES
+    from ..runtime_registry import INSTALL_COMMAND, PROFILES, managed_python
 
     profile = PROFILES["flow"]
-    python = root / PROFILES[profile["base"]]["folder"] / "python.exe"
+    python = managed_python(root, "flow")
     if not python.is_file() or not (root / profile["folder"]).is_dir():
-        raise FileNotFoundError("Run install.cmd to prepare the shared FlowHMR runtime for ViDiHand2.")
+        raise FileNotFoundError(f"Run {INSTALL_COMMAND} to prepare the shared FlowHMR runtime for ViDiHand2.")
     upstream = source_path(root)
     if not source_ready(upstream):
         raise FileNotFoundError("Run Setup_ViDiHand2.cmd to prepare the ViDiHand2 source.")

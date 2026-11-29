@@ -77,6 +77,7 @@ def character(args, report):
 
 def preview(args, report):
     from .cli_runner import run_process
+    from .runtime_registry import managed_python
     from .cli_workflows import camera_refinement_enabled, check_camera_refinement, environment, model_project
     from .workflow_jobs import publish_output
 
@@ -92,7 +93,7 @@ def preview(args, report):
     output = target.with_name(f'.rgbmocap-{uuid4().hex}.mp4')
     env = environment('auto')
     try:
-        command = [str(ROOT/'runtime/python.exe'), '-I', '-X', 'utf8', '-u', '-B',
+        command = [str(managed_python(ROOT, 'gui')), '-I', '-X', 'utf8', '-u', '-B',
                    str(ROOT/'cli_preview_boot.py'), str(project), str(output)]
         if args.frames is not None:
             command.extend(['--frames', str(args.frames)])

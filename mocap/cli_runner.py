@@ -8,6 +8,7 @@ import time
 from contextlib import contextmanager
 
 from .paths import ROOT, worker_command
+from .process_group import kill_group
 from .processing_guard import ProcessingGuard
 from .queue_groups import BATCH_STAGES, argument, remove_request, write_request
 
@@ -25,6 +26,8 @@ def stop_worker(process):
             subprocess.run(['taskkill.exe', '/PID', str(process.pid), '/T', '/F'],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
                            creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            kill_group(process.pid)
         if process.poll() is None:
             process.kill()
     process.wait()
@@ -35,6 +38,7 @@ def run_process(command, stage, env, report, resource_safety):
     with subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           encoding='utf-8', errors='replace',
+                          start_new_session=os.name != 'nt',
                           creationflags=getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)) as process:
         lines = queue.Queue(maxsize=128)
         stop = threading.Event()
