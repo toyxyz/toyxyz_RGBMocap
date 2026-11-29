@@ -6,8 +6,11 @@
 	<string>RGB Mo Cap</string>
 	<key>CFBundleDisplayName</key>
 	<string>RGB Mo Cap</string>
+	<!-- Placeholder: replace with a reverse-DNS identifier you control,
+	     e.g. com.yourcompany.rgbmocap. com.example.* is reserved by RFC 2606,
+	     so it can never collide with a real vendor. -->
 	<key>CFBundleIdentifier</key>
-	<string>com.rikkus.rgbmocap</string>
+	<string>com.example.rgbmocap</string>
 	<key>CFBundleExecutable</key>
 	<string>RGBMoCap</string>
 	<key>CFBundleIconFile</key>

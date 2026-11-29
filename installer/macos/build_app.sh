@@ -7,12 +7,16 @@
 # so nothing is written inside the signed bundle.
 #
 # Usage:
-#   installer/macos/build_app.sh [--version X.Y.Z] [--output DIR]
+#   installer/macos/build_app.sh [--version X.Y.Z] [--output DIR] [--bundle-id ID]
 #                                [--sign IDENTITY] [--notary-profile NAME]
 #
 # Without --sign the bundle is ad-hoc signed (runs locally, Gatekeeper blocks it
 # on other Macs). With --sign and --notary-profile it is signed with the hardened
 # runtime, notarized and stapled, ready for public download.
+#
+# --bundle-id overrides CFBundleIdentifier. The shipped default,
+# com.example.rgbmocap, is a placeholder reserved by RFC 2606: use it for local
+# builds, and pass your own reverse-DNS identifier when publishing.
 set -eu
 
 ROOT=$(cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -20,14 +24,16 @@ VERSION="1.0.0"
 OUTPUT="$ROOT/build/macos"
 IDENTITY=""
 PROFILE=""
+BUNDLE_ID=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --version) VERSION=$2; shift 2 ;;
         --output) OUTPUT=$2; shift 2 ;;
+        --bundle-id) BUNDLE_ID=$2; shift 2 ;;
         --sign) IDENTITY=$2; shift 2 ;;
         --notary-profile) PROFILE=$2; shift 2 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -50,7 +56,18 @@ cp "$ROOT/installer/macos/launcher.sh" "$APP/Contents/Resources/launcher.sh"
 chmod 755 "$APP/Contents/Resources/launcher.sh"
 
 sed "s/__VERSION__/$VERSION/g" "$ROOT/installer/macos/Info.plist" > "$APP/Contents/Info.plist"
+if [ -n "$BUNDLE_ID" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" "$APP/Contents/Info.plist"
+fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
+
+# The template's identifier is a placeholder; it is fine for a local build but
+# should never be published, so say so plainly instead of shipping it silently.
+BUILT_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist")
+case "$BUILT_ID" in
+    com.example.*)
+        echo "note: CFBundleIdentifier is the placeholder $BUILT_ID (use --bundle-id to set your own)" >&2 ;;
+esac
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # ---- icon

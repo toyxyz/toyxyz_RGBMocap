@@ -25,6 +25,20 @@ Outputs into `build/macos/`:
 - `RGB Mo Cap.app` — the bundle (~84 MB)
 - `RGB-Mo-Cap-<version>-macos-arm64.zip` — distributable (~39 MB)
 
+`installer/macos/Info.plist` ships the placeholder identifier
+`com.example.rgbmocap`. `example.com` is reserved by RFC 2606, so the default can
+never collide with a real vendor, and the template stays free of anyone's
+personal domain. Pass `--bundle-id` to set your own reverse-DNS identifier when
+publishing:
+
+```sh
+installer/macos/build_app.sh --version 1.0.0 --bundle-id com.yourcompany.rgbmocap
+```
+
+The identifier is what LaunchServices, the privacy (TCC) entries and any future
+App Store/Sparkle identity key off, so choose one you control and keep using it:
+changing it later makes macOS treat the app as a different application.
+
 The build machine needs `ffmpeg` and `ffprobe` on `PATH` (Homebrew is fine
 here, at build time only). They are copied into the bundle with their
 non-system dylibs, relinked to `@loader_path`, and ad-hoc signed. Users never
@@ -40,6 +54,7 @@ Both are required for a download that opens without a Gatekeeper warning:
 
 ```sh
 installer/macos/build_app.sh --version 1.0.0 \
+    --bundle-id com.yourcompany.rgbmocap \
     --sign "Developer ID Application: <Name> (<TEAMID>)" \
     --notary-profile rgbmocap
 ```
