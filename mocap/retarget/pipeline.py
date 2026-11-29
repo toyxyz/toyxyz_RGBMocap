@@ -3,13 +3,25 @@ import os,time,json
 from pathlib import Path
 import numpy as np
 from . import solver as m, stabilize as stab, surface, measured as t, foot_calibration
-from .calibration import desired,reorient_pose
+from .calibration import clavicle_rotations,desired,reorient_pose
 
 def run(folder,kind):
  original_safe=m.source_safe_reach;original_two=m.two_bone
  try:return _run(folder,kind)
  finally:
   m.source_safe_reach=original_safe;m.two_bone=original_two
+
+def restore_take_space(data, source):
+    for key in ('root','points'):
+        data[key]+=source['origin']
+    placement=source.get('contact_world')
+    if placement is not None:
+        rotation, offset=placement[:3,:3], placement[:3,3]
+        for key in ('root','points'):
+            data[key]=(data[key]-offset)@rotation
+        data['world']=rotation.T@data['world']
+        data['local']=m.local_from_world(data['world'])
+
 
 def _run(folder,kind):
  OUT=Path(folder);label='motion'
@@ -27,10 +39,16 @@ def _run(folder,kind):
  m.source_safe_reach=safe_reach;m.two_bone=two_bone
  started=time.perf_counter();geo=np.load(OUT/f'{kind}-contact-geometry.npz');target=np.load(OUT/f'{kind}-canonical.npz');rest=target['rest']
  ratio=np.mean(np.linalg.norm(rest[[4,5]]-rest[[1,2]],axis=1)+np.linalg.norm(rest[[7,8]]-rest[[4,5]],axis=1))/np.mean(np.linalg.norm(source['rest'][[4,5]]-source['rest'][[1,2]],axis=1)+np.linalg.norm(source['rest'][[7,8]]-source['rest'][[4,5]],axis=1))
- local=m.baseline(source['world'],source['rest'],rest);local,cal=m.corrected_world(local,m.PARENTS,label,geo)
+ # PMX pelvis and first spine can be siblings with nearly coincident pivots.
+ # Seed the pelvis with the same native rotation used by characterize.
+ pelvis_world=native[:,0] if kind=='pmx' else None
+ local=m.baseline(source['world'],source['rest'],rest,pelvis_world=pelvis_world)
+ local,cal=m.corrected_world(local,m.PARENTS,label,geo)
  root=source['points'][:,0]*ratio;root[:,1]+=rest[0,1]-source['rest'][0,1]*ratio;p,w=m.fk(local,rest,root)
  raw=dict(local=local,root=root,points=p,world=w,rest=rest,names=target['names'],ratio=ratio,**cal)
  base,_=m.characterize(raw,raw,source,native);want=desired(source['world'],neutral,rest)
+ base['world'][:,[13,14]]=clavicle_rotations(source['world'],neutral,base['world'][:,9],source['rest'],rest,
+                                                   pmx=(kind=='pmx'))
  for j in [1,2,4,5]:base['world'][:,j]=want[:,j]
  base['local']=m.local_from_world(base['world']);base['points'],base['world']=m.fk(base['local'],rest,base['root'])
  # Store a rotation-only control before contact correction, same calibration.
@@ -61,10 +79,11 @@ def _run(folder,kind):
  length=np.linalg.norm(new['points'][:,1:]-new['points'][:,m.PARENTS[1:]],axis=-1);expect=np.linalg.norm(rest[1:]-rest[m.PARENTS[1:]],axis=-1)
  assert np.max(abs(length-expect))<1e-8 and np.isfinite(new['world']).all()
 
- # Restore the selected source's absolute world anchor after proportion scaling.
+ # Restore the trajectory anchor after proportion scaling. Publish in take
+ # coordinates so the viewer and exporters apply the shared placement once.
  for method in ['stance','rotation']:
   path=OUT/f'{label}-{kind}-{method}.npz';data=dict(np.load(path))
-  data['root']+=source['origin'];data['points']+=source['origin']
+  restore_take_space(data,source)
   np.savez(path,**data)
  m.source_safe_reach=original_safe;m.two_bone=original_two
  return dict(seconds=time.perf_counter()-started,fixed_length_error_mm=float(abs(length-expect).max()*1000),frames=len(active))

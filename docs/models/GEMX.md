@@ -68,11 +68,16 @@ affect automatic selection.
 correction when this option is enabled. For an existing result, enable it and
 click **Apply Correction**. You can toggle between the original and corrected
 poses at the same frame. Adjust the Foot and Hand lock intervals in the timeline
-and apply again. Foot is enabled by default and Hand is optional. Flat Ground
-uses one floor, and Multi Level retains individual support heights.
+and apply again. Foot is enabled by default and Hand and Body are optional.
+Flat Ground uses one floor, and Multi Level retains individual support heights.
 
-Automatic timing uses the movement of the SOMA soles and palms. Review the
-intervals where the performer slides deliberately or uses an elevated support.
+Automatic Foot and Hand timing uses the movement of the SOMA soles and palms.
+In Flat Ground, **Body** adds skin probes for low body poses and rolls,
+including the head and shoulders. Keep **Foot** and **Hand** enabled when
+the performer uses both for support. Turn on **Lock** to see the red body
+contact points and floor discs after applying the correction. See
+[Body Contact](../USER_GUIDE.md#body-contact) for the full list of surface regions.
+Review intervals where the performer slides deliberately or uses an elevated support.
 The shared anatomical solver uses the actor's measured joint positions and
 bone lengths. SOMA-X rebakes the bones and surface together from those changes.
 Applying correction uses the saved motion and four SOMA geometry assets. It

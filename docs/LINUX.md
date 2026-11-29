@@ -6,7 +6,7 @@ runtimes, models, projects and caches. Try the AppImage below or install from th
 in a dedicated checkout on the Linux filesystem. The Linux paths cover single-video ExMR,
 FlowHMR and GVHMR, native motion correction, source export and optional Track
 Face. Both distributions support optional SAM 3.1 person tracking.
-The optional PEAR, MAMMA, PromptHMR, GEM-X and Unreal Live Link sender setups
+The optional MAMMA, PromptHMR, GEM-X, ViDiHand2 and Unreal Live Link sender setups
 use Windows tooling.
 
 ## Requirements
@@ -165,6 +165,13 @@ RGB_MOCAP_SETUP_TEMP=/tmp/rgbmocap-setup ./install.sh
 Review both platform locks after changing the runtime registry or package
 pins. `tools/linux_lock.py` derives the Linux runtime lock from the Windows
 pins and adds exact versions for Linux-only requirements.
+
+## Command line
+
+`./RGBMoCapCLI.sh` is the counterpart of `RGBMoCapCLI.cmd` and takes the same
+commands and options; see the [command line guide](CLI.md) and use POSIX paths.
+`preview` and `open` need a desktop session with OpenGL. Ctrl+C, SIGTERM or
+closing the terminal stops the running worker.
 
 ## Build the AppImage
 

@@ -44,6 +44,8 @@ def request(path):
     options=value['options']
     if options.get('camera_mode') not in ('vggt','manual') or not isinstance(options.get('people',0),int) or not 0<=options.get('people',0)<=8:
         raise ValueError('Invalid MAMMA camera/person settings.')
+    from .vggt_camera_opt import enabled
+    options['vggt_opt'] = enabled(options)
     height=float(options.get('height_m',1.7))
     if not math.isfinite(height) or not .5<=height<=2.5:raise ValueError('Invalid reference height.')
     value['root'] = Path(value['root']).resolve()
@@ -75,7 +77,11 @@ def prepare(path, job):
     from .models import missing
     from .project_workspace import create
     from .video import executable, probe
+    from .rife_video import RECIPE, recipe, convert
     common = common_media(job['inputs'])
+    interpolation = RECIPE if any(recipe(job.get('interpolation') == RECIPE, v['metadata']['fps'])
+                                  for v in job['inputs']) else ''
+    job['interpolation'] = interpolation
     if job['end'] > common['duration']+1e-4:
         raise ValueError('The common trim extends beyond a camera video.')
     n = round((job['end']-job['start'])*30)
@@ -93,8 +99,11 @@ def prepare(path, job):
     from .mamma_runtime import verify_engine
     verify_engine(runtime)
     from .models import BY_KEY, STAGE_REQUIREMENTS
+    camera_options = dict(options)
+    if options['camera_mode'] == 'manual':
+        camera_options.pop('vggt_opt', None)
     identity = dict(version=1, inputs=[dict(path=str(Path(v['path']).resolve()),stat=file_stat(v['path']),id=v['id']) for v in job['inputs']],
-                    start=job['start'], end=job['end'], frames=n, options=options,
+                    start=job['start'], end=job['end'], frames=n, options=camera_options,
                     engine=runtime['engine_files'], models={k:file_stat(BY_KEY[k].path) for k in STAGE_REQUIREMENTS['mamma_assets'] if options['camera_mode']!='manual' or k not in {'flow_vggt','pear_geocalib'}})
     if options['camera_mode']!='manual':
         from .mamma_gravity import support_identity
@@ -107,7 +116,12 @@ def prepare(path, job):
     from .storage import sha256
     from .resource_cache import code_hash
     # Exact-byte aliases retain inference after the download-only progress and platform-only registry fixes.
-    identity['code']={name:(code_hash if name in {'mamma_pipeline.py','worker_progress.py','runtime_registry.py'} else sha256)(ROOT/'mocap'/name) for name in ('mamma_pipeline.py','mamma_sam_frames.py','mamma_camera.py','mamma_gravity.py','mamma_gravity_worker.py','mamma_inputs.py','image_io.py','memory_mode.py','gpu_offload.py','worker_progress.py','runtime_registry.py','pear/alignment_support.py')}
+    identity['code']={name:(code_hash if name in {'mamma_pipeline.py','worker_progress.py','runtime_registry.py'} else sha256)(ROOT/'mocap'/name) for name in ('mamma_pipeline.py','mamma_sam_frames.py','mamma_camera.py','mamma_gravity.py','mamma_gravity_worker.py','mamma_inputs.py','image_io.py','memory_mode.py','gpu_offload.py','worker_progress.py','runtime_registry.py','camera_alignment_support.py')}
+    if camera_options.get('vggt_opt'):
+        identity['code']['vggt_camera_opt.py']=sha256(ROOT/'mocap/vggt_camera_opt.py')
+    if interpolation:
+        identity['interpolation'] = interpolation
+        identity['code']['mamma_pipeline.py'] = sha256(ROOT/'mocap/mamma_pipeline.py')
     token=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:24]
     slot=job['root']/'mamma'/'inference'/token
     cached=False
@@ -138,10 +152,13 @@ def prepare(path, job):
         # Trim/resample on one common time grid; do not independently reset a
         # camera's start or stretch short footage to fill the other cameras.
         vf=f"trim=start={job['start']:.9f}:end={job['end']:.9f},setpts=PTS-STARTPTS,fps=30,scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
-        subprocess.run([executable('ffmpeg'),'-hide_banner','-loglevel','error','-i',entry['path'],
-            '-map','0:v:0','-an','-vf',vf,'-frames:v',str(n),'-fps_mode','cfr','-c:v','libx264',
-            '-preset','fast','-crf','18','-pix_fmt','yuv420p','-threads','2',str(output)],
-            check=True,creationflags=0x08000000)
+        if recipe(bool(interpolation), actual['fps']):
+            convert(Path(entry['path']), output, job['start'], n, layout='fit', emit=emit)
+        else:
+            subprocess.run([executable('ffmpeg'),'-hide_banner','-loglevel','error','-i',entry['path'],
+                '-map','0:v:0','-an','-vf',vf,'-frames:v',str(n),'-fps_mode','cfr','-c:v','libx264',
+                '-preset','fast','-crf','18','-pix_fmt','yuv420p','-threads','2',str(output)],
+                check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         info=probe(output)
         if info['frames']!=n or abs(info['fps']-30)>.001:
             raise ValueError('Camera frame count differs from the common trim; synchronize or shorten the inputs.')

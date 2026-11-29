@@ -69,6 +69,8 @@ def prepare(project,kind,out):
         else:native=R.from_rotvec(np.concatenate([arrays[0].reshape(n,1,3),arrays[1].reshape(n,21,3)],1).reshape(-1,3)).as_matrix().reshape(n,22,3,3)
     for j,p in enumerate(PARENTS):
         if p>=0:native[:,j]=native[:,p]@native[:,j]
+    if info.get('camera_alignment') is not None:
+        native=np.asarray(info['camera_alignment'])[:3,:3]@native
     native=R.from_matrix(native.reshape(-1,3,3)).as_matrix().reshape(n,22,3,3)
     vertices=body['v_template']+np.einsum('vck,k->vc',body['shapedirs'][:,:,:len(beta)],beta)
     neutral=body['J_regressor']@vertices;weights=body['weights']
@@ -77,24 +79,41 @@ def prepare(project,kind,out):
         with np.load(contacts) as c:
             for side,a,b,*_ in c['segments']:active[max(0,int(a)):min(n,int(b)),int(side)]=True
     settings=json.loads(correction.read_text(encoding='utf8')) if correction.exists() else {}
+    shared=settings.get('shared_floor') or {}
+    placement=None
+    if shared.get('camera_aligned'):
+        from mocap.scene_camera import validate_transform
+        placement=validate_transform(shared['local_to_shared'])
+        rotation, offset=placement[:3,:3], placement[:3,3]
+        points=points@rotation.T+offset
+        world=rotation@world
+        native=rotation@native
     floor=float(settings.get('floor',0.));origin=points[0,0].copy();origin[1]=floor
-    # Registered surface evidence is independent of world translation.
-    heights=np.empty((n,2))
+    multi_level=settings.get('mode',settings.get('correction_mode'))=='multi_level'
+    heights=np.empty((n,2)) if multi_level else None
     if topology=='smplh':
         raw=np.load(project/info['raw_file'],mmap_mode='r')
         ep=native_endpoints(raw)
-        for s in [0,1]:
-            ids=np.flatnonzero(weights[:,[7+s,10+s]].sum(1)>.7)
-            for a in range(0,n,128):heights[a:a+128,s]=raw[a:a+128,ids,1].min(1)
+        if multi_level:
+            for s in [0,1]:
+                ids=np.flatnonzero(weights[:,[7+s,10+s]].sum(1)>.7)
+                for a in range(0,n,128):
+                    vertices_block=raw[a:a+128,ids]
+                    y=vertices_block[...,1] if placement is None else vertices_block@rotation[1]+offset[1]
+                    heights[a:a+128,s]=y.min(1)
         raw._mmap.close()
     else:
         ep,_=smplx_endpoints(project,kind,n)
-        mi=json.loads((project/(kind+'_mesh.json')).read_text(encoding='utf-8'));ma=np.load(resolve_reference(project,mi['asset']));mf=np.load(project/mi['frames_file'],mmap_mode='r')
-        ids=[np.flatnonzero(weights[:,[7+s,10+s]].sum(1)>.7) for s in [0,1]]
-        for i in range(n):
-            v=reference_vertices(ma['packed'],mf[i],int(ma['vertex_count']))
-            for s in [0,1]:heights[i,s]=v[ids[s],1].min()
-        mf._mmap.close();ma.close()
+        if multi_level:
+            mi=json.loads((project/(kind+'_mesh.json')).read_text(encoding='utf-8'));ma=np.load(resolve_reference(project,mi['asset']));mf=np.load(project/mi['frames_file'],mmap_mode='r')
+            ids=[np.flatnonzero(weights[:,[7+s,10+s]].sum(1)>.7) for s in [0,1]]
+            for i in range(n):
+                v=reference_vertices(ma['packed'],mf[i],int(ma['vertex_count']))
+                y=v[:,1] if placement is None else v@rotation[1]+offset[1]
+                for s in [0,1]:heights[i,s]=y[ids[s]].min()
+            mf._mmap.close();ma.close()
+    if placement is not None:
+        ep=ep@rotation.T+offset
     points-=origin
     fitted=confidence_solve(points,native,neutral[:22],ep,fps)[0]
     ep0=surface.endpoints(vertices,topology)[None]
@@ -104,7 +123,8 @@ def prepare(project,kind,out):
         basis=reference_frame(neutral[k]-neutral[h]);F.append(fitted[:,h]@basis);F0.append(fitted0[h]@basis)
     from .solver import local_from_world
     extra={}
-    if settings.get('mode',settings.get('correction_mode'))=='multi_level':extra['support_height']=heights-floor
+    if multi_level:extra['support_height']=heights-floor
+    if placement is not None:extra['contact_world']=placement
     np.savez(out/'motion-source.npz',names=info['names'][:22],parents=PARENTS,rest=rest,points=points,world=world,local=local_from_world(world),origin=origin,fps=fps,**extra)
     np.savez(out/'motion-source-contacts.npz',active=active,fps=fps)
     np.savez(out/'motion-source-neutral.npz',vertices=vertices,rest=neutral,faces=body['f'],weights=weights,native_world=native)
@@ -115,4 +135,5 @@ def prepare(project,kind,out):
     (out/'sources.json').write_text(json.dumps([dict(label='motion',folder=str(project),info=info)]),encoding='utf8')
     frames._mmap.close();asset.close();body.close()
     if stamp(paths)!=before:raise ValueError('Source motion changed while preparing retargeting. Retry after processing finishes.')
-    return dict(source_stats=before,frames=n,fps=fps,origin=origin.tolist(),result=kind,model=model)
+    return dict(source_stats=before,frames=n,fps=fps,origin=origin.tolist(),result=kind,model=model,
+                **({'shared_camera_contacts': True} if placement is not None else {}))

@@ -46,11 +46,8 @@ def plan(points,joints,fps,mode,floor,manual=None,preset='normal'):
         for s,e in intervals(active[:,hand]):
             if e-s<max(4,round(fps*.25)):active[s:e,hand]=False
     automatic=[[(int(s),int(e)) for s,e in intervals(active[:,h])] for h in (0,1)]
-    if manual is not None:
-        from .foot_contacts import normalize_ranges
-        active[:]=False
-        for h,track in enumerate(normalize_ranges(manual,n)):
-            for s,e in track:active[s:e,h]=True
+    from .foot_contacts import apply_timing_overrides
+    apply_timing_overrides(active,manual)
     for h in (0,1):
         for s,e in intervals(active[:,h]):
             # One pin per observed stance; never drag a pin frame by frame.

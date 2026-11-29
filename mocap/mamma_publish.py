@@ -46,6 +46,8 @@ def publish(job,emit):
         timeline=dict(start=job['start'],step=1/30,frames=n),pipeline=dict(model='mamma',result=selected),
         correction=job['correction'],mamma_options=job['options'],mamma_work=os.path.relpath(work,group),
         workspace_root=os.path.relpath(root,group))
+    if job.get('interpolation'):
+        common['interpolation'] = job['interpolation']
     atomic_json(group/'project.json',common)
     with BY_KEY['mamma_vertices'].path.open('rb') as f:D=pickle.load(f).cpu().numpy()
     prior={}
@@ -119,7 +121,7 @@ def publish(job,emit):
                 else:
                     import subprocess
                     subprocess.run([executable('ffmpeg'),'-v','error','-i',str(group/'input.mp4'),'-vf',f'trim=start_frame={first}:end_frame={end},setpts=PTS-STARTPTS',
-                        '-an','-c:v','libx264','-crf','18','-preset','fast','-threads','2',str(project/'input.mp4')],check=True,creationflags=0x08000000)
+                        '-an','-c:v','libx264','-crf','18','-preset','fast','-threads','2',str(project/'input.mp4')],check=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             atomic_json(project/'scene_camera.json',dict(version=VERSION,sources=camera_sources(project),model=file_stat(project/state['mamma_body']['file']),
                 world_to_camera=transform.tolist(),K=primary['intrinsic_matrix'],htd_compatible=False,source_model='mamma',method='One calibrated MAMMA world; fixed camera, exact shaped pelvis'))
             relative=project.relative_to(group).as_posix()

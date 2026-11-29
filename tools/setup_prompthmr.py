@@ -120,9 +120,14 @@ def setup():
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--accept-licenses',action='store_true',required=True);parser.add_argument('--camera',action='store_true')
+    parser.add_argument('--fastcam', action='store_true',
+                        help='Install FastCam after accepting its separate upstream license.')
     try:
         args=parser.parse_args();setup()
         if args.camera:
             from tools.setup_prompthmr_camera import setup as setup_camera
             setup_camera()
+        if args.fastcam:
+            from tools.setup_fastcam import setup as setup_fastcam
+            setup_fastcam()
     except Exception as error:print('PromptHMR setup failed: '+str(error),file=sys.stderr);raise SystemExit(1)

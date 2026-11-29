@@ -4,9 +4,10 @@ import time
 import numpy as np
 from PySide6.QtCore import QThread,Signal,Qt,QPointF
 from PySide6.QtGui import QPainter,QPen,QColor
-from PySide6.QtWidgets import QDoubleSpinBox
+from PySide6.QtWidgets import QDoubleSpinBox,QHBoxLayout,QPushButton,QWidget
 from .viewer import VideoView
-from .camera_tracks import at,load,centers
+from .camera_tracks import at,load,centers,intrinsics_at
+from .camera_alignment import MODELS
 
 BACKGROUND_HELP='Refine saved camera rotation using background features. Only validated corrections up to 2 degrees are applied. Unreliable samples retain the original camera. CPU processing; no motion re-inference or camera-position correction. Off keeps the original tracking.'
 
@@ -70,6 +71,18 @@ def actors(view):
             if 'rig' in take.arrays and take.target_asset is not None and 'parents' in take.target_asset:
                 p,parents=skeleton(take.arrays['rig'][index],take.target_asset)
                 yield p@take.transform[:3,:3].T+take.transform[:3,3],parents,view.scene_colors.get(take.ident,'#ffcf4a')
+    elif view.single_actor_visible and getattr(view,'first_person_hands',None) is not None:
+        from .first_person.motion import HAND_PARENTS
+        if 0<=view.index<len(view.first_person_hands):
+            for side,(points,color) in enumerate(zip(view.first_person_hands[view.index],('#44c5ec','#f0a04e'))):
+                if not np.isfinite(points).all():
+                    continue
+                arms=getattr(view,'first_person_arms',None)
+                arm=arms[view.index,side,:,:3,3] if arms is not None else None
+                if arm is not None and np.isfinite(arm).all():
+                    yield np.vstack((arm,points)),(-1,0,1,*(parent+2 for parent in HAND_PARENTS[1:])),color
+                else:
+                    yield points,HAND_PARENTS,color
     elif view.single_actor_visible and view.target_frames is not None and view.target_asset is not None and 'parents' in view.target_asset:
         if 0<=view.index<len(view.target_frames):
             p,parents=skeleton(view.target_frames[view.index],view.target_asset)
@@ -90,7 +103,7 @@ class CameraCanvas(VideoView):
         # Approximate displacement is a camera-gizmo aid, not a replacement for
         # the saved projection used to inspect the source/correction overlay.
         matrix=at(camera,view.scene_time,0)
-        self.pair=(camera,matrix,list(actors(view)) if ready else [])
+        self.pair=(camera,matrix,intrinsics_at(camera,view.scene_time),list(actors(view)) if ready else [])
         self.frame=source.frame;self.source_size=source.source_size;self.index=source.index;self.update();source.update()
     def paintEvent(self,event):
         super().paintEvent(event)
@@ -100,6 +113,9 @@ class CameraCanvas(VideoView):
 class CameraTools:
     def __init__(self,w,stack,header):
         self.w=w;self.stack=stack;self.data=None;self.message='';self.key=None;self.token=0;self.scale_values={};self.background_log_key=None
+        self.edit_project=None
+        self.edit_alignment=None
+        self.edit_controls={}
         self.canvas=CameraCanvas(self);stack.addWidget(w.motion_view);stack.addWidget(self.canvas)
         self.scale=QDoubleSpinBox();self.scale.setRange(0,100);self.scale.setDecimals(3);self.scale.setValue(1)
         self.scale.setPrefix('Motion x ');self.scale.setSpecialValueText('Rotation only');self.scale.setMaximumWidth(150)
@@ -108,6 +124,171 @@ class CameraTools:
         self.loader=CameraLoader(w);self.loader.ready.connect(self.loaded);self.loader.failed.connect(self.failed);self.loader.activity.connect(self.activity);self.loader.start()
         w.video_view.frame_presented.connect(self.canvas.mirror)
         w.video_view.projected_overlay=self.paint_video_overlay
+    def add_adjustment(self, model, layout):
+        button=QPushButton('Adjust Camera')
+        button.setToolTip('Align the saved camera and body with the world floor. Applies to every person in a shared scene.')
+        button.clicked.connect(self.start_edit)
+        layout.addWidget(button)
+        controls=QWidget()
+        row=QHBoxLayout(controls)
+        row.setContentsMargins(0,0,0,0)
+        for label, slot, help_text in (
+            ('Apply',self.apply_edit,'Save this camera placement and update the motion.'),
+            ('Cancel',self.cancel_edit,'Discard the current edit.'),
+            ('Reset',self.reset_edit,'Return the draft to the original estimated camera. Apply to save it.'),
+        ):
+            action=QPushButton(label)
+            action.setToolTip(help_text)
+            action.clicked.connect(slot)
+            row.addWidget(action)
+        layout.addWidget(controls)
+        button.setEnabled(False)
+        controls.hide()
+        self.edit_controls[model]=(button,controls)
+
+    def edit_target(self):
+        return self.w.people_root or self.w.project
+
+    def can_edit(self):
+        w=self.w
+        if w.model_choice.currentData() not in MODELS or w.busy or w.contact_saving:
+            return False
+        if w.people_root is not None:
+            return bool(w.scene_data and w.scene_data.root==w.people_root and w.scene_data.by_project)
+        return (w.project is not None and w.motion_view.joints is not None
+                and w.motion_view.path is not None and w.motion_view.path.parent==w.project)
+
+    def start_edit(self):
+        if not self.can_edit() or self.edit_project is not None:
+            return
+        w=self.w
+        w.stop_playback()
+        self.edit_project=self.edit_target()
+        if self.data is None:
+            self.key=None
+        if self.preview():
+            w.view_choice.setCurrentText('Perspective')
+        self.sync()
+
+    def place_editor(self):
+        from .camera_alignment import read as read_alignment, read_scene, SOURCE
+        from .first_person.camera_gizmo import CameraGizmo
+        from .result_artifacts import file_stat
+
+        w=self.w
+        view=w.motion_view
+        camera=self.data['cameras'][0]
+        center=centers(camera)[0]
+        if w.people_root is not None:
+            stamp=self.data.get('scene_alignment_source')
+            if stamp is None:
+                raise ValueError('Shared camera is unavailable. Use Prepare Preview.')
+            self.edit_alignment=read_scene(self.edit_project)
+            if w.scene_data.alignment!=self.edit_alignment:
+                raise ValueError('The shared motion changed. Reload the scene and reopen Adjust Camera.')
+        else:
+            stamp=file_stat(self.edit_project/SOURCE)
+            self.edit_alignment=read_alignment(self.edit_project)
+        if self.edit_alignment!=self.data.get('camera_alignment'):
+            raise ValueError('The saved camera changed. Reopen Adjust Camera.')
+        saved=np.eye(4) if self.edit_alignment is None else np.asarray(self.edit_alignment)
+        view.camera_edit=CameraGizmo(self.edit_project,stamp,center,saved)
+        # Keep the actor and first camera within the editor's view.
+        target=view.target()-view.pan
+        view.pan=(center-target)*.5
+        aspect=max(.4,min(1.,view.width()/max(1,view.height())))
+        view.distance=max(view.distance,np.linalg.norm(center-target)*1.8/aspect)
+        view.auto_fit=False
+        w.status.setText('Drag camera arrows to move or rings to rotate. Apply, Cancel or Reset.')
+        view.update()
+
+    def clear_edit(self):
+        self.edit_project=None
+        self.edit_alignment=None
+        self.w.motion_view.camera_edit=None
+        self.w.motion_view.update()
+
+    def cancel_edit(self):
+        self.clear_edit()
+        self.sync()
+        self.w.status.setText('Camera adjustment cancelled.')
+
+    def reset_edit(self):
+        edit=self.w.motion_view.camera_edit
+        if edit is not None:
+            edit.reset()
+            self.w.motion_view.update()
+
+    def apply_edit(self):
+        w=self.w
+        edit=w.motion_view.camera_edit
+        if not self.can_edit() or edit is None or edit.path!=self.edit_target() or self.data is None:
+            return
+        if w.people_root is not None:
+            self.apply_scene_edit(edit)
+            return
+        from .camera_alignment import save
+        from .motion_tools import base_result,result_is_current
+        from .result_artifacts import file_stat
+
+        kind=w.selected_result()
+        base=base_result(kind)
+        if not result_is_current(w.project,base):
+            w.status.setText('Prepare the selected motion before applying the camera adjustment.')
+            return
+        jobs=[('export',['--result',kind])]
+        if kind.startswith('corrected_'):
+            info=w.contact_tracks.get(base)
+            if info and info.get('unsaved'):
+                w.status.setText('Save the contact-lock timing before applying the camera adjustment.')
+                return
+            jobs.insert(0,('correct',['--result',kind]))
+        try:
+            if any(file_stat(path)!=stamp for path,stamp in self.data['camera_sources'].items()):
+                raise ValueError('The saved camera changed. Reopen Adjust Camera.')
+            transform=edit.transform@edit.saved_alignment
+            changed=save(w.project,transform,edit.stamp,self.edit_alignment)
+        except (OSError,ValueError,KeyError) as error:
+            w.status.setText(str(error))
+            return
+        self.clear_edit()
+        if changed:
+            self.key=None
+            w.start_jobs(jobs,refresh_characters=True,camera_changed=True)
+            self.sync()
+        else:
+            self.sync()
+            w.status.setText('Camera placement is unchanged.')
+    def apply_scene_edit(self, edit):
+        from .camera_alignment import save_scene
+        from .result_artifacts import file_stat
+
+        w=self.w
+        kind=w.selected_result()
+        if kind.startswith('corrected_') and any(track.get('unsaved') for track in w.contact_tracks.values() if track):
+            w.status.setText('Save the contact-lock timing before applying the camera adjustment.')
+            return
+        try:
+            if any(file_stat(path)!=stamp for path,stamp in self.data['camera_sources'].items()):
+                raise ValueError('The shared camera changed. Reopen Adjust Camera.')
+            changed=save_scene(w.people_root,edit.transform@edit.saved_alignment,edit.stamp,self.edit_alignment)
+        except (OSError,ValueError,KeyError) as error:
+            w.status.setText(str(error))
+            return
+        self.clear_edit()
+        if not changed:
+            self.sync()
+            w.status.setText('Camera placement is unchanged.')
+            return
+        self.key=None
+        if kind.startswith('corrected_'):
+            w.apply_scene_correction(kind, camera_changed=True)
+        else:
+            w.status.setText('Camera placement applied to the shared scene.')
+        if not w.busy:
+            w.request_people_scene(force=True)
+        self.sync()
+
     def background_options(self):
         return {model:bool(getattr(self.w,model+'_background',None) and getattr(self.w,model+'_background').isChecked()) for model in ('flowhmr','exmr')}
     def restore_background(self,values):
@@ -130,27 +311,41 @@ class CameraTools:
         else:self.canvas.mirror()
         self.sync()
     def sync(self):
-        w=self.w;view=w.motion_view;pear=getattr(w,'_pear_active',False)
+        w=self.w;view=w.motion_view
+        can_edit=self.can_edit()
+        if self.edit_project is not None and (not can_edit or self.edit_project!=self.edit_target() or self.preview()):
+            self.clear_edit()
+        for button,controls in self.edit_controls.values():
+            button.setEnabled(can_edit and self.edit_project is None)
+            controls.setVisible(self.edit_project is not None and view.camera_edit is not None)
         native_soma=w.model_choice.currentData()=='gemx'
-        self.scale.setVisible(bool(self.data and not pear and view.show_cameras and not self.preview() and any(c['displacement'] is not None for c in self.data['cameras'])))
+        w.mano_overlay.setVisible(w.model_choice.currentData()=='vidihand2' and not self.preview())
+        self.scale.setVisible(bool(self.data and view.show_cameras and not self.preview() and any(c['displacement'] is not None for c in self.data['cameras'])))
         item=w.view_choice.model().item(w.view_choice.findText('Camera Preview'))
-        if item is not None:item.setEnabled(not pear and not native_soma)
-        w.viewport_checks['show_cameras'].setVisible(not native_soma and not pear)
-        if (pear or native_soma) and self.preview():
+        if item is not None:item.setEnabled(not native_soma)
+        w.viewport_checks['show_cameras'].setVisible(not native_soma)
+        if native_soma and self.preview():
             w.view_choice.setCurrentText(view.view_name)
         left=w.video_view.show_observations and w.project is not None and w.preview_data is not None
-        wanted=(view.show_cameras or self.preview() or left) and not pear and not native_soma
-        background=self.background_options().get(w.model_choice.currentData(),False)
-        key=(str(w.project),str(w.people_root),id(w.preview_data),bool(w.busy),pear,wanted,background)
+        wanted=(view.show_cameras or self.preview() or left or self.edit_project is not None) and not native_soma
+        background=self.edit_project is None and self.background_options().get(w.model_choice.currentData(),False)
+        project=w.project
+        if (w.people_root is not None and w.scene_data and w.scene_data.by_project
+                and (self.edit_project is not None or project not in w.scene_data.by_project)):
+            from .people_store import safe_child
+            project=safe_child(w.people_root,w.scene_data.reference['anchor'])
+        key=(str(project),str(w.people_root),id(w.preview_data),id(w.scene_data),bool(w.busy),wanted,background)
         if key==self.key:
+            if self.edit_project is not None and view.camera_edit is None and self.data is not None:
+                self.begin_loaded_edit()
             self.canvas.mirror();return
         self.key=key;self.loader.cancel();self.token=self.loader.generation;self.data=None;self.scale.hide()
         view.camera_records=[];view.camera_message='';self.canvas.frame=None;self.canvas.pair=None
         self.message=''
         if wanted:
             self.message='Camera data is paused during processing.' if w.busy else 'Loading saved cameras...'
-            if w.project is None:self.message='Open a reconstructed project to show saved cameras.'
-            elif not w.busy:self.token=self.loader.request(w.project,w.people_root,background)
+            if project is None:self.message='Open a reconstructed project to show saved cameras.'
+            elif not w.busy:self.token=self.loader.request(project,w.people_root,background)
             view.camera_message=self.message
         self.canvas.update();w.video_view.update();view.update()
     def loaded(self,token,data):
@@ -169,9 +364,24 @@ class CameraTools:
         self.scale.setVisible(self.w.motion_view.show_cameras and not self.preview() and any(c['displacement'] is not None for c in data['cameras']))
         self.w.viewport_checks['show_cameras'].setToolTip('Show saved cameras. Display only. '+data['note'])
         self.canvas.setToolTip(data['note']);self.scale_changed()
+        if self.edit_project is not None and self.w.motion_view.camera_edit is None:
+            self.begin_loaded_edit()
+    def begin_loaded_edit(self):
+        try:
+            self.place_editor()
+        except (OSError,ValueError,KeyError) as error:
+            self.clear_edit()
+            self.w.status.setText(str(error))
+        self.sync()
     def failed(self,token,message):
         if token!=self.token:return
         self.data=None;self.message=message;self.w.motion_view.camera_message=message
+        if self.edit_project is not None:
+            self.clear_edit()
+            for button,controls in self.edit_controls.values():
+                button.setEnabled(self.can_edit())
+                controls.hide()
+            self.w.status.setText(message)
         self.w.motion_view.update();self.canvas.update();self.w.video_view.update()
     def scale_changed(self,*args):
         view=self.w.motion_view
@@ -180,7 +390,8 @@ class CameraTools:
         view.camera_translation_scale=self.scale.value();view.update();self.canvas.mirror();self.w.video_view.update()
     def paint_video_overlay(self,painter,rect):
         source=self.w.video_view
-        if getattr(self.w,'_pear_active',False) or source.external_mode:return
+        if source.external_mode:return
+        if self.w.model_choice.currentData()=='vidihand2':return
         if source.frame is not None and self.data is None:
             self.paint_overlay(painter,rect,False);return
         if (source.frame is None or self.canvas.frame is None or self.canvas.index!=source.index
@@ -192,12 +403,12 @@ class CameraTools:
         painter.save()
         try:
             if self.canvas.frame is not None and pair:
-                camera,matrix,paired_actors=pair
+                camera,matrix,k,paired_actors=pair
                 if matrix is None:message='Outside saved camera timing.'
                 else:
                     if labels:message=camera['name']+' | saved camera / displayed source frame'
                     if bones:
-                        painter.setClipRect(rect);k=camera['K'];width,height=camera['size']
+                        painter.setClipRect(rect);width,height=camera['size']
                         for points,parents,color in paired_actors:
                             cam=points@matrix[:3,:3].T+matrix[:3,3]
                             painter.setPen(QPen(QColor(color),2,Qt.SolidLine,Qt.RoundCap))
