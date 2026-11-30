@@ -106,7 +106,11 @@ third_party/**/.git/
 
 # One versioned, verified native module; models and runtimes remain excluded.
 !/prebuilt/motion-correction/_motion_correction.cp310-win_amd64.pyd
+!/prebuilt/motion-correction/_motion_correction.cpython-310-darwin.so
 /tools/bin/
 
 # Local temporary shader/kernel caches
 /temp/
+
+# macOS Finder metadata
+.DS_Store
