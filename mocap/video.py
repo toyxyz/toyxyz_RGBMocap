@@ -20,11 +20,13 @@ def executable(name: str) -> str:
     return found
 
 
-def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool = False) -> dict:
+def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool = False,
+          include_stream_bounds: bool = False, timeout: float | None = None) -> dict:
     if not path.is_file():
         raise FileNotFoundError(f"Video not found: {path}")
     proc = subprocess.run([executable("ffprobe"), "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
-                          check=True, capture_output=True, encoding="utf-8", creationflags=0x08000000)
+                          check=True, capture_output=True, encoding="utf-8", creationflags=0x08000000,
+                          timeout=timeout)
     raw = json.loads(proc.stdout)
     stream = next((s for s in raw["streams"] if s["codec_type"] == "video"), None)
     if stream is None:
@@ -41,6 +43,9 @@ def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool =
     if include_rate:
         info['rate'] = Fraction(stream['avg_frame_rate'])
         info['time_base'] = Fraction(stream['time_base'])
+    if include_stream_bounds:
+        info['stream_duration'] = float(stream['duration']) if 'duration' in stream else None
+        info['stream_frames'] = int(stream['nb_frames']) if 'nb_frames' in stream else None
     return info
 
 

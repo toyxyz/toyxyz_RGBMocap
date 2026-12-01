@@ -1,11 +1,36 @@
 """One persistent decoder, bounded cache and latest-request-wins seeking."""
 from collections import OrderedDict
+from pathlib import Path
+from subprocess import SubprocessError
 from threading import Condition
 import math
 
 import cv2
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QImage
+
+
+def preview_timing(path, frames, fps):
+    from .video import probe
+
+    try:
+        video = probe(Path(path), include_stream_bounds=True, timeout=2.0)
+    except (OSError, RuntimeError, SubprocessError, ValueError, KeyError, ZeroDivisionError):
+        return frames, fps, frames / fps
+    video_fps = video['fps']
+    duration = video['stream_duration']
+    count = video['stream_frames']
+    if not math.isfinite(video_fps) or video_fps <= 0:
+        return frames, fps, frames / fps
+    if duration is not None and (not math.isfinite(duration) or duration <= 0):
+        duration = None
+    if count is None and duration is not None:
+        count = round(duration * video_fps)
+    if not count or count < 1:
+        return frames, fps, frames / fps
+    if count < frames:
+        frames, fps = count, video_fps
+    return frames, fps, min(frames / fps, duration) if duration is not None else frames / fps
 
 
 class PreviewDecoder(QThread):
@@ -97,6 +122,7 @@ class PreviewDecoder(QThread):
                         fps = float(capture.get(cv2.CAP_PROP_FPS))
                         if width <= 0 or height <= 0 or length <= 0 or not math.isfinite(fps) or fps <= 0:
                             raise ValueError("Cannot determine the video length and frame rate.")
+                        length, fps, duration = preview_timing(path, length, fps)
                         if self._obsolete(generation):
                             continue
                         with self.condition:
@@ -104,7 +130,7 @@ class PreviewDecoder(QThread):
                             self.target = min(self.target, length - 1)
                         cursor = 0
                         self.opened.emit(generation, {"width": width, "height": height, "frames": length,
-                                                      "fps": fps, "duration": length / fps, "path": path})
+                                                      "fps": fps, "duration": duration, "path": path})
                         continue
                     if self._obsolete(generation, wanted):
                         continue
