@@ -80,17 +80,30 @@ def prepare(path,job):
     from .prompthmr_runtime import configuration
     from .prompthmr_models import required_keys
     from .models import BY_KEY,ready
-    from .video import probe,executable
-    from .project_workspace import create
+    from .video import probe,executable,original_timing,original_frames,write_original_clip
+    from .motion_fps import ORIGINAL,rate_fields,saved_mode
+    from .project_workspace import create,read
     from .paths import ROOT
     cfg=configuration()
     keys = required_keys(job['options'])
     absent = [BY_KEY[key].name for key in keys if not ready(BY_KEY[key])]
     if absent:raise ValueError('Prepare these models in Model Manager: '+', '.join(absent))
-    info=probe(Path(job['video']));n=round((job['end']-job['start'])*30)
-    if job['end']>info['duration']+1e-3 or not 4<=n<=1800:
-        raise ValueError('Use a trim of 4–1,800 frames (at 30 fps) within the source video. No frames were dropped.')
-    interpolation = recipe(job.get('interpolation') == RECIPE, info['fps'])
+    source=Path(job['video'])
+    info=probe(source)
+    native=saved_mode(job)==ORIGINAL
+    if native:
+        rate, frames = original_timing(source,'prompthmr')
+        offset=float(read(job['root']).get('time_offset',0)) if (job['root']/'project.json').is_file() else 0.
+        first,last=original_frames(rate,frames,job['start']-offset,job['end']-offset)
+        job.update(start=offset+float(first/rate),end=offset+float(last/rate),**rate_fields(rate))
+        n=last-first
+        if n>1800:
+            raise ValueError('PromptHMR supports up to 1,800 frames per trim at the selected frame rate.')
+    else:
+        n=round((job['end']-job['start'])*30)
+        if job['end']>info['duration']+1e-3 or not 4<=n<=1800:
+            raise ValueError('Use a trim of 4–1,800 frames (at 30 fps) within the source video. No frames were dropped.')
+    interpolation = recipe(job.get('interpolation') == RECIPE, info['fps']) if not native else ''
     job['interpolation'] = interpolation
     identity=dict(version=1,input=dict(path=job['video'],stat=file_stat(job['video'])),start=job['start'],frames=n,
         options={key:value for key,value in job['options'].items() if key!='fastcam'},
@@ -106,6 +119,10 @@ def prepare(path,job):
         identity['code'].update({name:sha256(ROOT/'mocap'/name) for name in ('prompthmr_camera.py','prompthmr_camera_runtime.py')})
         pipeline = ROOT/'mocap/prompthmr_pipeline.py'
         identity['code']['prompthmr_pipeline.py'] = rife_video_code_hash(pipeline) if interpolation else default_video_code_hash(pipeline)
+    if native:
+        identity.update(rate_fields(rate), source_frames=[first,last])
+        identity['code'].update({name:sha256(ROOT/'mocap'/name) for name in
+                                 ('motion_fps.py','video.py','prompthmr_pipeline.py')})
     pose_key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:24]
     token=pose_key
     if job['options'].get('gravity')=='geocalib':
@@ -139,13 +156,16 @@ def prepare(path,job):
         emit('progress',current=1,total=1,message='Reusing verified PromptHMR tracking, pose and camera.')
         return
     vf=f"trim=start={job['start']:.9f}:end={job['end']:.9f},setpts=PTS-STARTPTS,fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2"
-    if interpolation:
+    if native:
+        write_original_clip(source, work/'input.mp4', rate, first, last)
+    elif interpolation:
         convert(Path(job['video']), work/'input.mp4', job['start'], n, emit=emit)
     else:
         subprocess.run([executable('ffmpeg'),'-v','error','-i',job['video'],'-an','-vf',vf,'-frames:v',str(n),'-fps_mode','cfr',
             '-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-threads','2',str(work/'input.mp4')],check=True,creationflags=0x08000000)
     result=probe(work/'input.mp4')
-    if result['frames']!=n or abs(result['fps']-30)>.001:raise ValueError('Working video frame count does not match the selected trim.')
+    if result['frames']!=n or abs(result['fps']-(float(rate) if native else 30))>.001:
+        raise ValueError('Working video frame count does not match the selected trim.')
     atomic_json(work/'media.json',result)
 
 
@@ -204,6 +224,12 @@ def inference(stage,job,engine):
     pipe=Pipeline(static_cam=job['options'].get('camera')!='moving');pipe.cfg.num_max_people=job['options']['people'] or 8
     pipe.images,pipe.seq_folder=pipe.load_frames(str(work/'input.mp4'),str(work/'frames'))
     if len(pipe.images)!=job['frames']:raise ValueError('PromptHMR decoded a different frame count.')
+    from .motion_fps import ORIGINAL, saved_mode
+    if saved_mode(job)==ORIGINAL:
+        fps=job['fps_num']/job['fps_den']
+        if abs(pipe.fps-fps)>.001:
+            raise ValueError('PromptHMR changed the original video frame rate.')
+        pipe.cfg.fps=fps
     pipe.cfg.seq_folder=pipe.seq_folder
     pipe.results=dict(camera={},people={},timings={},masks=None,has_tracks=False,has_hps_cam=False,has_hps_world=False,has_slam=False,has_2d_kpts=False,has_post_opt=False)
     previous={'prompthmr_pose':'tracking.pkl','prompthmr_world':'camera-motion.pkl'}

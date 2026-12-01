@@ -302,6 +302,12 @@ class PeopleWorkspace:
         self._sam31_prompt = 'person'
         bar.addWidget(self.find_person_button)
         bar.addWidget(self.people_tracker)
+        self.motion_fps = QComboBox()
+        self.motion_fps.setAccessibleName('Motion FPS')
+        self.motion_fps.addItem('30 fps (Default)', 'default')
+        self.motion_fps.addItem('Original FPS', 'original')
+        self.motion_fps.currentIndexChanged.connect(self.change_motion_fps)
+        bar.addWidget(self.motion_fps)
         self.rife_interpolation = QCheckBox('RIFE Frame Interpolation')
         self.rife_interpolation.setToolTip('Use RIFE 4.9 to bring video below 30 fps to 30 fps before offline reconstruction. Download the optional weights in Model Manager. The original video is preserved.')
         bar.addWidget(self.rife_interpolation)
@@ -315,8 +321,27 @@ class PeopleWorkspace:
             return [entry['metadata']['fps'] for entry in self.mamma_inputs]
         return [getattr(self, '_rife_source_fps', 0)]
 
+    def set_motion_fps(self, mode):
+        previous = self.motion_fps.blockSignals(True)
+        self.motion_fps.setCurrentIndex(self.motion_fps.findData(mode))
+        self.motion_fps.blockSignals(previous)
+
+    def change_motion_fps(self, _index):
+        mode = self.motion_fps.currentData()
+        if self.workspace_root is not None:
+            model = self.model_choice.currentData()
+            if not self.switch_workspace_model(model, fps_mode=mode):
+                from .project_workspace import read
+                try:
+                    self.set_motion_fps(read(self.workspace_root).get('models', {}).get(model, {}).get('fps_mode', 'default'))
+                except (OSError, ValueError, KeyError):
+                    self.set_motion_fps('default')
+        self.update_readiness()
+
     def selected_interpolation(self):
         from .rife_video import RECIPE, recipe
+        if self.motion_fps.currentData() == 'original':
+            return ''
         return RECIPE if any(recipe(self.rife_interpolation.isChecked(), fps) for fps in self.rife_input_rates()) else ''
 
     def ready_for_interpolation(self, interpolation):
@@ -333,8 +358,16 @@ class PeopleWorkspace:
         from .sam31_runtime import SUPPORTED
         self.people_tracker.setVisible(self.model_choice.currentData() in SUPPORTED)
         self.people_tracker.setEnabled(enabled)
+        from .motion_fps import original_unavailable
+        fps = getattr(self, '_rife_source_fps', 0)
+        reason = original_unavailable(self.model_choice.currentData(), fps)
+        self.motion_fps.setItemText(1, f'Original FPS ({fps:.2f})' if fps else 'Original FPS')
+        self.motion_fps.model().item(1).setEnabled(not reason)
+        self.motion_fps.setItemData(1, reason or 'Use the constant frame rate of the source video.', Qt.ToolTipRole)
+        self.motion_fps.setToolTip(reason or 'Choose the frame rate for inference and the resulting motion. Original FPS requires constant frame rate video.')
+        self.motion_fps.setEnabled(enabled and self.video_readable)
         from .rife_video import recipe
-        self.rife_interpolation.setEnabled(enabled and self.video_readable
+        self.rife_interpolation.setEnabled(enabled and self.video_readable and self.motion_fps.currentData() != 'original'
                                            and any(recipe(True, fps) for fps in self.rife_input_rates()))
         self.find_person_button.setEnabled(enabled and self.video_readable)
         self.people_list.setEnabled(enabled)
@@ -660,7 +693,8 @@ class PeopleWorkspace:
             root_end=min(float(manifest['end']),root_start+manifest['frames']/manifest['fps'])
             # Cached discovery belongs to the group's complete input, not to a
             # newly trimmed preview or a shorter selected person's take.
-            if (manifest.get('interpolation', '') == self.selected_interpolation()
+            if (manifest.get('fps_mode', 'default') == self.motion_fps.currentData()
+                    and manifest.get('interpolation', '') == self.selected_interpolation()
                     and abs(first-root_start)<1e-6 and abs(end-root_end)<1e-6):
                 self.start_jobs([('people',['--project',str(self.people_root)])])
                 return
@@ -702,7 +736,8 @@ class PeopleWorkspace:
             manifest = json.loads((self.people_root/'project.json').read_text(encoding='utf-8'))
             root_start = float(manifest['start'])
             root_end = min(float(manifest['end']), root_start + manifest['frames'] / manifest['fps'])
-            if (manifest.get('interpolation', '') == self.selected_interpolation()
+            if (manifest.get('fps_mode', 'default') == self.motion_fps.currentData()
+                    and manifest.get('interpolation', '') == self.selected_interpolation()
                     and abs(first-root_start) < 1e-6 and abs(end-root_end) < 1e-6):
                 self.start_jobs([('sam31_people', ['--project', str(self.people_root), *options])])
                 return

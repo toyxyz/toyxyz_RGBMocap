@@ -125,7 +125,7 @@ class BoneStream:
         except OSError:
             self.listener.close()
             raise
-        self.latest = (), None
+        self.latest = (), None, None
         self.changed = Event()
         self.stopping = Event()
         self.connected = False
@@ -136,8 +136,8 @@ class BoneStream:
         self.thread = Thread(target=self._serve, name='Blender bone stream', daemon=True)
         self.thread.start()
 
-    def publish(self, actors, selected):
-        self.latest = actors, selected
+    def publish(self, actors, selected, *, fps=None):
+        self.latest = actors, selected, fps
         self.changed.set()
 
     def error(self):
@@ -189,19 +189,21 @@ class BoneStream:
             self.changed.clear()
             snapshot = self.latest
             if snapshot is not last:
-                actors, selected = snapshot
+                actors, selected, fps = snapshot
                 # Drop declarations for inactive actors. A returning actor can
                 # declare its rig again and Blender resolves its persistent ID.
                 known = {actor: known[actor] for actor, *_ in actors if actor in known}
                 parts = [struct.pack('<QH', sequence, len(actors))]
                 for actor, name, rig, frame, world, transform in actors:
-                    entry = (name, rig.key)
+                    entry = (name, rig.key, fps)
                     if actor not in known or known[actor][0] != entry:
                         occupied = {slot for _, slot in known.values()}
                         slot = known[actor][1] if actor in known else next(
                             index for index in range(1, MAX_ACTORS + 1) if index not in occupied)
                         schema = dict(version=2, actor=actor, name=name, slot=slot, bones=rig.bones,
                                       bake=1, selection=1)
+                        if fps is not None:
+                            schema['fps_num'], schema['fps_den'] = fps.numerator, fps.denominator
                         client.sendall(packet(b'R', json.dumps(schema, ensure_ascii=False,
                                                                separators=(',', ':')).encode('utf-8')))
                         known[actor] = entry, slot

@@ -211,7 +211,8 @@ class PreviewExport(QObject):
                 raise RuntimeError('Cannot capture the current 3D viewport.')
             if self.writer is None:
                 self.writer = PreviewEncoder(self.destination, output_layout(video.frame, image), self.fps,
-                    total, self.audio, self.audio_start, self)
+                    total, self.audio, self.audio_start, self,
+                    rate=w._original_rate if w.project is not None else None)
                 self.writer.frame_written.connect(self.written)
                 self.writer.finished.connect(self.finish)
                 self.writer.start()

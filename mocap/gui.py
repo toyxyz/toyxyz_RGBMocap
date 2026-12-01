@@ -814,6 +814,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             for control,value in zip((self.htd_refine,self.footmr_refine,self.motion_correction,self.handflow_refine),values):
                 control.blockSignals(True);control.setChecked(value);control.blockSignals(False)
         self._selected_tool=tool.key;self._tool_refinement=choices
+        from .motion_fps import original_unavailable
+        if original_unavailable(tool.key,getattr(self,'_rife_source_fps',0)):
+            self.set_motion_fps('default')
         self.active_result=self.selected_result()
         if self.project is not None:
             state=json.loads((self.project/'project.json').read_text(encoding='utf-8'))
@@ -962,6 +965,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self._restore_arm_lengths_for=None
             self.restore_arm_lengths()
             self._rife_source_fps = 0
+            self.set_motion_fps('default')
             self.rife_interpolation.setChecked(False)
             self.setWindowTitle('RGB MoCap | Motion Workspace')
             self.restore_workflow_options({})
@@ -1043,6 +1047,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             return False
         manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
         self._rife_source_fps = float(manifest.get('source', {}).get('fps') or 0)
+        self.set_motion_fps(manifest.get('fps_mode', 'default'))
         self.rife_interpolation.setChecked(bool(manifest.get('interpolation')))
         if manifest.get('pipeline',{}).get('model')=='prompthmr':
             group=(project/manifest.get('people_root','.')).resolve()
@@ -1060,6 +1065,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if not keep_current_options and project != self.project:
             self.clear_first_person_calibration()
         self.project = project
+        from .motion_fps import ORIGINAL, saved_mode, saved_rate
+        self._original_rate = saved_rate(manifest) if saved_mode(manifest)==ORIGINAL else None
         camera_background = self.camera_tools.background_options() if keep_current_options else {}
         self.camera_tools.restore_background(camera_background)
         self.workspace_project_loaded(project,manifest)
@@ -1194,6 +1201,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.motion_view.index = index
         self.motion_view.scene_time=self.source_offset+index/(self.info['fps'] if self.info else 30)
         self.motion_view.update()
+        self.publish_presented_stream_frame()
         if self.timer.isActive():
             now = time.perf_counter()
             self.presented_times.append(now)
@@ -1340,8 +1348,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         interpolation = self.selected_interpolation()
         if not discovery and self.people_state is not None:
             manifest = json.loads((self.people_root / 'project.json').read_bytes())
-            if manifest.get('interpolation', '') != interpolation:
-                self.status.setText('Video interpolation changed. Run Find person again, then reconstruct the selected people.')
+            if (manifest.get('interpolation', '') != interpolation
+                    or manifest.get('fps_mode', 'default') != self.motion_fps.currentData()):
+                self.status.setText('Video timing changed. Run Find person again, then reconstruct the selected people.')
                 return
             if self.input_person_jobs(stages, result):
                 return
@@ -1367,7 +1376,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         correction = self.selected_correction_options() if result and result.startswith('corrected_') else None
         self.start_jobs(video_jobs(self.video_path, first, end, self.model_choice.currentData(), stages,
                                    result=result, correction=correction, workspace=workspace,
-                                   interpolation=interpolation, people_options=people_options))
+                                   interpolation=interpolation, people_options=people_options,
+                                   fps_mode=self.motion_fps.currentData()))
 
     def run_analysis(self):
         self.input_jobs(["track", "pva"])

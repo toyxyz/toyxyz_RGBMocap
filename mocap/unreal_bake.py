@@ -49,13 +49,13 @@ class BakeFace:
 class BakeTake:
     frames: object
     count: int
-    fps: float
+    fps: float | Fraction
     rig: object
     transform: object
     face: BakeFace | None = None
 
     def encode(self, convert, stopping, include_face=False):
-        ratio = Fraction(self.fps).limit_denominator(100_000)
+        ratio = self.fps if isinstance(self.fps, Fraction) else Fraction(self.fps).limit_denominator(100_000)
         count, bones = self.count, len(self.rig.bones)
         size = HEADER.size + count * bones * 7 * 4
         if not 2 <= count <= MAX_SAMPLES or not 1 <= bones <= 256 or size > MAX_BYTES:

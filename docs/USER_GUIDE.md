@@ -616,11 +616,37 @@ Choose **File > Settings...** to select **Dark** or **Light** and adjust
 text, buttons, and panels together. **Default** resets the choices to **Dark**
 and **100%**. Select **OK** to apply and save your choices immediately.
 
-### RIFE frame interpolation
+### Motion FPS
 
-**RIFE Frame Interpolation** is below the Movie Clip preview, next to **Find
-person** when that button is available. It starts off for new videos. Enable it
-to create a 30 fps working clip from a video below 30 fps before finding people
+The **Motion FPS** dropdown is below the Movie Clip preview, between the
+person-tracker dropdown and **RIFE Frame Interpolation**.
+
+- **30 fps (Default)** uses the standard 30 fps reconstruction workflow.
+  Existing projects open in this mode unless they were saved in **Original FPS**.
+- **Original FPS** uses the source video frame grid for person detection,
+  reconstruction, motion correction, playback, character retargeting, and
+  export. ExMR and FlowHMR support up to 120 fps. PromptHMR supports up to
+  60 fps. The option requires constant frame rate input. Use **30 fps
+  (Default)** for variable-frame-rate video and for other models.
+
+When you change mode, RGB MoCap looks for a saved result for the selected
+model and trim. If the new mode has no matching result, use **Reconstruct 3D**.
+Each mode keeps its own results. A longer high-FPS trim contains more frames
+and may need to be shortened to fit the model's frame or memory limits.
+
+BVH, FBX, Blender projects and preview videos use the motion's sample rate.
+Blender and Unreal bake preserve the motion samples and their timing.
+Live streaming follows the same timeline, dropping late display updates when
+the receiver or the workstation cannot keep up. Upgrade the optional Unreal
+sender through **Setup_UnrealStream.cmd** and use the current Blender add-on
+for high-FPS live playback. VMD keeps its 30 fps requirement, and Live Link
+Face CSV represents timing on its 30 fps timecode grid.
+
+### RIFE Frame Interpolation
+
+**RIFE Frame Interpolation** is below the Movie Clip preview, next to **Motion
+FPS**. It is available in **30 fps (Default)** mode and starts off for new
+videos. Enable it to create a 30 fps working clip from a video below 30 fps before finding people
 or reconstructing. Inputs at 30 fps or higher still use the standard converter.
 The original video and audio are preserved.
 

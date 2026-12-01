@@ -414,6 +414,84 @@ class StreamWorkspace:
         return dict(values=values.tolist(), sample=sample, source_frame=source,
                     tracked=bool(archive.valid[slot, source]))
 
+    def publish_presented_stream_frame(self):
+        # The legacy mode retains periodic publication. Original FPS follows the presented decoder frame.
+        if (self._stream_sender is not None and self._stream_rows is not None and self.project is not None
+                and not getattr(self, '_preview_export', None)
+                and getattr(self, "_original_rate", None) is not None
+                and self._stream_scope == (self.people_root or self.project, self.model_choice.currentData())):
+            self.publish_stream_pose(self._stream_sender, self._stream_rows)
+
+    def publish_stream_pose(self, sender, rows):
+        rate = getattr(self, "_original_rate", None) if self.project is not None else None
+        unreal = isinstance(sender, UnrealStream)
+        connected = sender.connected
+        sources = tuple(self.stream_sources_at_playhead(rows)) if connected or unreal else ()
+        checked = tuple(sorted(self._stream_checked)) if connected or unreal else None
+        face_stamp = None
+        if unreal:
+            root = self.face_project()
+            if root is not None:
+                face_file = root / 'face_capture.npz'
+                try:
+                    if face_file.is_file():
+                        stamp = face_file.stat()
+                        face_stamp = (root, stamp.st_size, stamp.st_mtime_ns,
+                                      (root / 'project.json').stat().st_mtime_ns)
+                except OSError:
+                    face_stamp = None
+        key = (checked, face_stamp, rate, tuple((ident, name, rig.key, id(frames), frame, id(transform))
+                              for ident, name, rig, frames, frame, transform in sources))
+        if key != self._stream_frame:
+            selected = {
+                ident: self.stream_actor_id(ident)
+                for ident in checked or ()
+            }
+            try:
+                actors = tuple(
+                    (selected[ident], name,
+                     rig, frame, frames[frame], transform)
+                    for ident, name, rig, frames, frame, transform in sources)
+            except (OSError, ValueError, IndexError) as error:
+                self.log.append(f'Bone stream could not read motion: {error}')
+                actors = ()
+            if unreal:
+                faces = {}
+                for ident, *_ in sources:
+                    try:
+                        face = self.stream_face_at_playhead(ident)
+                        if face is not None:
+                            faces[selected[ident]] = face
+                    except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
+                        warning = str(error)
+                        if warning != getattr(self, '_stream_face_warning', None):
+                            self.log.append('Face stream unavailable: ' + warning)
+                            self._stream_face_warning = warning
+                takes = {}
+                for ident, _, rig, frames, _, transform in sources:
+                    project = self.project
+                    if self.people_state:
+                        take, _ = self.scene_data.take_at(ident, self.motion_view.scene_time, self.project)
+                        project, fps = take.project, take.fps
+                    else:
+                        fps = float(self.info['fps'])
+                    bake_face = None
+                    try:
+                        source_state = self.stream_face_source(project)
+                        if source_state is not None:
+                            archive, state = source_state
+                            if ident in archive.index:
+                                bake_face = BakeFace(archive, ident, float(state['start']), float(state['fps']))
+                    except (OSError, ValueError, KeyError, IndexError, TypeError):
+                        pass  # Face archive failures are already reported by the preview path.
+                    takes[selected[ident]] = BakeTake(getattr(frames, 'path', frames), len(frames),
+                                                      rate or fps, rig, transform, bake_face)
+                sender.publish(actors, faces=faces, takes=takes, fps=rate)
+            else:
+                sender.publish(actors, tuple(selected.values()) if checked is not None else None, fps=rate)
+            self._stream_frame = key
+        return len(sources)
+
     def update_stream(self):
         scope = (self.people_root or self.project, self.model_choice.currentData())
         if scope != self._stream_scope:
@@ -463,70 +541,7 @@ class StreamWorkspace:
                     self._stream_port_error = str(error)
             unreal = isinstance(sender, UnrealStream)
             connected = sender.connected
-            sources = tuple(self.stream_sources_at_playhead(rows)) if connected or unreal else ()
-            checked = tuple(sorted(self._stream_checked)) if connected or unreal else None
-            face_stamp = None
-            if unreal:
-                root = self.face_project()
-                if root is not None:
-                    face_file = root / 'face_capture.npz'
-                    try:
-                        if face_file.is_file():
-                            stamp = face_file.stat()
-                            face_stamp = (root, stamp.st_size, stamp.st_mtime_ns,
-                                          (root / 'project.json').stat().st_mtime_ns)
-                    except OSError:
-                        face_stamp = None
-            key = (checked, face_stamp, tuple((ident, name, rig.key, id(frames), frame, id(transform))
-                                  for ident, name, rig, frames, frame, transform in sources))
-            if key != self._stream_frame:
-                selected = {
-                    ident: self.stream_actor_id(ident)
-                    for ident in checked or ()
-                }
-                try:
-                    actors = tuple(
-                        (selected[ident], name,
-                         rig, frame, frames[frame], transform)
-                        for ident, name, rig, frames, frame, transform in sources)
-                except (OSError, ValueError, IndexError) as error:
-                    self.log.append(f'Bone stream could not read motion: {error}')
-                    actors = ()
-                if unreal:
-                    faces = {}
-                    for ident, *_ in sources:
-                        try:
-                            face = self.stream_face_at_playhead(ident)
-                            if face is not None:
-                                faces[selected[ident]] = face
-                        except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
-                            warning = str(error)
-                            if warning != getattr(self, '_stream_face_warning', None):
-                                self.log.append('Face stream unavailable: ' + warning)
-                                self._stream_face_warning = warning
-                    takes = {}
-                    for ident, _, rig, frames, _, transform in sources:
-                        project = self.project
-                        if self.people_state:
-                            take, _ = self.scene_data.take_at(ident, self.motion_view.scene_time, self.project)
-                            project, fps = take.project, take.fps
-                        else:
-                            fps = float(self.info['fps'])
-                        bake_face = None
-                        try:
-                            source_state = self.stream_face_source(project)
-                            if source_state is not None:
-                                archive, state = source_state
-                                if ident in archive.index:
-                                    bake_face = BakeFace(archive, ident, float(state['start']), float(state['fps']))
-                        except (OSError, ValueError, KeyError, IndexError, TypeError):
-                            pass  # Face archive failures are already reported by the preview path.
-                        takes[selected[ident]] = BakeTake(getattr(frames, 'path', frames), len(frames),
-                                                          fps, rig, transform, bake_face)
-                    sender.publish(actors, faces=faces, takes=takes)
-                else:
-                    sender.publish(actors, tuple(selected.values()) if checked is not None else None)
-                self._stream_frame = key
+            count = self.publish_stream_pose(sender, rows)
             if unreal and not sender.ready:
                 status = 'Starting Unreal Live Link sender…'
             elif unreal and not connected:
@@ -536,9 +551,12 @@ class StreamWorkspace:
             elif not self._stream_checked:
                 status = 'Connected. Check people to stream.'
             else:
-                status = f'Connected · {len(sources)} people at this frame'
+                status = f'Connected · {count} people at this frame'
         if can_prepare:
             status += '\nSome takes are unavailable for streaming. Use Prepare Stream Previews.'
+        if (isinstance(sender, UnrealStream) and sender.ready and not sender.original_fps
+                and self.project is not None and getattr(self, '_original_rate', 0) and self._original_rate > 30):
+            status += '\nThis Live Link sender is limited to 30 fps. Run Setup_UnrealStream.cmd to upgrade it.'
         status = self._stream_port_error or status
         if self.stream_status.text() != status:
             self.stream_status.setText(status)

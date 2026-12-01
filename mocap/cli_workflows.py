@@ -97,7 +97,7 @@ def requested_workspace(path, video, model):
     record = workspace.read(root)
     original = Path(record['source']['path']).resolve()
     managed = workspace.media_path(root, record).resolve()
-    path = workspace.model_project(root, model, record)
+    path = workspace.model_project(root, model, record, fps_mode='default')
     settings = manifest(path) if (path / 'project.json').is_file() else {}
     scene = root_for(path, settings) if settings else path
     scene_state = manifest(scene) if scene != path else settings
@@ -274,7 +274,7 @@ def reconstruct(args, report):
         raise ValueError('Person IDs start at 1.')
     workspace_path, settings, offset = requested_workspace(args.project, video, args.model)
     if workspace_path is not None and settings and not args.find_person:
-        active = workspace.model_project(workspace_path, args.model)
+        active = workspace.model_project(workspace_path, args.model, fps_mode='default')
         if (root_for(active) / 'people.json').is_file():
             raise ValueError('This workspace uses found people. Include --find-person to reconstruct them.')
         if not preferences(active)['checked']:

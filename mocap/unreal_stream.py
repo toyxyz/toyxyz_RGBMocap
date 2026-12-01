@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 from queue import Empty, Full, Queue
+from select import select
 import secrets
 import socket
 import struct
@@ -20,6 +21,7 @@ from .unreal_bake import BakeServer
 
 LIMIT = 4 * 1024 * 1024
 SOURCE = 'developer-build/unreal-live-link'
+LEGACY_SOURCE = 'e1a6cbed5d96eda374235bcb40d855a311280b70b28c9ea2d73256b2a866c08a'
 # Same convention as the verified MetaHuman pilot: source (-Z, X, Y),
 # followed by -90 degrees world yaw on BOTH reference and animation.
 SOURCE_TO_UE = np.array(((0., 0., -1.), (1., 0., 0.), (0., 1., 0.)))
@@ -54,7 +56,7 @@ def configuration(root):
             raise ValueError('Invalid optional Unreal project path.')
         module = project.parent / 'Binaries/Win64/UnrealEditor-RGBMoCapLiveLink.dll'
         engine = Path(data['engine'])
-        if (data['version'] != 1 or data['source'] != source_identity(root)
+        if (data['version'] != 1 or data['source'] not in (source_identity(root), LEGACY_SOURCE)
                 or not project.is_file() or not module.is_file()
                 or sha256(module.read_bytes()).hexdigest() != data['module']
                 or sha256((engine / 'Engine/Build/Build.version').read_bytes()).hexdigest() != data['engine_build']
@@ -185,8 +187,9 @@ class UnrealStream:
         engine, project = configuration(root)
         self.connected = False
         self.ready = False
+        self.original_fps = False
         self.errors = Queue(maxsize=1)
-        self.latest = ((), {}, {})
+        self.latest = ((), {}, {}, None)
         self.changed = Event()
         self.stopping = Event()
         self.listener = socket.socket()
@@ -223,7 +226,7 @@ class UnrealStream:
         self.thread = Thread(target=self._serve, args=(token,), name='Unreal Live Link', daemon=False)
         self.thread.start()
 
-    def publish(self, actors, selected=None, faces=None, takes=None):
+    def publish(self, actors, selected=None, faces=None, takes=None, *, fps=None):
         offers = {}
         if self.bake:
             registered = {}
@@ -239,7 +242,7 @@ class UnrealStream:
                 offers[subject] = revision
                 registered[subject, rig.key, revision] = take
             self.bake.takes = registered
-        self.latest = (actors, faces or {}, offers)
+        self.latest = (actors, faces or {}, offers, fps)
         self.changed.set()
 
     def error(self):
@@ -312,6 +315,9 @@ class UnrealStream:
             latest = self.latest
             if latest is not last:
                 data = snapshot(latest[0], schemas, latest[1])
+                fps = latest[3]
+                if fps is not None:
+                    data.update(fps_num=fps.numerator, fps_den=fps.denominator)
                 if self.bake and latest[2]:
                     data.update(bake_port=self.bake.server_port, bake_token=self.bake.token)
                     for row in data['actors']:
@@ -326,7 +332,7 @@ class UnrealStream:
                 self._sent, sent = latest, now
             client.settimeout(.01)
             try:
-                data = client.recv(1024)
+                data = client.recv(1024) if latest[3] is None or select([client], [], [], 0)[0] else None
             except socket.timeout:
                 data = None
             if data == b'':
@@ -340,7 +346,8 @@ class UnrealStream:
                     report = json.loads(line)
                     self.ready = True
                     self.connected = report.get('connected') is True
+                    self.original_fps = report.get('original_fps') is True
                     status_at = now
             if now-status_at > 10:
                 raise TimeoutError('Live Link bridge stopped responding. Select Retry.')
-            self.changed.wait(.02)
+            self.changed.wait(.02 if latest[3] is None else .005)

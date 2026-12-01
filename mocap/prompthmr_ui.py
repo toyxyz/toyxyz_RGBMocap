@@ -122,6 +122,7 @@ class PromptHMRWorkspace:
             root = self.workspace_root or single_root(self.video_path, self.info)
             _, jobs = write_jobs('prompthmr', dict(root=str(root), video=str(self.video_path), start=first,
                                  end=end, interpolation=interpolation, options=selected,
+                                 fps_mode=self.motion_fps.currentData(),
                                  correction_enabled=self.motion_correction.isChecked(), correction=self.selected_correction_options()))
             self.start_jobs(jobs)
         except (OSError,ValueError,RuntimeError) as error:self.status.setText('Cannot start PromptHMR: '+str(error))

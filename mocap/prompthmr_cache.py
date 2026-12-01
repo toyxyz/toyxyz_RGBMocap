@@ -38,6 +38,9 @@ DEFAULT_VIDEO_PREPARATION = {
 
 # FastCam routing and reusable intermediates preserve the prior RIFE pipeline.
 FASTCAM_BASELINE = {
+    # The added Original FPS route uses its own actual source fingerprints.
+    '73b7277877ebc11aa64bf72a33b30769ca690bbd95ae06e7cbb913f62afdbd43':
+    'c10d084216bf4313650407d8ad416de8aa02f809b398cef75849e7c30f3d883d',
     '443697253bbe9512f15e004ea9848465a1d0dc58d6dad459f41c0ba9b2c32a3f':
     'c10d084216bf4313650407d8ad416de8aa02f809b398cef75849e7c30f3d883d',
     '489b0a8a470941b9802c7b933a459cbe3d0251e6b4cbfd5b9c5862051ab4ff59':

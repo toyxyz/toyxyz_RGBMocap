@@ -58,12 +58,14 @@ def compose_frame(video, viewport, layout):
 class PreviewEncoder(QThread):
     frame_written = Signal(int)
 
-    def __init__(self, destination, layout, fps, frames, audio=None, audio_start=0., parent=None):
+    def __init__(self, destination, layout, fps, frames, audio=None, audio_start=0., parent=None, *, rate=None):
         super().__init__(parent)
         self.destination = Path(destination)
         self.temporary = self.destination.with_name('.' + self.destination.stem + '-' + uuid.uuid4().hex + '.partial.mp4')
         self.expected_destination = file_stamp(self.destination)
         self.layout, self.fps, self.frames = layout, float(fps), int(frames)
+        self.rate = rate
+        self.rate_arg = str(rate) if rate is not None else format(self.fps, '.12g')
         self.audio = Path(audio) if audio else None
         self.audio_start = float(audio_start)
         self.condition, self.process_lock = Condition(), Lock()
@@ -111,12 +113,14 @@ class PreviewEncoder(QThread):
             left, right, height = self.layout
             command = [executable('ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
                        '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{left + right}x{height}',
-                       '-framerate', format(self.fps, '.12g'), '-i', 'pipe:0']
+                       '-framerate', self.rate_arg, '-i', 'pipe:0']
             if self.audio is not None:
                 command += ['-ss', format(self.audio_start, '.12g'), '-i', str(self.audio)]
             command += ['-map', '0:v:0']
             if self.audio is not None:
                 command += ['-map', '1:a:0?', '-c:a', 'aac', '-b:a', '192k']
+            if self.rate is not None:
+                command += ['-enc_time_base:v', str(1/self.rate), '-r', self.rate_arg, '-fps_mode', 'cfr']
             command += ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-threads', '4',
                         '-pix_fmt', 'yuv420p', '-t', format(self.frames / self.fps, '.12g'),
                         '-movflags', '+faststart', str(self.temporary)]

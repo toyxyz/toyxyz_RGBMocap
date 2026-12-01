@@ -165,6 +165,20 @@ def identity(project,stage):
         code={name:sha256(ROOT/'mocap'/name) for name in ('flow_export.py','source_pose_fit.py','mixamo_rig.py','bvh_bind.py','mixamo_data.py')}
     else:
         code={'adapter':hashlib.sha256(''.join(inspect.getsource(f) for f in (*functions[stage],activate,load_tensor,save_tensor)).encode()).hexdigest()}
+    from .motion_fps import ORIGINAL, saved_mode
+    native=saved_mode(state)==ORIGINAL
+    if stage in ('flow_features','flowhmr'):
+        if native:
+            code['motion_fps.py']=sha256(ROOT/'mocap/motion_fps.py')
+        else:
+            # These exact revisions only introduce a separate Original FPS branch.
+            compatible={
+                '85cc5b407499303cb92ff36077d403691a8176c0324086466c5a9c18ed3f7ee6':
+                'b83371f5e3728a176771c18e42f282bfb8e1b81ca9d623c528aaf6cc3a6f5624',
+                '8164ae89a8ee83c9ee81e6e3fc2a64aa69b4df95f44695e2efec69483476174a':
+                '11164f85046c4548f58bc74298b34e1f01b6b4b33309b314f4307d7a37b72a1b',
+            }
+            code['adapter']=compatible.get(code['adapter'],code['adapter'])
     upstream={'flow_camera':'flowhmr/utils/runtime_vggt_camera.py','flow_features':'flowhmr/utils/runtime_sam_features.py','flowhmr':'flowhmr/pipeline/pipeline_v2m.py'}.get(stage)
     if upstream:code[upstream]=sha256(UPSTREAM/'FlowHMR'/upstream)
     if stage in ('flow_camera','flow_features'):
@@ -185,6 +199,8 @@ def identity(project,stage):
     signature = dict(version=VERSION,stage=stage,inputs=files,camera_interval=selected if stage=='flow_camera' else None,
         models={key:file_stat(BY_KEY[key].path) for key in STAGE_REQUIREMENTS[stage] if not (stage=='flow_camera' and selected==-1)},
         code=code,runtime=[str(torch.__version__),torch.version.cuda],frames=state['frames'],fps=state['fps'],take=state.get('person_frames'))
+    if native:
+        signature['fps_rate']=[state['fps_num'],state['fps_den']]
     if stage == 'flow_camera' and selected != -1:
         from .vggt_camera_opt import available, enabled
         requested = enabled(root_state.get('flow_options', {}))
@@ -269,6 +285,8 @@ def _features(project, emit, low_memory, camera_intrinsics):
     import cv2, torch
     from .flow_sam import build_extractor, saved_fast_sam, acceleration_options
     state=json.loads((project/'project.json').read_text(encoding='utf-8'));n=state['frames']
+    from .motion_fps import first_second
+    placement_frames=first_second(state)
     with np.load(project/'tracking.npz',allow_pickle=False) as data:boxes=data['boxes'].copy()
     if boxes.shape!=(n,4):raise ValueError('Tracking and video frame counts differ')
     if camera_intrinsics is None:
@@ -317,21 +335,21 @@ def _features(project, emit, low_memory, camera_intrinsics):
                         enabled=options['sam_batch4'],low_memory=low_memory,gpu_crops=options['sam_gpu_crop']))
                     captured=[] if hand_boxes is not None else None
                     values, outputs, batch_limit = extract_bounded(extractor, images, boxes[begin:begin+count],
-                        torch.from_numpy(k[None]), gpu_crops=options['sam_gpu_crop'], placement=begin<30,
+                        torch.from_numpy(k[None]), gpu_crops=options['sam_gpu_crop'], placement=begin<placement_frames,
                         limit=batch_limit,emit=emit,
                         hand_indices=(hand_samples[(hand_samples>=begin)&(hand_samples<begin+count)]-begin).tolist() if options['sam_hand_stride4'] else None,
                         **({'hand_boxes':captured} if captured is not None else {}))
                     if hand_boxes is not None:hand_boxes[begin:begin+count]=np.concatenate(captured)
                 else:
                     token, outputs = extract_tokens(extractor, images[0], boxes[begin:begin+1],
-                        torch.from_numpy(k[None]), placement=begin<30)
+                        torch.from_numpy(k[None]), placement=begin<placement_frames)
                     values = token[None]
                 if values.shape != (count,3072) or not torch.isfinite(values).all():
                     raise ValueError(f'Body/hand feature extraction failed at frame {begin+1}')
                 tokens[begin:begin+count] = values.float()
                 for offset, person in enumerate(outputs):
                     index = begin+offset
-                    if index >= min(n,30):break
+                    if index >= min(n,placement_frames):break
                     # MHR70 hips, metres in original OpenCV camera coordinates.
                     pelvis = person['pred_keypoints_3d'][[9,10]].mean(0)+person['pred_cam_t']
                     if np.isfinite(pelvis).all() and pelvis[2]>.05:anchors.append([index,*pelvis.tolist()])
@@ -362,6 +380,9 @@ def infer(project,emit):
     from flowhmr.core.bodymodels.smpl_skeleton import SMPLSkeleton
     from .models import BY_KEY
     checkpoint=BY_KEY['flowhmr'].path
+    from .motion_fps import ORIGINAL, first_second, saved_mode, saved_rate
+    state=json.loads((project/'project.json').read_text(encoding='utf-8'))
+    timing={'fps':float(saved_rate(state))} if saved_mode(state)==ORIGINAL else {}
     tokens=load_tensor(project/'flow_tokens.pt');n=len(tokens)
     if tokens.shape!=(n,3072) or not torch.isfinite(tokens).all():raise ValueError('Invalid cached SAM features; rerun feature extraction.')
     with np.load(project/'flow_camera.npz',allow_pickle=False) as data:rt=torch.from_numpy(data['camera_RT_yup'].copy())
@@ -369,6 +390,8 @@ def infer(project,emit):
     from .model_session import acquire,model_key
     def build():
         config=load_yaml(str(BY_KEY['flow_config'].path))
+        if timing:
+            config['train_pipeline_args']['fps']=timing['fps']
         config['network_module_args'].update(attention_backend='query_batched',attention_query_chunk_size=256)
         pipeline=build_pipeline(config,device='cuda',ckpt=str(checkpoint),validation_steps=20)
         weights=load_tensor(checkpoint)
@@ -376,7 +399,9 @@ def infer(project,emit):
         if any(name not in weights or tuple(weights[name].shape)!=tuple(value.shape) for name,value in pipeline.named_parameters()):
             raise ValueError('FlowHMR checkpoint is missing required learned parameters. Repair its checkpoint and configuration.')
         return pipeline
-    pipeline=acquire(model_key('flowhmr',checkpoint,BY_KEY['flow_config'].path),build)
+    pipeline=acquire(model_key('flowhmr',checkpoint,BY_KEY['flow_config'].path,**timing),build)
+    if timing and not math.isclose(float(pipeline.fps),timing['fps'],abs_tol=1e-9):
+        raise ValueError('FlowHMR did not adopt the Original FPS frame rate.')
     emit('info',message='FlowHMR attention: query batches of 256; FP32, full temporal context, 20 ODE steps.')
     emit('progress',current=0,total=20,message='FlowHMR: integrate 20 ODE steps')
     from .flow_camera import relative_camera
@@ -395,7 +420,7 @@ def infer(project,emit):
     offset=np.zeros(3,np.float32)
     if len(anchors):
         skeleton=SMPLSkeleton(model_path=str(BY_KEY['smplh'].path))
-        count=min(n,30)
+        count=min(n,first_second(state))
         with torch.no_grad():
             joints=skeleton(dict(rot6d=output['rot6d'][0,:count],shapes=output['shapes'].reshape(1,16),trans=output['trans'][0,:count]))['keypoints3d'].numpy()
         differences=[]
