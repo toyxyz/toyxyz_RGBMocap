@@ -78,11 +78,24 @@ def prepare(path, job):
     from .project_workspace import create
     from .video import executable, probe
     from .rife_video import RECIPE, recipe, convert
-    common = common_media(job['inputs'])
+    previous = common_media(job['inputs'])
+    checked = []
+    for entry in job['inputs']:
+        actual=probe(Path(entry['path']),include_seek_offset=True)
+        saved=entry['metadata']
+        keys=('width','height','frames','fps','duration','seek_offset') if 'seek_offset' in saved else ('width','height')
+        if any(actual[key]!=saved[key] for key in keys):
+            raise ValueError('Source video metadata changed since it was opened. Open the cameras again.')
+        checked.append({**entry,'metadata':actual})
+    common = common_media(checked)
+    if (job['end'] > common['duration'] and abs(job['end']-previous['duration'])<=1e-4
+            and any('seek_offset' not in entry['metadata'] for entry in job['inputs'])):
+        job['end'] = common['duration']
+    job['inputs'] = checked
     interpolation = RECIPE if any(recipe(job.get('interpolation') == RECIPE, v['metadata']['fps'])
                                   for v in job['inputs']) else ''
     job['interpolation'] = interpolation
-    if job['end'] > common['duration']+1e-4:
+    if not job['start'] < job['end'] <= common['duration']+1e-4:
         raise ValueError('The common trim extends beyond a camera video.')
     n = round((job['end']-job['start'])*30)
     if not 4 <= n <= 1800:
@@ -134,7 +147,8 @@ def prepare(path, job):
         slot=slot.with_name(token+'-'+uuid.uuid4().hex[:12])
     slot.mkdir(parents=True,exist_ok=True)
     create(job['root'],Path(job['inputs'][0]['path']),dict(path=job['inputs'][0]['path'],**common),'mamma')
-    job.update(work=slot.relative_to(job['root']).as_posix(), frames=n, identity=identity, cached=cached)
+    job.update(work=slot.relative_to(job['root']).as_posix(), frames=n, identity=identity, cached=cached,
+               clock_start=common['clock_start'])
     serial={**job,'root':str(job['root'])}
     atomic_json(path,serial)
     if cached:
@@ -146,14 +160,15 @@ def prepare(path, job):
     for i,entry in enumerate(job['inputs']):
         emit('progress',current=i,total=len(job['inputs']),message='Prepare synchronized camera '+entry['id'])
         output=videos/(entry['id']+'.mp4')
-        actual=probe(Path(entry['path']))
-        if any(actual[key]!=entry['metadata'][key] for key in ('width','height','frames','fps')):
-            raise ValueError('Source video metadata changed since it was opened. Open the cameras again.')
-        # Trim/resample on one common time grid; do not independently reset a
-        # camera's start or stretch short footage to fill the other cameras.
-        vf=f"trim=start={job['start']:.9f}:end={job['end']:.9f},setpts=PTS-STARTPTS,fps=30,scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+        actual=entry['metadata']
+        origin=common['clock_start']-actual['seek_offset']
+        local_start=job['start']+origin
+        # Resample at the same timestamps even when a camera's frames fall
+        # between common timeline ticks, then take the requested frame count.
+        vf=(f"setpts=PTS-STARTPTS-{local_start:.9f}/TB,fps=30:start_time=0:eof_action=pass,"
+            "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2")
         if recipe(bool(interpolation), actual['fps']):
-            convert(Path(entry['path']), output, job['start'], n, layout='fit', emit=emit)
+            convert(Path(entry['path']), output, local_start, n, layout='fit', emit=emit)
         else:
             subprocess.run([executable('ffmpeg'),'-hide_banner','-loglevel','error','-i',entry['path'],
                 '-map','0:v:0','-an','-vf',vf,'-frames:v',str(n),'-fps_mode','cfr','-c:v','libx264',

@@ -80,7 +80,7 @@ def prepare(path,job):
     from .prompthmr_runtime import configuration
     from .prompthmr_models import required_keys
     from .models import BY_KEY,ready
-    from .video import probe,executable,original_timing,original_frames,write_original_clip
+    from .video import probe,executable,original_timing,original_frames,write_original_clip,trim_video_filter
     from .motion_fps import ORIGINAL,rate_fields,saved_mode
     from .project_workspace import create,read
     from .paths import ROOT
@@ -90,18 +90,19 @@ def prepare(path,job):
     if absent:raise ValueError('Prepare these models in Model Manager: '+', '.join(absent))
     source=Path(job['video'])
     info=probe(source)
+    offset=float(read(job['root']).get('time_offset',0)) if (job['root']/'project.json').is_file() else 0.
+    local_start,local_end=job['start']-offset,job['end']-offset
     native=saved_mode(job)==ORIGINAL
     if native:
         rate, frames = original_timing(source,'prompthmr')
-        offset=float(read(job['root']).get('time_offset',0)) if (job['root']/'project.json').is_file() else 0.
-        first,last=original_frames(rate,frames,job['start']-offset,job['end']-offset)
+        first,last=original_frames(rate,frames,local_start,local_end)
         job.update(start=offset+float(first/rate),end=offset+float(last/rate),**rate_fields(rate))
         n=last-first
         if n>1800:
             raise ValueError('PromptHMR supports up to 1,800 frames per trim at the selected frame rate.')
     else:
         n=round((job['end']-job['start'])*30)
-        if job['end']>info['duration']+1e-3 or not 4<=n<=1800:
+        if not 0<=local_start<local_end<=info['duration']+1e-3 or not 4<=n<=1800:
             raise ValueError('Use a trim of 4–1,800 frames (at 30 fps) within the source video. No frames were dropped.')
     interpolation = recipe(job.get('interpolation') == RECIPE, info['fps']) if not native else ''
     job['interpolation'] = interpolation
@@ -155,11 +156,11 @@ def prepare(path,job):
     if job['pose_cached']:
         emit('progress',current=1,total=1,message='Reusing verified PromptHMR tracking, pose and camera.')
         return
-    vf=f"trim=start={job['start']:.9f}:end={job['end']:.9f},setpts=PTS-STARTPTS,fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2"
+    vf=trim_video_filter(local_start,local_end,'fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2')
     if native:
         write_original_clip(source, work/'input.mp4', rate, first, last)
     elif interpolation:
-        convert(Path(job['video']), work/'input.mp4', job['start'], n, emit=emit)
+        convert(Path(job['video']), work/'input.mp4', local_start, n, emit=emit)
     else:
         subprocess.run([executable('ffmpeg'),'-v','error','-i',job['video'],'-an','-vf',vf,'-frames:v',str(n),'-fps_mode','cfr',
             '-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-threads','2',str(work/'input.mp4')],check=True,creationflags=0x08000000)

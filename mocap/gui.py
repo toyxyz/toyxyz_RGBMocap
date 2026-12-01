@@ -1183,9 +1183,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
 
     def processing_range(self):
         """Map preview-local trim edges to the unchanged original source."""
-        fps = self.info["fps"]
-        first = self.source_offset + self.slider.clip_in / fps
-        end = min(self.source_end, self.source_offset + self.slider.clip_out / fps)
+        from .video import frame_time
+        first = self.source_offset + frame_time(self.info, self.slider.clip_in)
+        end = min(self.source_end, self.source_offset + frame_time(self.info, self.slider.clip_out))
         return first, end
 
     def clip_changed(self, first, end):

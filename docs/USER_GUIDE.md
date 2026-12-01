@@ -562,7 +562,9 @@ For ExMR, FlowHMR and GVHMR:
 
 1. Choose an **AI Motion Model**, then **File → Open Video**, or drop a video
    into the workspace.
-2. Optionally trim the timeline's **Video** track by dragging its ends.
+2. Optionally trim the timeline's **Video** track by dragging its ends. Both
+   visible endpoints are included. The video track sets the range even when
+   the source audio begins earlier or continues after the last video frame.
 3. Use **Model Manager** to prepare the selected model's files.
 4. For ExMR/FlowHMR/GVHMR with several people, use **Find person** and check
    who to reconstruct. MAMMA/PromptHMR track people during reconstruction.

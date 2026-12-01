@@ -52,7 +52,6 @@ def request_for(args, video):
     if model == 'gemx' and (args.people is not None or args.camera not in (None, 'static')):
         raise ValueError('GEM-X uses a single actor and fixed camera.')
 
-    info = probe(video)
     state = {}
     previous = {}
     if model == 'mamma':
@@ -64,7 +63,7 @@ def request_for(args, video):
         paths = video_paths([video, *args.camera_video])
         if len(paths) < 2:
             raise ValueError('MAMMA requires at least two synchronized camera videos.')
-        entries = [dict(id=p.stem, path=str(p), metadata=info if p == video else probe(p)) for p in paths]
+        entries = [dict(id=p.stem, path=str(p), metadata=probe(p,include_seek_offset=True)) for p in paths]
         root = project_directory(args.project) if args.project is not None else camera_root(entries)
         if (root / 'project.json').is_file():
             from .mamma_inputs import resolved_entries
@@ -95,6 +94,7 @@ def request_for(args, video):
         duration = common_media(entries)['duration']
         fps_values = [e['metadata']['fps'] for e in entries]
     else:
+        info = probe(video)
         root, state, offset = requested_workspace(args.project if args.project is not None else single_root(video, info),
                                                   video, model)
         if offset:

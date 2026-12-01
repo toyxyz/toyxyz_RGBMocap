@@ -297,10 +297,11 @@ class ModelWorkspace:
         self.restore_track_face(defaults['track_face'])
 
     def workspace_view(self):
-        fps=self.info['fps'] if self.info else 30.
+        from .video import frame_time
+        info=self.info or {'fps':30.}
         return dict(track_face=self.track_face.isChecked(),
-            camera_background=self.camera_tools.background_options(),source_time=self.source_offset+self.slider.value()/fps,
-            trim_time=[self.source_offset+self.slider.clip_in/fps,self.source_offset+self.slider.clip_out/fps],
+            camera_background=self.camera_tools.background_options(),source_time=self.source_offset+frame_time(info,self.slider.value()),
+            trim_time=[self.source_offset+frame_time(info,index) for index in (self.slider.clip_in,self.slider.clip_out)],
             camera={**{key:np.asarray(getattr(self.motion_view,key)).tolist()
                     for key in ('yaw','pitch','distance','pan','scene_center')},'target':self.motion_view.target().tolist()})
 
@@ -327,13 +328,13 @@ class ModelWorkspace:
     def restore_workspace_view(self,view):
         self.camera_tools.restore_background(view.get('camera_background',{}))
         if self.info:
-            fps=self.info['fps']
+            from .video import frame_at_time
             times=view.get('trim_time')
             if times:
-                first=max(0,round((times[0]-self.source_offset)*fps))
-                end=min(self.slider.maximum()+1,round((times[1]-self.source_offset)*fps))
+                first=max(0,frame_at_time(self.info,times[0]-self.source_offset))
+                end=min(self.slider.maximum()+1,frame_at_time(self.info,times[1]-self.source_offset))
                 if first<end:self.slider.set_clip(first,end)
-            frame=round((view.get('source_time',self.source_offset)-self.source_offset)*fps)
+            frame=frame_at_time(self.info,view.get('source_time',self.source_offset)-self.source_offset)
             self.slider.setValue(max(0,min(self.slider.maximum(),frame)))
             self.seek(self.slider.value())
         if view.get('camera'):

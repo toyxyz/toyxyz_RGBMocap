@@ -771,9 +771,9 @@ class PeopleWorkspace:
             QMessageBox.information(self, 'SAM 3.1 Runtime', str(error))
             return
         self.stop_playback()
-        fps = self.info['fps']
+        from .video import frame_time
         first, end = self.processing_range()
-        mark_time = self.source_offset + self.video_view.index / fps
+        mark_time = self.source_offset + frame_time(self.info, self.video_view.index)
         dialog = PromptDialog(self, self.video_view.frame, self._sam31_prompt)
         if not dialog.exec():
             return

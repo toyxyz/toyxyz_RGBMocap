@@ -142,8 +142,9 @@ def reconstruct(request, cfg):
         # The timeline starts at the first video frame. FFmpeg seeks from the container start,
         # which can precede the video when another track begins earlier.
         seek = local_start + seek_offset
+        filters = f'trim=end={end-start:.9f},fps=30:start_time=0,pad=ceil(iw/2)*2:ceil(ih/2)*2'
         command = [executable('ffmpeg'), '-v', 'error', '-nostdin', '-ss', f'{seek:.9f}', '-i', str(video),
-                   '-map', '0:v:0', '-vf', 'fps=30:start_time=0,pad=ceil(iw/2)*2:ceil(ih/2)*2',
+                   '-map', '0:v:0', '-vf', filters,
                    '-frames:v', str(length), '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p',
                    '-threads', '2', '-an', '-movflags', '+faststart', str(clip)]
         if interpolation:

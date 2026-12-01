@@ -142,9 +142,11 @@ are still needed.
   their identities. A view in which a person is completely hidden supplies little
   useful evidence for that person.
 
-The app uses a common 30 fps timeline, limited by the shortest input. The Movie
-Clip **Original FPS** mode is unavailable for MAMMA. The current
-adapter accepts 4–1,800 common frames (up to 60 seconds at 30 fps) and at most
+The app uses a common 30 fps timeline over the interval covered by every
+video track. The interval starts at the latest video-track start and ends at
+the earliest video-track end. Audio-only lead-in and tails do not extend it.
+The shared timeline uses 30 fps in Movie Clip. The adapter accepts 4–1,800
+common frames (up to 60 seconds at 30 fps) and at most
 eight people. Start with a short trimmed section to check the cameras and masks
 before processing a long clip. These are adapter limits, not a guarantee that
 every clip fits memory; the full 60-second limit has not been validated.
@@ -154,9 +156,9 @@ every clip fits memory; the full 60-second limit has not been validated.
 1. Select **MAMMA** and use **File > Open Video** to select two or more
    synchronized, fixed-camera videos of the same performance.
 2. Click camera thumbnails to change the main preview. Up to four thumbnails
-   fit per row. One common 30 fps timeline and trim applies to every video;
-   duration is limited by the shortest input. Drag the ends of the timeline's
-   **Video** track to trim all views together without modifying the originals.
+   fit per row. One common 30 fps timeline and trim applies to every video.
+   Drag the ends of the timeline's **Video** track to trim all views together
+   without modifying the originals.
 3. Keep **VGGT-Omega + GeoCalib (Automatic)** or use **Import Camera Data...**. **People: 0**
    automatically detects the count; specify 1–8 if someone is missed or background people interfere.
    MAMMA finds people during reconstruction, so **Find person** is hidden.

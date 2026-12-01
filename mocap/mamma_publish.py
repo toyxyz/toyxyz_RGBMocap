@@ -45,6 +45,7 @@ def publish(job,emit):
         width=entries[0]['size'][0],height=entries[0]['size'][1],camera='static',stages={},
         timeline=dict(start=job['start'],step=1/30,frames=n),pipeline=dict(model='mamma',result=selected),
         correction=job['correction'],mamma_options=job['options'],mamma_work=os.path.relpath(work,group),
+        mamma_clock_start=job.get('clock_start',0.),
         workspace_root=os.path.relpath(root,group))
     if job.get('interpolation'):
         common['interpolation'] = job['interpolation']

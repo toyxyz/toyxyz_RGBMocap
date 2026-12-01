@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QWidget,QVBoxLayout,QGridLayout,QScrollArea,QTool
     QComboBox,QLabel,QPushButton,QFileDialog,QSizePolicy,QSpinBox,QDoubleSpinBox,QCheckBox)
 from .mamma_inputs import video_paths, common_media, read_calibration, match_calibration, resolved_entries
 from .ui_refresh import batch_readiness
+from .video import probe
 from .vggt_camera_opt import DEFAULT_ENABLED, HELP, LABEL, enabled as vggt_opt_enabled
 
 
@@ -25,7 +26,10 @@ def saved_camera_preview(root, project, state, entry):
             return path, saved['first']
     path = Path(entry['path'])
     if path.is_file():
-        return path, state['start'] * state['fps']
+        offset=state.get('mamma_clock_start',0.)
+        if 'mamma_clock_start' in state:
+            offset-=entry['metadata'].get('seek_offset',0.)
+        return path, (state['start']+offset) * state['fps']
     return None, 0
 
 
@@ -85,7 +89,8 @@ class InputInspector(QThread):
                             im=cv2.resize(im,(max(1,round(w*scale)),max(1,round(h*scale))))
                             im=cv2.cvtColor(im,cv2.COLOR_BGR2RGB)
                             image=QImage(im.data,im.shape[1],im.shape[0],im.strides[0],QImage.Format_RGB888).copy()
-                            result.append((dict(id=path.stem,path=str(path),metadata=dict(width=w,height=h,fps=fps,frames=frames,duration=frames/fps)),image))
+                            metadata=probe(path,include_seek_offset=True,timeout=8.)
+                            result.append((dict(id=path.stem,path=str(path),metadata=metadata),image))
                         finally:cap.release()
                     if not self.obsolete(kind,token):common_media([e for e,image in result])
                 if not self.obsolete(kind,token):self.finished_input.emit(kind,token,result)
@@ -293,6 +298,8 @@ class MammaWorkspace:
         if not 0<=index<len(self.mamma_inputs) or (index==self.mamma_active_camera and not refresh):return
         entry=self.mamma_inputs[index]
         path=Path(entry['path']);first=0
+        if self.project is None:
+            first=(self.info.get('clock_start',0.)-entry['metadata'].get('seek_offset',0.))*self.info['fps']
         if self.project is not None:
             from .project_storage import manifest
             state=manifest(self.project)
@@ -367,9 +374,13 @@ class MammaWorkspace:
             # A single-view model must never show camera 3 while processing
             # the primary camera 1. This is display switching, not inference.
             self.stop_playback();self._mamma_primary_opening=True;self.video_readable=False
-            self.video_view.open(Path(self.mamma_inputs[0]['path']),timeline_fps=self.info['fps'])
+            primary=self.mamma_inputs[0]
+            offset=self.info.get('clock_start',0.)-primary['metadata'].get('seek_offset',0.)
+            self.source_offset,self.source_end=offset,offset+self.info['duration']
+            self.video_view.open(Path(primary['path']),timeline_fps=self.info['fps'],timeline_start=offset*self.info['fps'])
         elif model=='mamma' and previous!='mamma' and self.mamma_inputs and self.project is None:
-            oldfps=self.info['fps'];start,end=self.processing_range();frame=self.source_offset+self.slider.value()/oldfps
+            oldfps=self.info['fps'];start,end=self.processing_range();frame=self.slider.value()/oldfps
+            start,end=start-self.source_offset,end-self.source_offset
             self.info=common_media(self.mamma_inputs);self.source_offset=0.;self.source_end=self.info['duration']
             self.slider.set_media(30.);self.slider.setRange(0,self.info['frames']-1)
             self.slider.set_clip(round(start*30),round(end*30));self.slider.setValue(round(frame*30))

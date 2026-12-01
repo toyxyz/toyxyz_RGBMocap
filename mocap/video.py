@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import math
+from bisect import bisect_left
 import shutil
 import subprocess
 import os
@@ -20,8 +22,29 @@ def executable(name: str) -> str:
     return found
 
 
+def _probe_frames(path, rate, timeout):
+    command = [executable('ffprobe'), '-v', 'error', '-select_streams', 'v:0', '-show_frames',
+               '-show_entries', 'frame=best_effort_timestamp_time,duration_time,pkt_duration_time',
+               '-of', 'json', str(path)]
+    result = subprocess.run(command, check=True, capture_output=True, encoding='utf-8',
+                            creationflags=0x08000000, timeout=timeout)
+    frames = json.loads(result.stdout)['frames']
+    if not frames:
+        raise ValueError('The video has no readable frames.')
+    points = [float(frame['best_effort_timestamp_time']) for frame in frames]
+    if not all(math.isfinite(point) for point in points) or any(b < a for a, b in zip(points, points[1:])):
+        raise ValueError('Cannot determine the video frame timestamps.')
+    last = frames[-1]
+    step = next((float(last[key]) for key in ('duration_time','pkt_duration_time')
+                 if last.get(key) not in (None,'N/A')), 1 / rate)
+    if not math.isfinite(step) or step <= 0:
+        step = 1 / rate
+    origin = points[0]
+    return origin, [point - origin for point in points], points[-1] - origin + step
+
+
 def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool = False,
-          include_stream_bounds: bool = False, timeout: float | None = None) -> dict:
+          include_frame_times: bool = False, timeout: float | None = None) -> dict:
     if not path.is_file():
         raise FileNotFoundError(f"Video not found: {path}")
     proc = subprocess.run([executable("ffprobe"), "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
@@ -31,22 +54,58 @@ def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool =
     stream = next((s for s in raw["streams"] if s["codec_type"] == "video"), None)
     if stream is None:
         raise ValueError("The selected file has no video track.")
-    rate = float(Fraction(stream["avg_frame_rate"]))
-    duration = float(stream.get("duration", raw["format"].get("duration", 0)))
+    nominal = Fraction(stream.get('r_frame_rate', '0/1').replace('0/0', '0/1'))
+    rate = Fraction(stream.get('avg_frame_rate', '0/1').replace('0/0', '0/1')) or nominal
+    if rate <= 0:
+        raise ValueError('Cannot determine the video frame rate.')
+    duration = float(stream['duration']) if stream.get('duration') not in (None,'N/A') else 0.
+    count = int(stream['nb_frames']) if stream.get('nb_frames') not in (None,'N/A') else 0
+    video_start = float(stream['start_time']) if stream.get('start_time') not in (None,'N/A') else 0.
+    points = None
+    has_duration = math.isfinite(duration) and duration > 0
+    if count <= 0 or not has_duration or (include_frame_times and rate != nominal):
+        try:
+            video_start, points, duration = _probe_frames(path, float(rate), timeout)
+        except subprocess.TimeoutExpired:
+            if not has_duration:
+                raise
+            count = count or round(duration * rate)
+        else:
+            count = len(points)
     info = {"path": str(path.resolve()), "width": int(stream["width"]), "height": int(stream["height"]),
-            "fps": rate, "duration": duration, "frames": int(stream.get("nb_frames", round(duration * rate))),
+            "fps": float(rate), "duration": duration, "frames": count,
             "codec": stream["codec_name"], "bytes": path.stat().st_size}
     if include_seek_offset:
         container_start = raw["format"].get("start_time")
-        video_start = stream.get("start_time")
-        info["seek_offset"] = float(video_start) - float(container_start) if video_start is not None and container_start is not None else 0.
+        info["seek_offset"] = video_start - float(container_start) if container_start not in (None,'N/A') else 0.
     if include_rate:
-        info['rate'] = Fraction(stream['avg_frame_rate'])
+        info['rate'] = rate
         info['time_base'] = Fraction(stream['time_base'])
-    if include_stream_bounds:
-        info['stream_duration'] = float(stream['duration']) if 'duration' in stream else None
-        info['stream_frames'] = int(stream['nb_frames']) if 'nb_frames' in stream else None
+    if include_frame_times and points is not None:
+        info['frame_times'] = points
     return info
+
+
+def trim_video_filter(start, end, filters):
+    """Trim on the video clock, then start the working clip at zero."""
+    return f'setpts=PTS-STARTPTS,trim=start={start:.9f}:end={end:.9f},setpts=PTS-STARTPTS,{filters}'
+
+
+def frame_time(info, index):
+    points = info.get('frame_times')
+    if points is not None:
+        return points[index] if index < len(points) else info['duration']
+    return index / info['fps']
+
+
+def frame_at_time(info, seconds):
+    points = info.get('frame_times')
+    if points is None:
+        return round(seconds * info['fps'])
+    key = bisect_left(points, seconds)
+    previous = points[key - 1] if key else 0.
+    following = points[key] if key < len(points) else info['duration']
+    return key - 1 if key and seconds - previous < following - seconds else key
 
 
 def original_timing(source, model):
@@ -190,7 +249,9 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
         raise ValueError('MAMMA input setup is available, but multi-view reconstruction is not integrated yet.')
     if fps_mode not in (DEFAULT, ORIGINAL):
         raise ValueError('Unknown motion FPS mode.')
-    info = probe(source)
+    info = probe(source, include_seek_offset=True, include_frame_times=True)
+    points = info.pop('frame_times', None)
+    corrected_timing = abs(info.pop('seek_offset')) > 1e-6 or bool(points)
     from . import project_workspace as workspace
     if project is None:
         saved_root=PROJECTS/f'{source.stem}_{project_key(source,0,info["duration"])}_project'
@@ -217,6 +278,10 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
     else:
         rate = Fraction(30)
         root=workspace.model_project(saved_root,motion_tool,saved,fps_mode=DEFAULT)
+    if fps_mode == DEFAULT and corrected_timing:
+        key = workspace.range_key(start, end)
+        suffix = f'-{interpolation}' if interpolation else ''
+        root = saved_root / motion_tool / 'clips' / f'{key}-video-clock{suffix}'
     if fps_mode == DEFAULT and (root/'project.json').exists():
         from .people_store import root_for
         root=root_for(root)
@@ -229,7 +294,8 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
         if (old.get('interpolation', '') != interpolation
                 or abs(old.get('start', start)-start)>1e-6 or abs(old.get('end', end)-end)>1e-6):
             key = workspace.range_key(start, end)
-            root = saved_root / motion_tool / 'clips' / (f'{key}-{interpolation}' if interpolation else key)
+            suffix = '-video-clock' if corrected_timing else ''
+            root = saved_root / motion_tool / 'clips' / (f'{key}{suffix}-{interpolation}' if interpolation else f'{key}{suffix}')
     root.mkdir(parents=True, exist_ok=True)
     video = root / "input.mp4"
     manifest_path = root / "project.json"
@@ -243,8 +309,9 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
         return root
     temporary = root / "input.partial.mp4"
     resample='fps=30:start_time=0' if motion_tool=='flowhmr' else 'fps=30'
-    command = [executable("ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", str(source), "-ss", str(start-offset),
-               "-t", str(end - start), "-map", "0:v:0", "-an", "-vf", resample+",scale=trunc(iw/2)*2:trunc(ih/2)*2",
+    filters = trim_video_filter(start-offset, end-offset, resample+",scale=trunc(iw/2)*2:trunc(ih/2)*2")
+    command = [executable("ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", str(source),
+               "-map", "0:v:0", "-an", "-vf", filters,
                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-y", str(temporary)]
     if fps_mode == ORIGINAL:
         try:

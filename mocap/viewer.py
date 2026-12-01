@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, QPointF, QRectF, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 from .video_preview import PreviewDecoder
+from .video import frame_at_time
 from .viewport import MotionView
 from .theme import theme_color
 
@@ -38,6 +39,7 @@ class VideoView(QWidget):
         self.logical_size = None
         self.timeline_fps = None
         self.native_fps = None
+        self.native_timing = None
         self._source_key = None
         self.timeline_requested_index = 0
         self.show_observations = True
@@ -142,6 +144,7 @@ class VideoView(QWidget):
         self.timeline_fps = timeline_fps
         self.timeline_start = timeline_start
         self.native_fps = None
+        self.native_timing = None
         self.frame = None
         self.boxes = self.observed = self.keypoints = self.confidence = None
         if self.decoder is None:
@@ -158,6 +161,7 @@ class VideoView(QWidget):
         if self.decoder is not None and self.sender() is self.decoder and generation == self.generation:
             self.source_size = self.logical_size or (metadata["width"], metadata["height"])
             self.native_fps = metadata['fps']
+            self.native_timing = metadata
             self.metadata_ready.emit(metadata)
 
     def _failed(self, generation, message):
@@ -219,7 +223,7 @@ class VideoView(QWidget):
             return
         self.timeline_requested_index = index
         if self.timeline_fps and self.native_fps:
-            index = max(0,round((index + self.timeline_start) * self.native_fps / self.timeline_fps))
+            index = max(0,frame_at_time(self.native_timing,(index + self.timeline_start) / self.timeline_fps))
             if self.decoder.length:index=min(index,self.decoder.length-1)
         self.requested_index = index
         if self.external_mode:return

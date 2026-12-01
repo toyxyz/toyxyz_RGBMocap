@@ -14,23 +14,13 @@ def preview_timing(path, frames, fps):
     from .video import probe
 
     try:
-        video = probe(Path(path), include_stream_bounds=True, timeout=2.0)
+        video = probe(Path(path), include_frame_times=True, timeout=4.0)
     except (OSError, RuntimeError, SubprocessError, ValueError, KeyError, ZeroDivisionError):
-        return frames, fps, frames / fps
-    video_fps = video['fps']
-    duration = video['stream_duration']
-    count = video['stream_frames']
-    if not math.isfinite(video_fps) or video_fps <= 0:
-        return frames, fps, frames / fps
-    if duration is not None and (not math.isfinite(duration) or duration <= 0):
-        duration = None
-    if count is None and duration is not None:
-        count = round(duration * video_fps)
-    if not count or count < 1:
-        return frames, fps, frames / fps
-    if count < frames:
-        frames, fps = count, video_fps
-    return frames, fps, min(frames / fps, duration) if duration is not None else frames / fps
+        return dict(frames=frames, fps=fps, duration=frames / fps)
+    timing = {key:video[key] for key in ('frames', 'fps', 'duration')}
+    if 'frame_times' in video:
+        timing['frame_times'] = video['frame_times']
+    return timing
 
 
 class PreviewDecoder(QThread):
@@ -122,15 +112,15 @@ class PreviewDecoder(QThread):
                         fps = float(capture.get(cv2.CAP_PROP_FPS))
                         if width <= 0 or height <= 0 or length <= 0 or not math.isfinite(fps) or fps <= 0:
                             raise ValueError("Cannot determine the video length and frame rate.")
-                        length, fps, duration = preview_timing(path, length, fps)
+                        timing = preview_timing(path, length, fps)
+                        length = timing['frames']
                         if self._obsolete(generation):
                             continue
                         with self.condition:
                             self.length = length
                             self.target = min(self.target, length - 1)
                         cursor = 0
-                        self.opened.emit(generation, {"width": width, "height": height, "frames": length,
-                                                      "fps": fps, "duration": duration, "path": path})
+                        self.opened.emit(generation, {"width": width, "height": height, "path": path, **timing})
                         continue
                     if self._obsolete(generation, wanted):
                         continue
