@@ -43,8 +43,7 @@ def _probe_frames(path, rate, timeout):
     return origin, [point - origin for point in points], points[-1] - origin + step
 
 
-def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool = False,
-          include_frame_times: bool = False, timeout: float | None = None) -> dict:
+def _probe_header(path, timeout):
     if not path.is_file():
         raise FileNotFoundError(f"Video not found: {path}")
     proc = subprocess.run([executable("ffprobe"), "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
@@ -54,6 +53,24 @@ def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool =
     stream = next((s for s in raw["streams"] if s["codec_type"] == "video"), None)
     if stream is None:
         raise ValueError("The selected file has no video track.")
+    return stream, raw['format']
+
+
+def _video_seek_offset(video_start, container):
+    container_start = container.get('start_time')
+    return video_start - float(container_start) if container_start not in (None, 'N/A') else 0.
+
+
+def video_start_offset(path, *, timeout=None):
+    """Read the video start without decoding frames when playback begins."""
+    stream, container = _probe_header(path, timeout)
+    start = stream.get('start_time')
+    return _video_seek_offset(float(start), container) if start not in (None, 'N/A') else 0.
+
+
+def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool = False,
+          include_frame_times: bool = False, timeout: float | None = None) -> dict:
+    stream, container = _probe_header(path, timeout)
     nominal = Fraction(stream.get('r_frame_rate', '0/1').replace('0/0', '0/1'))
     rate = Fraction(stream.get('avg_frame_rate', '0/1').replace('0/0', '0/1')) or nominal
     if rate <= 0:
@@ -76,8 +93,7 @@ def probe(path: Path, *, include_seek_offset: bool = False, include_rate: bool =
             "fps": float(rate), "duration": duration, "frames": count,
             "codec": stream["codec_name"], "bytes": path.stat().st_size}
     if include_seek_offset:
-        container_start = raw["format"].get("start_time")
-        info["seek_offset"] = video_start - float(container_start) if container_start not in (None,'N/A') else 0.
+        info["seek_offset"] = _video_seek_offset(video_start, container)
     if include_rate:
         info['rate'] = rate
         info['time_base'] = Fraction(stream['time_base'])

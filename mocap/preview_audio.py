@@ -27,13 +27,13 @@ def source_for_preview(window):
     if source is not None and Path(source).is_file():
         path = Path(source)
         if not multi_camera:
-            from .video import probe
+            from .video import video_start_offset
             try:
                 status = path.stat()
                 key = (path, status.st_size, status.st_mtime_ns)
                 cached = getattr(window, '_preview_audio_timing', None)
                 if cached is None or cached[0] != key:
-                    cached = key, probe(path,include_seek_offset=True,timeout=2.)['seek_offset']
+                    cached = key, video_start_offset(path, timeout=2.)
                     window._preview_audio_timing = cached
                 start += cached[1]
             except (OSError,ValueError,KeyError,RuntimeError,SubprocessError):

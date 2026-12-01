@@ -2,6 +2,18 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Video trim bounds and source audio
+
+- Windows checks covered MP4 and MKV with audio extending past the video,
+  a video track with a delayed start, and an MP4 with variable frame timing.
+  The selected first and last source images were checked in prepared clips.
+- MAMMA prepared the same common trim for two video tracks with different
+  start times and frame rates. The Qt timeline restored the saved trim and
+  exported a 19-frame preview with source audio.
+- A delayed-start clip also ran through FlowHMR GPU inference and BVH export.
+  The selected interval produced all 36 frames at 30 fps. RIFE converted the
+  2-second 24 fps fixtures to 60 frames without extending their video tails.
+
 ## Original FPS on Windows
 
 Prepared and exported these saved reconstructions with the release candidate.

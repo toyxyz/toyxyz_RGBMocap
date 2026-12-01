@@ -143,14 +143,17 @@ class VideoStreamEndTests(unittest.TestCase):
         self.assertGreater(frame_time(timing,60),frame_time(timing,59))
 
     def test_audio_uses_the_trim_offset_from_the_video_track(self):
-        path = self.numbered_video('audio.mp4',delay=.4)
+        path = self.numbered_video('audio.mkv',delay=.4)
         window = SimpleNamespace(video_path=path, source_offset=.5, workspace_root=None, project=None,
                                  model_choice=SimpleNamespace(currentData=lambda: 'exmr'), info={'fps':30.})
-        audio, start = source_for_preview(window)
+        delay = probe(path,include_seek_offset=True)['seek_offset']
+        self.assertGreater(delay,.39)
+        with patch('mocap.video._probe_frames',side_effect=AssertionError('Playback scanned the entire video')):
+            audio, start = source_for_preview(window)
         self.assertEqual(audio,path)
-        self.assertAlmostEqual(start,.9)
+        self.assertAlmostEqual(start,.5+delay)
         _, export_start = PreviewExport.audio_source(SimpleNamespace(window=window,first=6))
-        self.assertAlmostEqual(export_start,1.1)
+        self.assertAlmostEqual(export_start,.7+delay)
 
     def test_mamma_cameras_trim_the_same_shared_frames(self):
         first = self.numbered_video('camera-a.mp4')
