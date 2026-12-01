@@ -533,12 +533,24 @@ class MotionView(ViewportBase):
             self._camera_update_timer.stop()
             self.update()
 
-    def request_camera_update(self):
-        # Keep every input delta, but submit only the latest camera per display
-        # interval. A single timer bounds work without an idle render loop.
+    def display_refresh_rate(self):
         screen = self.screen()
         rate = screen.refreshRate() if screen is not None else 60.
-        rate = min(240., max(30., rate if math.isfinite(rate) and rate > 0 else 60.))
+        return rate if math.isfinite(rate) and rate > 0 else 60.
+
+    def request_camera_update(self):
+        self.request_screen_update(min(240., max(30., self.display_refresh_rate())))
+
+    def request_playback_update(self, playback_rate):
+        display_rate = self.display_refresh_rate()
+        if playback_rate > display_rate:
+            self.request_screen_update(display_rate)
+        else:
+            self.update()
+
+    def request_screen_update(self, rate):
+        # The next paint uses the latest camera and pose. The media clock and
+        # streaming still advance independently of the screen.
         remaining = 1. / rate - (time.monotonic() - self._camera_paint_at)
         if remaining <= 0:
             self._camera_update_timer.stop()

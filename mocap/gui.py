@@ -685,6 +685,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             return
         if hasattr(self,'character_loader'):self.sync_characters()
         self.update_people_readiness()
+        motion_fps = self.info['fps'] if self.project is not None and self.info else None
+        self.viewport_fps_label.setText(f"Motion {motion_fps:g} fps" if motion_fps else "")
+        self.viewport_fps_label.setVisible(bool(motion_fps))
         tool = MOTION_TOOLS[self.model_choice.currentData()]
         self.compute_mode.setEnabled(not self.busy)
         self.resource_safety.setEnabled(not self.busy)
@@ -1200,7 +1203,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         # 3D and overlays advance only when the corresponding decoded image is ready.
         self.motion_view.index = index
         self.motion_view.scene_time=self.source_offset+index/(self.info['fps'] if self.info else 30)
-        self.motion_view.update()
+        if (self.timer.isActive() and self.info and self.project is not None
+                and getattr(self, '_original_rate', None) is not None):
+            self.motion_view.request_playback_update(self.info['fps'] * self.play_speed.currentData())
+        else:
+            self.motion_view.update()
         self.publish_presented_stream_frame()
         if self.timer.isActive():
             now = time.perf_counter()
@@ -1209,7 +1216,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                 self.presented_times.popleft()
             if len(self.presented_times) > 2 and now - self.presented_times[0] >= 0.5:
                 actual = (len(self.presented_times) - 1) / (now - self.presented_times[0])
-                self.fps_label.setText(f"Source {self.info['fps']:.2f} | Play {actual:.1f} fps")
+                self.fps_label.setText(f"Source {self.info['fps']:.2f} | Decoded {actual:.1f} fps")
 
     def reset_play_clock(self, *_):
         self.play_anchor = self.slider.value()

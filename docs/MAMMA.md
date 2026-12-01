@@ -142,7 +142,8 @@ are still needed.
   their identities. A view in which a person is completely hidden supplies little
   useful evidence for that person.
 
-The app uses a common 30 fps timeline, limited by the shortest input. The current
+The app uses a common 30 fps timeline, limited by the shortest input. The Movie
+Clip **Original FPS** mode is unavailable for MAMMA. The current
 adapter accepts 4–1,800 common frames (up to 60 seconds at 30 fps) and at most
 eight people. Start with a short trimmed section to check the cameras and masks
 before processing a long clip. These are adapter limits, not a guarantee that

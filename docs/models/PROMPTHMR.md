@@ -169,14 +169,16 @@ tools. Downloaded build archives are retained separately from installed modules.
 Prepare **DroidCalib** (16,049,525 bytes) and **Metric3D ViT-Large**
 (1,647,972,663 bytes) in Model Manager. Together they add **1.55 GiB**
 (1.66 GB) of weights, separate from the 14 base model/body files. Imports and
-downloads use the declared SHA-256 hashes. Tracking masks, PromptHMR weights,
-The default Moving Camera choice uses SPEC for gravity. Both moving choices reuse registered bodies. Metric3D reads the verified file
-directly; it does not download another copy into each video generation.
+downloads use the declared SHA-256 hashes. Both moving choices reuse the
+registered body models. **Moving Camera** uses SPEC for gravity by default.
+Metric3D reads its verified file from Model Manager.
 
 Select Moving Camera and **Reconstruct 3D**. The official masked DroidCalib
 path estimates background camera poses and refines a constant focal length;
 Metric3D provides an estimated metric scale. Native world fitting and
 post-optimization use this trajectory, preserving the joint multi-person scene.
+Use **Fixed Camera** for a static shot. Short clips with very little background
+motion can leave DroidCalib with too few usable keyframes.
 The usual optional app correction is applied afterward. The saved track also
 drives Camera Preview, source-video bone overlays, viewport camera gizmos and
 portable Blender camera animation. Display controls do not rerun inference.
@@ -289,8 +291,11 @@ Correction enabled. [Source video](https://www.youtube.com/watch?v=tqBHlgqV7sE)
   intentionally change poses. Export through **File > Export...** (FBX, BVH or Blender), or retarget
   to an imported character.
 
-The working video is sampled at 30 fps. The current adapter accepts **4–1,800
-working frames** and **up to eight people**. Available RAM/VRAM may require less.
+The working video defaults to 30 fps. [Original FPS](../USER_GUIDE.md#motion-fps)
+accepts constant source rates up to 60 fps. The moving-camera solver receives
+all working frames, and the saved camera track uses the working rate.
+The adapter accepts **4–1,800 working frames** and **up to eight people**.
+Available RAM/VRAM may require less.
 These are app limits, not claimed upstream limits. Long unobserved absences are
 not displayed as stationary poses or replaced with another actor.
 

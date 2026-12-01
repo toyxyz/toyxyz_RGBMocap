@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 import numpy as np
 
 from mocap.bone_stream import StreamRig, Y_TO_Z
@@ -18,6 +19,36 @@ def quat_matrix(q):
                      (2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)),
                      (2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y))))
 
+
+class UnrealSenderArchiveTests(unittest.TestCase):
+    def test_legacy_archive_requires_explicit_compatibility_and_integrity(self):
+        from mocap.unreal_stream import LEGACY_SOURCE
+        from tools.package_unreal_sender import (MANIFEST, METADATA, MODULE, STOCK_BUILD_IDS,
+                                                fingerprints, module_manifest, read_package)
+
+        version = '5.8.4'
+        build_id = STOCK_BUILD_IDS[version]
+        payload = {MODULE: b'MZ test sender', METADATA: json.dumps(module_manifest(build_id)).encode()}
+        manifest = dict(schema=1, engine=version, build_id=build_id, platform='Win64',
+                        source=LEGACY_SOURCE, files=fingerprints(payload))
+        current_source = 'f' * 64
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'sender.zip'
+            with ZipFile(path, 'w') as archive:
+                archive.writestr(MANIFEST, json.dumps(manifest))
+                for name, content in payload.items():
+                    archive.writestr(name, content)
+            with self.assertRaisesRegex(ValueError, 'source revision'):
+                read_package(path, current_source)
+            self.assertEqual(read_package(path, current_source, compatible_sources=(LEGACY_SOURCE,)),
+                             (manifest, payload))
+
+            with ZipFile(path, 'w') as archive:
+                archive.writestr(MANIFEST, json.dumps(manifest))
+                archive.writestr(MODULE, b'MZ altered sender')
+                archive.writestr(METADATA, payload[METADATA])
+            with self.assertRaisesRegex(ValueError, 'integrity check'):
+                read_package(path, current_source, compatible_sources=(LEGACY_SOURCE,))
 
 
 class UnrealBakeTests(unittest.TestCase):

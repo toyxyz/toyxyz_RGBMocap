@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, QSize, QRect, Signal, QPersistentModelIndex, QEve
 from PySide6.QtGui import QColor, QIcon, QPixmap, QPainter, QPen
 from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
     QListWidget,QListWidgetItem,QColorDialog,QComboBox,QFileDialog,QTabWidget,QCheckBox,
-    QStyledItemDelegate,QStyleOptionViewItem,QToolTip,QStyle,QMenu,QInputDialog,QMessageBox)
+    QStyledItemDelegate,QStyleOptionViewItem,QToolTip,QStyle,QMenu,QInputDialog,QMessageBox,QLayout)
 
 from .people_store import load_people,save_people,root_for,safe_child,DEFAULT_COLOR
 
@@ -111,6 +111,58 @@ class PeopleList(QListWidget):
                 QToolTip.showText(event.globalPos(),tooltip_text(f"Change color | {index.data()}"),self)
                 return True
         return super().viewportEvent(event)
+
+
+class MovieFooter(QWidget):
+    def __init__(self, controls):
+        super().__init__()
+        self.setObjectName('editorHeader')
+        self.controls = controls
+        for control in controls:
+            control.setParent(self)
+            control.show()
+        self.groups = []
+        self.column = QVBoxLayout(self)
+        self.column.setContentsMargins(7, 3, 7, 3)
+        # A single-row minimum would keep the splitter from allocating a narrower footer.
+        self.column.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.rows = []
+        for _ in controls:
+            row = QHBoxLayout()
+            row.addStretch()
+            self.column.addLayout(row)
+            self.rows.append(row)
+        self.fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit()
+
+    def fit(self):
+        controls = [control for control in self.controls if not control.isHidden()]
+        widths = [max(control.sizeHint().width(), control.minimumWidth()) for control in controls]
+        margins = self.column.contentsMargins()
+        padding = margins.left() + margins.right()
+        self.setMinimumWidth(max(widths, default=0) + padding)
+        available = self.width() - padding
+        spacing = self.column.spacing()
+        groups = []
+        remaining = 0
+        for control, width in zip(controls, widths):
+            if not groups or width > remaining:
+                groups.append([])
+                remaining = available
+            groups[-1].append(control)
+            remaining -= width + spacing
+        if groups != self.groups:
+            self.groups = groups
+            for row in self.rows:
+                for control in self.controls:
+                    row.removeWidget(control)
+            for row, group in zip(self.rows, groups):
+                for control in group:
+                    row.insertWidget(row.count() - 1, control)
+        self.setFixedHeight(self.column.sizeHint().height())
 
 
 class PeopleWorkspace:
@@ -289,8 +341,6 @@ class PeopleWorkspace:
         video.setMinimumWidth(260)
         movie_layout.addWidget(video,1)
         self.build_mamma_thumbnails(movie_layout)
-        footer = QWidget();footer.setObjectName('editorHeader')
-        bar = QHBoxLayout(footer);bar.setContentsMargins(7,3,7,3)
         self.find_person_button = QPushButton('Find person')
         self.find_person_button.setToolTip(tooltip_text('Find people in the video so you can choose who to reconstruct. Useful for multiple people or a specific person.'))
         self.find_person_button.clicked.connect(self.find_people)
@@ -300,19 +350,17 @@ class PeopleWorkspace:
         self.people_tracker.addItem('SAM 3.1', 'sam31')
         self.people_tracker.setToolTip('Choose the person tracker used by Find person.')
         self._sam31_prompt = 'person'
-        bar.addWidget(self.find_person_button)
-        bar.addWidget(self.people_tracker)
         self.motion_fps = QComboBox()
+        self.motion_fps.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.motion_fps.setAccessibleName('Motion FPS')
         self.motion_fps.addItem('30 fps (Default)', 'default')
         self.motion_fps.addItem('Original FPS', 'original')
         self.motion_fps.currentIndexChanged.connect(self.change_motion_fps)
-        bar.addWidget(self.motion_fps)
         self.rife_interpolation = QCheckBox('RIFE Frame Interpolation')
         self.rife_interpolation.setToolTip('Use RIFE 4.9 to bring video below 30 fps to 30 fps before offline reconstruction. Download the optional weights in Model Manager. The original video is preserved.')
-        bar.addWidget(self.rife_interpolation)
-        bar.addStretch()
-        movie_layout.addWidget(footer)
+        self.movie_footer = MovieFooter((self.find_person_button, self.people_tracker,
+                                         self.motion_fps, self.rife_interpolation))
+        movie_layout.addWidget(self.movie_footer)
         layout.addWidget(movie,1)
         return body
 
@@ -325,6 +373,10 @@ class PeopleWorkspace:
         previous = self.motion_fps.blockSignals(True)
         self.motion_fps.setCurrentIndex(self.motion_fps.findData(mode))
         self.motion_fps.blockSignals(previous)
+
+    def fit_motion_fps_width(self):
+        self.motion_fps.setMinimumWidth(self.motion_fps.sizeHint().width() + 2)
+        self.movie_footer.fit()
 
     def change_motion_fps(self, _index):
         mode = self.motion_fps.currentData()
@@ -362,6 +414,7 @@ class PeopleWorkspace:
         fps = getattr(self, '_rife_source_fps', 0)
         reason = original_unavailable(self.model_choice.currentData(), fps)
         self.motion_fps.setItemText(1, f'Original FPS ({fps:.2f})' if fps else 'Original FPS')
+        self.fit_motion_fps_width()
         self.motion_fps.model().item(1).setEnabled(not reason)
         self.motion_fps.setItemData(1, reason or 'Use the constant frame rate of the source video.', Qt.ToolTipRole)
         self.motion_fps.setToolTip(reason or 'Choose the frame rate for inference and the resulting motion. Original FPS requires constant frame rate video.')

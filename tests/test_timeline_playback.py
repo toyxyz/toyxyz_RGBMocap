@@ -1,9 +1,10 @@
 """Playback at the end of a trimmed clip, using the real timeline controls."""
 import math
 import os
+from fractions import Fraction
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtWidgets import QApplication
@@ -75,3 +76,36 @@ class TimelinePlaybackTests(unittest.TestCase):
         self.tick(4)
         self.assertEqual(w.slider.value(), 8)
         self.assertFalse(w.timer.isActive())
+
+    def test_original_fps_on_60_hz_uses_latest_pose_without_slowing_clock(self):
+        w = self.window
+        w.project = Path('test-original-project')
+        w._original_rate = Fraction(120000, 1001)
+        w.info['fps'] = float(w._original_rate)
+        w.slider.setRange(0, 119)
+        w.slider.set_clip(0, 120)
+        w.slider.setValue(0)
+        w.toggle_play()
+        view = w.motion_view
+        view._camera_paint_at = 10.
+        with (patch.object(view, 'display_refresh_rate', return_value=60.),
+              patch.object(view, 'update') as update,
+              patch.object(w, 'publish_presented_stream_frame') as publish,
+              patch('mocap.viewport.time.monotonic', return_value=10.004)):
+            w.present_frame(1)
+            w.present_frame(2)
+            self.assertTrue(view._camera_update_timer.isActive())
+            update.assert_not_called()
+            self.assertEqual(view.index, 2)
+            self.assertAlmostEqual(view.scene_time, 2 / w.info['fps'])
+            self.assertEqual(publish.call_count, 2)
+        self.tick(60)
+        self.assertEqual(w.slider.value(), 60)
+        w.stop_playback()
+
+    def test_120_fps_on_faster_display_requests_paint_immediately(self):
+        view = self.window.motion_view
+        with patch.object(view, 'display_refresh_rate', return_value=144.), patch.object(view, 'update') as update:
+            view.request_playback_update(120.)
+            update.assert_called_once_with()
+            self.assertFalse(view._camera_update_timer.isActive())

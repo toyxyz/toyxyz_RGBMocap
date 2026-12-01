@@ -80,6 +80,10 @@ the marker time and repeat `--sam31-point X Y` for normalized image points.
 
 ## Camera estimation and rotation refinement
 
+CLI reconstruction uses the standard 30 fps workflow. In the desktop app,
+choose [Original FPS](USER_GUIDE.md#motion-fps) to reconstruct at the source
+rate. CLI export follows the sample rate of the selected prepared take.
+
 For FlowHMR, `--camera static` or `--camera-interval -1` skips VGGT-Omega.
 Use `--camera-interval 0` for automatic moving-camera sampling, or select
 `1`, `2`, `5`, `10` or `30`. This sets the camera sample interval. Motion

@@ -48,6 +48,11 @@ was lower than ExMR in our subjective tests, and it has no finger tracking.
 GEM-X processed clips quickly, with relatively low overall motion quality in those tests.
 MAMMA uses synchronized views in a separate multi-view workflow.
 
+The [Motion FPS selector](../USER_GUIDE.md#motion-fps) defaults to 30 fps.
+**Original FPS** is available for constant-frame-rate clips up to 120 fps with
+ExMR and FlowHMR, and up to 60 fps with PromptHMR. GVHMR, MAMMA, GEM-X and
+ViDiHand2 use 30 fps.
+
 ## Installation and shared workflow
 
 1. Run `install.cmd` in the app folder. It prepares ExMR, FlowHMR and GVHMR

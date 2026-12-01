@@ -69,8 +69,10 @@ people move together. See the
 5. Use **File > Export...** (FBX, BVH or Blender) for the displayed applied source motion, or
    [import and retarget a character](../USER_GUIDE.md#character-retargeting).
 
-Processing uses a 30 fps working clip and preserves the source video. Saved
-results are under the project's `exmr/` folder. Switching models loads that
+The default working clip runs at 30 fps. Select [Original FPS](../USER_GUIDE.md#motion-fps)
+to use a constant source rate up to 120 fps. SimpleVO samples rotation every
+eight working frames and interpolates the rest. Saved results are under the
+project's `exmr/` folder. Switching models loads that
 model's own available results; it does not convert one model's inference into
 another's. **Save Project As** copies saved work to the selected location.
 

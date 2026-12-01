@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from mocap.unreal_stream import source_identity, source_tree_identity, UnrealStream
+from mocap.unreal_stream import LEGACY_SOURCE, source_identity, source_tree_identity, UnrealStream
 from tools.package_unreal_sender import BINARIES, METADATA, MODULE, read_package
 from tools.session_lock import app_lock
 
@@ -42,7 +42,7 @@ def find_engine(explicit=None, package=None):
     raise RuntimeError('Unreal Engine 5.6 or later was not found. Use --engine "D:/Epic Games/UE_5.6".')
 
 
-def register(runtime, engine, project, frozen_source, engine_build, build_id=None):
+def register(runtime, engine, project, frozen_source, engine_build, *, build_id=None, binary_source=None):
     receipt = runtime / 'bridge.json'
     module = project.parent / BINARIES / MODULE
     if not module.is_file():
@@ -51,7 +51,7 @@ def register(runtime, engine, project, frozen_source, engine_build, build_id=Non
         raise RuntimeError('Live Link source changed during setup. Run setup again.')
     if sha256((engine / 'Engine/Build/Build.version').read_bytes()).hexdigest() != engine_build:
         raise RuntimeError('Unreal Engine changed during setup. Run setup again.')
-    data = dict(version=1, engine=str(engine), source=frozen_source,
+    data = dict(version=1, engine=str(engine), source=binary_source or frozen_source,
                 project=project.relative_to(runtime).as_posix(),
                 module=sha256(module.read_bytes()).hexdigest(),
                 engine_build=engine_build)
@@ -96,7 +96,7 @@ def install_prebuilt(runtime, engine, frozen_source, engine_build, package, payl
         for name, raw in payload.items():
             (binaries / name).write_bytes(raw)
         register(runtime, engine, project_dir / 'RGBMoCapLiveLink.uproject', frozen_source,
-                 engine_build, build_id=package['build_id'])
+                 engine_build, build_id=package['build_id'], binary_source=package['source'])
     except BaseException:
         shutil.rmtree(project_dir, ignore_errors=True)
         raise
@@ -139,7 +139,7 @@ def main():
     with app_lock(ROOT):
         frozen_source = source_identity(ROOT)
         if args.prebuilt is not None:
-            package, payload = read_package(args.prebuilt, frozen_source)
+            package, payload = read_package(args.prebuilt, frozen_source, compatible_sources=(LEGACY_SOURCE,))
         else:
             package = None
         engine = find_engine(args.engine, package)

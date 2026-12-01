@@ -40,7 +40,7 @@ def check_payload(payload, build_id):
         audit(name, raw)
 
 
-def read_package(path, source):
+def read_package(path, source, *, compatible_sources=()):
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
         expected = {MANIFEST, MODULE, METADATA}
@@ -58,7 +58,7 @@ def read_package(path, source):
     if (manifest.get('schema') != 1 or manifest.get('platform') != 'Win64'
             or not build_id or manifest.get('build_id') != build_id):
         raise ValueError('Unsupported Unreal build in sender manifest.')
-    if manifest.get('source') != source:
+    if manifest.get('source') not in (source, *compatible_sources):
         raise ValueError('The sender archive requires a different RGB MoCap source revision.')
     if manifest.get('files') != fingerprints(files):
         raise ValueError('The sender archive failed its file integrity check.')

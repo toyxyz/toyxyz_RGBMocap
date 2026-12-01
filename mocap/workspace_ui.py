@@ -89,6 +89,7 @@ def fit_model_sidebar(window):
 
 def resize_appearance_controls(window):
     window.slider.refresh_appearance()
+    window.fit_motion_fps_width()
     window.timeline_help_button.setFixedWidth(ui_px(26))
     window.play_button.setFixedWidth(ui_px(34))
     window.play_button.setIconSize(QSize(ui_px(16), ui_px(16)))
@@ -203,6 +204,14 @@ def build_workspace(w):
     from PySide6.QtWidgets import QStackedWidget
     camera_stack=QStackedWidget()
     motion_panel, motion_header = editor("3D Viewport", camera_stack)
+    w.viewport_fps_label = QLabel()
+    w.viewport_fps_label.setObjectName("muted")
+    w.viewport_fps_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    w.viewport_fps_label.setToolTip(tooltip_text(
+        'Motion timeline sample rate. Viewport playback follows the display refresh rate when the motion is faster.'))
+    w.viewport_fps_label.hide()
+    motion_header.insertWidget(1, w.viewport_fps_label, 1)
+    motion_header.setStretch(2, 0)
     w.bone_overlay=QCheckBox('Bone Overlay')
     w.bone_overlay.setChecked(True)
     w.bone_overlay.setToolTip(tooltip_text('Show the skeleton used for FBX export over the motion mesh. Display only.'))

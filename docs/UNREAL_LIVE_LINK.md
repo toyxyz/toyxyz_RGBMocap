@@ -24,6 +24,11 @@ These packages use your installed Unreal Editor. The prebuilt route runs
 without a local C++ build. For a different Unreal build, use
 [source setup](#build-the-sender-locally).
 
+The 0.6.1 prebuilt senders support 30 fps live preview. To stream an
+[Original FPS](USER_GUIDE.md#motion-fps) take above 30 fps, build the current
+sender through [source setup](#build-the-sender-locally). Live playback uses the
+latest available pose when the sender or receiver cannot keep pace.
+
 ## Recommended MetaHuman connection
 
 Use [RGB MoCap Connect](../unreal_plugin/RGBMoCapMetaHuman/README.md)
@@ -89,6 +94,8 @@ the person on the same PC. The source can stay paused.
 Bake uses the active prepared take at the time of the request. If the person
 has multiple takes, place the playhead on the take you want to save. It writes
 body and finger animation. Keep the connection open until the asset is saved.
+Bake preserves the prepared sample count and fractional source rate, including
+when live playback displays fewer poses.
 
 Enable **Face** on the connected MetaHuman to
 include previously saved **Track Face** data. The bake also saves

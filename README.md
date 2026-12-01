@@ -170,6 +170,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 
 ## Features
 
+- Choose [Motion FPS](docs/USER_GUIDE.md#motion-fps) to use 30 fps by default or preserve source timing in ExMR, FlowHMR and PromptHMR.
 - Optionally use RIFE frame interpolation for videos below 30 fps before offline
   reconstruction. The standard converter is the default. [RIFE setup and usage](docs/USER_GUIDE.md#rife-frame-interpolation)
 
