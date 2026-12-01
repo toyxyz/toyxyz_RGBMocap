@@ -271,6 +271,8 @@ tracker implementation, checkpoint, prompt and relevant frame/markers. Preserve
 the previous People result if a prompt or marker fails. Retain source trim
 validation and the nearest valid working frame, including the final frame of a
 high-FPS source. Keep the detector's final forward batch within the trim.
+Preserve detector batching for reproducible tracks. Postprocess each frame
+separately and evict delivered output masks from both propagation directions.
 Resource Mode can offload tracker state and mask caches to CPU RAM. The SAM 3.1
 entry point retries a fast CUDA OOM once in a fresh ExMR process and publishes
 only the completed result. Preserve Resource Safety and retain OOM recovery

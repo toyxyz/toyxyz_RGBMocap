@@ -61,7 +61,7 @@ running jobs retain their starting setting.
 | PromptHMR | Retains one-image batches and full temporal context; additional block offloading is not implemented. |
 | GEM-X | Uses one image per batch. Automatic selects up to four images when GPU memory is sufficient and can retry at a smaller batch after a CUDA OOM. |
 | ViDiHand2 | Automatic / Moving camera estimation can offload VGGT-Omega blocks. ViDiHand2 hand inference keeps its own decoded sequence limit and model memory requirements. [First-person resource limits](FIRST_PERSON_ARMS.md) |
-| SAM 3.1 Find person | Store track history and mask caches in CPU RAM. Automatic compares the GPU budget with the estimated workload and retries a fast CUDA OOM once in a fresh worker. Keep the existing video resolution, frames and batch settings. |
+| SAM 3.1 Find person | Both resource modes keep large vision weights in FP16, postprocess one frame at a time and release delivered masks. Low Memory stores track history and mask caches in CPU RAM. Automatic compares the GPU budget with the estimated workload and retries a fast CUDA OOM once in a fresh worker. |
 
 ## Measured memory savings
 

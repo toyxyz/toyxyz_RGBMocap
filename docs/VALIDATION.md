@@ -673,6 +673,29 @@ does not promise transparent rebinding after the provider process restarts.
   discarded its partial generation. The allocator caps were tested on the
   RTX 5090.
 
+## SAM 3.1 VRAM optimizations (2026-12-02)
+
+- On Windows with an RTX 5090, prepared a fresh SAM 3.1 overlay from the
+  pinned source and wheels on the verified ExMR base runtime. A second setup
+  pass verified and retained the existing overlay.
+- Ran the production Find person worker for ExMR with two marked people in a
+  180-frame 1080p clip, FlowHMR with automatic single-person discovery and
+  GVHMR with a last-frame marker and reverse propagation. Also checked
+  bidirectional Low Memory tracking, reopening an older People project and
+  reusing the result cache. The saved person IDs, boxes and scores matched the
+  pre-optimization observations in all four direct comparisons.
+- Checked missing and stale overlays, a missing checkpoint and a missed
+  marker. Controlled CUDA allocator limits triggered real out-of-memory
+  errors. The supervisor retried in a fresh Low Memory worker. When the retry
+  succeeded, its observations matched the reference. When both attempts ran
+  out of memory, the previous People result was preserved and the incomplete
+  OOM generations were removed.
+- Kept the standard detector batch at four and postprocessed one frame at a
+  time. At 1080p the two-person bidirectional test used 13.09 GiB of peak
+  PyTorch-reserved VRAM, compared with 16.79 GiB before the changes. Smaller
+  detector batches occasionally changed bounding boxes around overlapping
+  people. The VRAM and CUDA checks use this Windows GPU configuration.
+
 ## Resource Safety control (2026-11-03)
 
 The default-on checkbox below Resource Mode controls the existing desktop
