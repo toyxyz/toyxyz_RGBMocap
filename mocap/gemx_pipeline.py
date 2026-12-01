@@ -107,6 +107,11 @@ def reconstruct(request, cfg):
     from .rife_video import RECIPE, recipe, convert
     local_start = start - offset
     interpolation = recipe(job.get('interpolation') == RECIPE, source['fps'])
+    # The UI timeline can come from a container-based frame estimate that runs past
+    # the video stream when the audio track is longer. Clamp such small overruns.
+    stream_end = offset + source['duration']
+    if math.isfinite(end) and stream_end < end <= stream_end + .5:
+        end = stream_end
     length = round((end-start)*FPS)
     if (job.get('version') != 1 or not math.isfinite(start) or not math.isfinite(end)
             or not math.isfinite(offset) or not 0 <= local_start < end-offset <= source['duration'] + .002 or not 4 <= length <= 1800
