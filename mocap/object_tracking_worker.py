@@ -94,8 +94,9 @@ def sam_masks(request, folder, emit):
             try:
                 prompt = dict(type='add_prompt', session_id=session, frame_index=seed)
                 negative = exclusions.get(str(seed), [])
-                response = engine.handle_request(dict(prompt, points=[*points, *negative],
-                                                      point_labels=[1]*len(points) + [0]*len(negative), obj_id=1))
+                point_prompt = dict(prompt, points=[*points, *negative],
+                                    point_labels=[1]*len(points) + [0]*len(negative), obj_id=1)
+                response = engine.handle_request(point_prompt)
                 outputs = response['outputs']
                 chosen = 1
                 hint = request.get('hint')
@@ -103,10 +104,9 @@ def sam_masks(request, folder, emit):
                 valid_point_mask = any(int(ident) == 1 and mask.any()
                                        and (not negative or mask_accepts_points(mask, points, negative))
                                        for ident, mask in zip(outputs['out_obj_ids'], outputs['out_binary_masks']))
-                if not valid_point_mask or ((hint or region) and not negative):
-                    # The point head can fail on an unseen class or a small
-                    # silhouette. Ground additional candidates using the shape
-                    # choice and check both inclusion and exclusion.
+                if not valid_point_mask or hint or region:
+                    # Grounding can improve propagation from a valid point mask.
+                    # It must still respect the include and exclude points.
                     xs, ys = zip(*points)
                     shorter = min(request['width'], request['height'])
                     dx, dy = (.11 * shorter / request[key] for key in ('width', 'height'))
@@ -131,9 +131,16 @@ def sam_masks(request, folder, emit):
                             _, chosen = min(candidates)
                             break
                     if chosen is None:
-                        if negative:
+                        if valid_point_mask and negative:
+                            # All grounded candidates violate the clicks. Restore
+                            # the valid point session before propagating.
+                            engine.handle_request(dict(type='reset_session', session_id=session))
+                            outputs = engine.handle_request(point_prompt)['outputs']
+                            chosen = 1
+                        elif negative:
                             raise ValueError(f'SAM 3.1 could not separate the include and exclude points on frame {seed+1}.')
-                        continue
+                        else:
+                            continue
                 receive(seed, outputs, chosen)
                 for direction, needed in (('forward', right > seed + 1), ('backward', left < seed)):
                     if not needed:

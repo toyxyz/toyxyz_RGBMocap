@@ -745,7 +745,9 @@ least one person's 3D motion is ready. One clip can contain multiple objects.
    Click **Track Mask** to run SAM 3.1. The mask appears automatically
    and updates as you play or step through the clip. To correct it, choose
    **SAM Points**, click the object on a problematic frame and track the mask
-   again. A short description or a Shift-drag box helps with ambiguous clicks.
+   again. A short description or a Shift-drag box can improve propagation
+   when click-only tracking drops the object. The mask still respects the
+   include and exclusion points on the marked frame.
 3. The dialog switches to **MoSE3 Points** when the mask is ready. Place points
    on the mask in a clear frame. For a **Sphere**, mark the center and up to
    four optional surface points. For a **Rod**, mark the grip end and then the
