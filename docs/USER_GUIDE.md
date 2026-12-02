@@ -20,7 +20,7 @@ runtime. It offers optional arm IK and native skeleton FBX. [ViDiHand2 guide](FI
 ## Character retargeting
 
 Transfer a reconstructed person's motion to a character without running AI
-inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** humanoids. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files.
+inference again. Supported targets are **Mixamo FBX**, **VRM**, **PMX** humanoids and **Blender `.blend` files**. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files. For a `.blend` file each visible armature is one character; the import dialog lists them so you can pick one or more at once. Characters may use Mixamo-style bone names or the common `pelvis` / `thigh_l` / `spine_01` naming convention, which is recognized and renamed to Mixamo names automatically at import. Only what is **visible** is used: the character's armature plus the visible meshes in its scene; hidden helpers, metarigs and weight-visualization objects are dropped, as are pose constraints, drivers and old animations.
 
 1. Prepare the source person's motion and apply any contact edits.
 2. Choose **File > Import Character...** and select the character file. It appears
