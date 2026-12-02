@@ -30,6 +30,9 @@ class MotionView(ViewportBase):
     def __init__(self):
         super().__init__()
         self.camera_edit=None
+        self.object_edit = self.object_workspace = None
+        self.object_contacts_selected = False
+        self.object_renderers = {}
         if OPENGL_VIEW:
             fmt = QSurfaceFormat()
             fmt.setVersion(4,3)
@@ -453,6 +456,12 @@ class MotionView(ViewportBase):
         if self.first_person_hands is None:
             self.scene_center[1]=self.floor+self.body_height*.5
         self.fit_view()
+        if self.object_workspace is not None:
+            from .object_view import object_draws
+            for _, _, (center, axes, size) in object_draws(self):
+                radius = np.linalg.norm(center-self.target()) + np.linalg.norm(size) / 2
+                aspect = max(.4, self.width()/max(1, self.height()))
+                self.distance = max(self.distance, radius * 1.2 / math.tan(math.radians(20)) / min(1., aspect))
         if self.character_workspace and OPENGL_VIEW and self.isValid():
             bounds=[]
             self.makeCurrent()
@@ -510,7 +519,7 @@ class MotionView(ViewportBase):
         return xy, view[..., 2], focal
 
     def mousePressEvent(self, event):
-        edit = self.camera_edit or self.first_person_camera_edit
+        edit = self.camera_edit or self.first_person_camera_edit or self.object_edit
         if edit is not None and event.button() == Qt.LeftButton and edit.begin(self, event.position()):
             self.drag_point = None
             event.accept()
@@ -525,7 +534,7 @@ class MotionView(ViewportBase):
         self.drag_point = event.position()
 
     def mouseReleaseEvent(self, event):
-        edit = self.camera_edit or self.first_person_camera_edit
+        edit = self.camera_edit or self.first_person_camera_edit or self.object_edit
         if edit is not None:
             edit.drag = None
         self.drag_point = None
@@ -559,7 +568,7 @@ class MotionView(ViewportBase):
             self._camera_update_timer.start(max(1, math.ceil(remaining * 1000)))
 
     def mouseMoveEvent(self, event):
-        edit = self.camera_edit or self.first_person_camera_edit
+        edit = self.camera_edit or self.first_person_camera_edit or self.object_edit
         if edit is not None:
             if edit.drag is not None and event.buttons() & Qt.LeftButton:
                 edit.move(event.position())
@@ -614,6 +623,12 @@ class MotionView(ViewportBase):
     def cleanup_gl(self):
         self.clear_characters()
         self.release_scene_renderers()
+        if self.object_renderers:
+            self.makeCurrent()
+            for renderer in self.object_renderers.values():
+                renderer.close()
+            self.object_renderers.clear()
+            self.doneCurrent()
         if self.mesh_renderer is not None:
             self.makeCurrent()
             self.mesh_renderer.close()
@@ -675,7 +690,7 @@ class MotionView(ViewportBase):
 
     def foot_lock_discs(self,index,joints,activity=None,floor=None):
         """Return at most two fixed-size circles on the displayed floor plane."""
-        if not self.show_foot_locks:return []
+        if not self.show_foot_locks or self.object_contacts_selected:return []
         active = activity if activity is not None else self.foot_lock_activity(index) if self.foot_lock_activity is not None else (False,False)
         discs = []
         if floor is None and getattr(self,'foot_lock_levels',None) is not None:
@@ -703,7 +718,7 @@ class MotionView(ViewportBase):
         source positions; using their centre avoids following fingertips or
         confusing the wrist pivot with the palm. No inference/mesh work here.
         """
-        if not self.show_foot_locks or frames is None:return []
+        if not self.show_foot_locks or self.object_contacts_selected or frames is None:return []
         active=activity if activity is not None else self.hand_lock_activity(index) if self.hand_lock_activity else (False,False)
         if frames.shape!=(52,4,4):return []
         points=frames[:,:3,3]
@@ -736,7 +751,7 @@ class MotionView(ViewportBase):
         self.update()
 
     def body_contact_markers(self, frame, track, transform=None):
-        if not self.show_foot_locks or track is None:
+        if not self.show_foot_locks or self.object_contacts_selected or track is None:
             return []
         markers = []
         for point, floor, label in active_points(track, frame):
@@ -1082,7 +1097,7 @@ class MotionView(ViewportBase):
             if self.mesh_error:
                 painter.setPen(QColor(theme_color('#e0b06c')));painter.drawText(self.rect().adjusted(18,80,-100,-80),Qt.AlignTop|Qt.TextWordWrap,self.mesh_error)
         elif not self.single_actor_visible:
-            self._empty_people_notice=f'{self.actor_name} is hidden. Check it in the People list to show.'
+            self._empty_people_notice=f'{self.actor_name} is hidden. Check it in the Track tab to show.'
         elif self.joints is None and not (self.character_workspace and self.character_workspace.characters):
             painter.setPen(QColor(theme_color("#bcbcbc")))
             painter.drawText(self.rect().adjusted(25, 30, -25, -30), Qt.AlignCenter | Qt.TextWordWrap,
@@ -1165,6 +1180,13 @@ class MotionView(ViewportBase):
             if self.camera_message:
                 painter.setPen(QColor(theme_color('#e8c38d')));painter.drawText(self.rect().adjusted(18,125,-18,-18),Qt.AlignTop|Qt.TextWordWrap,self.camera_message)
         characters_drawn=self.draw_characters(painter) if self.camera_edit is None or self.people_mode else False
+        if self.object_workspace is not None:
+            from .object_view import draw_objects
+            try:
+                draw_objects(self, painter, OPENGL_VIEW, not characters_drawn and not self.people_scene and self.joints is None)
+            except (RuntimeError, OSError, ValueError, KeyError, TypeError) as exc:
+                painter.setPen(QColor('#e0b06c'))
+                painter.drawText(18, 124, f'Cannot display object tracks. {exc}')
         # Final independent depth layer: exported bones stay above characters,
         # with the same ordering whether Bone Overlay was on or off previously.
         self.draw_bones(painter,bone_actors)

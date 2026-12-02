@@ -49,6 +49,7 @@ class PersonColorDelegate(QStyledItemDelegate):
 
 class PeopleList(QListWidget):
     characterMenuRequested=Signal(str,object)
+    objectMenuRequested=Signal(str,object)
     colorRequested=Signal(int)
     renameRequested=Signal(int)
 
@@ -77,6 +78,8 @@ class PeopleList(QListWidget):
         ident=index.data(Qt.UserRole)
         if isinstance(ident,str) and ident.startswith('character:'):
             self.characterMenuRequested.emit(ident,event.globalPos());return
+        if isinstance(ident,str) and ident.startswith('object:'):
+            self.objectMenuRequested.emit(ident,event.globalPos());return
         menu=QMenu(self)
         action=menu.addAction('Rename...')
         try:
@@ -227,6 +230,8 @@ class PeopleWorkspace:
 
         self.restore_workspace_camera(consume=True)
         if hasattr(self,'camera_tools'):self.camera_tools.sync()
+        self.sync_object_readiness()
+        if self.selected_object() is not None:self.update_foot_contacts()
 
     def sync_shared_floor_controls(self):
         if self.people_root is None:
@@ -295,21 +300,23 @@ class PeopleWorkspace:
         self.people_tabs.setObjectName('peopleTabs')
         tabs_layout.addWidget(self.people_tabs)
         people_page = QWidget()
-        self.people_tabs.addTab(people_page, 'People')
+        self.people_tabs.addTab(people_page, 'Track')
         self.people_tabs.addTab(self.build_stream_page(), 'Stream')
         self.people_tabs.currentChanged.connect(self.stream_tab_changed)
         column = QVBoxLayout(people_page)
         column.setContentsMargins(6,6,6,6);column.setSpacing(5)
         header=QHBoxLayout()
-        header.addWidget(QLabel('People'));header.addStretch()
+        header.addWidget(QLabel('Tracks'));header.addStretch()
         self.people_help_button=QPushButton('?')
         self.people_help_button.setFixedWidth(26)
-        self.people_help_button.setAccessibleName('People Help')
-        self.people_help_button.setToolTip('Show how to choose, rename and display people.')
+        self.people_help_button.setAccessibleName('Track Help')
+        self.people_help_button.setToolTip('Show how to work with person and object tracks.')
         self.people_help_dialog=QMessageBox(self)
-        self.people_help_dialog.setWindowTitle('People Help')
+        self.people_help_dialog.setWindowTitle('Track Help')
         self.people_help_dialog.setTextFormat(Qt.PlainText)
-        self.people_help_dialog.setText(PEOPLE_HELP)
+        self.people_help_dialog.setText(PEOPLE_HELP + '\n\nAfter FlowHMR reconstruction, use Track Object to '
+            'track a sphere, rod or box. Moving-camera clips require VGGT-Ω OPT. '
+            'Right-click an object row for Edit Transform, Contact, export or deletion.')
         self.people_help_dialog.setStandardButtons(QMessageBox.Close)
         self.people_help_button.clicked.connect(self.people_help_dialog.open)
         header.addWidget(self.people_help_button)
@@ -323,6 +330,7 @@ class PeopleWorkspace:
         self.people_list.itemChanged.connect(self.person_checked)
         self.people_list.colorRequested.connect(self.choose_person_color)
         self.people_list.renameRequested.connect(self.rename_person)
+        self.people_list.objectMenuRequested.connect(self.object_menu)
         column.addWidget(self.people_list,1)
         self.person_takes = QComboBox()
         self.person_takes.setAccessibleName('Visible motion interval')
@@ -344,6 +352,9 @@ class PeopleWorkspace:
         self.find_person_button = QPushButton('Find person')
         self.find_person_button.setToolTip(tooltip_text('Find people in the video so you can choose who to reconstruct. Useful for multiple people or a specific person.'))
         self.find_person_button.clicked.connect(self.find_people)
+        self.track_object_button = QPushButton('Track Object')
+        self.track_object_button.setEnabled(False)
+        self.track_object_button.clicked.connect(self.open_object_tracking)
         self.people_tracker = QComboBox()
         self.people_tracker.setAccessibleName('Person tracking model')
         self.people_tracker.addItem('Default', 'default')
@@ -358,7 +369,7 @@ class PeopleWorkspace:
         self.motion_fps.currentIndexChanged.connect(self.change_motion_fps)
         self.rife_interpolation = QCheckBox('RIFE Frame Interpolation')
         self.rife_interpolation.setToolTip('Use RIFE 4.9 to bring video below 30 fps to 30 fps before offline reconstruction. Download the optional weights in Model Manager. The original video is preserved.')
-        self.movie_footer = MovieFooter((self.find_person_button, self.people_tracker,
+        self.movie_footer = MovieFooter((self.find_person_button, self.track_object_button, self.people_tracker,
                                          self.motion_fps, self.rife_interpolation))
         movie_layout.addWidget(self.movie_footer)
         layout.addWidget(movie,1)
@@ -425,6 +436,7 @@ class PeopleWorkspace:
         self.find_person_button.setEnabled(enabled and self.video_readable)
         self.people_list.setEnabled(enabled)
         self.person_takes.setEnabled(enabled)
+        self.sync_object_readiness()
 
     def reset_people(self):
         self.clear_people_scene()
@@ -596,6 +608,7 @@ class PeopleWorkspace:
 
     def person_checked(self,item):
         if self._people_syncing:return
+        if self.object_checked(item):return
         if hasattr(self,'character_checked') and self.character_checked(item):return
         if self.people_state is None:
             if self._single_actor:
@@ -612,7 +625,9 @@ class PeopleWorkspace:
 
     @batch_readiness
     def person_selected(self,item,previous=None):
-        if self._people_syncing or item is None or self.busy or self.contact_saving:return
+        if self._people_syncing:return
+        self.update_foot_contacts()
+        if item is None or self.busy or self.contact_saving:return
         if isinstance(item.data(Qt.UserRole),str):
             self.update_readiness();return
         self.activate_person(item.data(Qt.UserRole))
@@ -801,7 +816,7 @@ class PeopleWorkspace:
         if self.busy:return True
         selected=self.checked_people()
         if not selected:
-            self.status.setText('Check at least one person in the People list to extract motion.')
+            self.status.setText('Check at least one person in the Track tab to extract motion.')
             return True
         from .models import missing
         unavailable=[model for stage in stages for model in ([] if self.model_choice.currentData()=='flowhmr' and stage=='flow_camera' and self.flow_sampling.currentData()==-1 else missing('flow_export' if self.model_choice.currentData()=='flowhmr' and stage in ('correct','export') else stage))]
@@ -902,7 +917,7 @@ class PeopleWorkspace:
         if paths is None:
             people=self.checked_people() if self.people_state is not None else []
             if not people:
-                raise ValueError('Check a person in the People list to export their takes.')
+                raise ValueError('Check a person in the Track tab to export their takes.')
             for person in people:
                 if not person.get('takes'):
                     problems.append(f"{person['name']}\nReason: This person has no saved takes.\nWhat to do: Run Reconstruct 3D.")

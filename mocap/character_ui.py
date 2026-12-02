@@ -141,6 +141,7 @@ class CharacterWorkspace:
                 item.setToolTip('Character · '+c['kind'].upper()+'\nRight-click > Retarget to choose a source person. Check to show; uncheck to hide.\n'+
                     (('Baked from '+c.get('source_name','source')+' ('+c.get('result','')+'). Apply Correction also updates linked characters. Retarget again after replacing source motion.') if c.get('takes') else 'Rest pose. No motion assigned.'))
         finally:self.people_list.blockSignals(blocked)
+        self.append_object_rows()
 
     def character_checked(self,item):
         key=item.data(Qt.UserRole)

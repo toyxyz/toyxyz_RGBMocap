@@ -159,6 +159,7 @@ class CameraTools:
                 and w.motion_view.path is not None and w.motion_view.path.parent==w.project)
 
     def start_edit(self):
+        self.w.end_object_edit(False)
         if not self.can_edit() or self.edit_project is not None:
             return
         w=self.w

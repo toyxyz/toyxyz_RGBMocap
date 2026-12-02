@@ -253,10 +253,10 @@ def build_workspace(w):
         check = QCheckBox(label)
         w.viewport_checks[attribute]=check
         check.setChecked(getattr(w.motion_view, attribute))
-        check.setToolTip(tooltip_text({'show_grid': 'Show the reference grid at height zero. Does not change ground contact.', 'show_correction_floor': 'Show the correction floor height as an orange plane. Display only.', 'show_trajectory': 'Show the path followed by the person.', 'show_foot_locks': '', 'show_names': 'Show each person\'s name above their mesh. Rename people by right-clicking the People list. Display only.', 'show_cameras':'Show saved camera frustums and available camera motion. Display only; does not estimate or refit cameras.'}[attribute]))
+        check.setToolTip(tooltip_text({'show_grid': 'Show the reference grid at height zero. Does not change ground contact.', 'show_correction_floor': 'Show the correction floor height as an orange plane. Display only.', 'show_trajectory': 'Show the path followed by the person.', 'show_foot_locks': '', 'show_names': 'Show each person\'s name above their mesh. Rename people by right-clicking their row in the Track tab. Display only.', 'show_cameras':'Show saved camera frustums and available camera motion. Display only; does not estimate or refit cameras.'}[attribute]))
         if attribute=='show_names':w.name_labels=check
         if attribute=='show_foot_locks':
-            check.setToolTip(tooltip_text('Show active foot and hand contacts as colored discs. Body contacts use red points and floor discs. Expand Body in the timeline to show region names.'))
+            check.setToolTip(tooltip_text('Show active foot and hand contacts as colored discs. Body contacts use red points and floor discs. Display only; does not enable correction.'))
         def toggle(enabled, attr=attribute):
             setattr(w.motion_view, attr, enabled)
             if attr=='show_cameras':w.camera_tools.sync()
@@ -270,6 +270,11 @@ def build_workspace(w):
     viewport_footer.addWidget(w.follow_actor)
     viewport_footer.addStretch()
     motion_panel.layout().addWidget(w.viewport_footer)
+    object_tools = QHBoxLayout()
+    object_tools.setContentsMargins(8, 0, 6, 0)
+    w.build_object_edit_controls(object_tools)
+    object_tools.addStretch()
+    motion_panel.layout().addLayout(object_tools)
     editors.addWidget(video_panel)
     editors.addWidget(motion_panel)
     editors.setSizes([460, 650])
@@ -297,7 +302,8 @@ def build_workspace(w):
         "Video clip edges: trim the playback and reconstruction range.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
-        "Left and right foot and hand tracks are always visible.\n"
+        "Select a person for their foot, hand and body tracks.\n"
+        "Select an object for its two hand contact tracks and choose the person under Contact with.\n"
         "Body: the red row combines the 12 body regions. Click it to seek.\n"
         "Use the arrow to the right of Body to expand its tracks, then scroll over them to see more. Ctrl+wheel zooms.\n"
         "In an enabled track, drag empty space to add a lock.\n"
@@ -363,6 +369,16 @@ def build_workspace(w):
     w.clip_label.setMinimumWidth(0)
     w.clip_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
     action_bar.addWidget(w.clip_label, 1)
+    w.object_contact_controls = QWidget(actions)
+    contact_controls = QHBoxLayout(w.object_contact_controls)
+    contact_controls.setContentsMargins(0,0,0,0)
+    contact_controls.addWidget(QLabel('Contact with'))
+    w.object_contact_person = QComboBox()
+    w.object_contact_person.setAccessibleName('Object contact person')
+    w.object_contact_person.currentIndexChanged.connect(w.select_object_contact_person)
+    contact_controls.addWidget(w.object_contact_person)
+    w.object_contact_controls.hide()
+    action_bar.addWidget(w.object_contact_controls)
     w.reset_footlocks_button=button('Reset Locks',w.reset_foot_contacts,action_bar)
     w.reset_footlocks_button.setToolTip(tooltip_text('Restore automatic contact timings for this person. Click Apply Correction to update the motion.'))
     w.timeline_frame_all_button = button("Frame All", w.slider.frame_all, action_bar)

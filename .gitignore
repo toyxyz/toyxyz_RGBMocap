@@ -101,6 +101,7 @@ third_party/**/.git/
 # Locally generated AI model inputs and checkpoints
 /third_party/FlowHMR/checkpoints/
 /third_party/FlowHMR/ckpts/
+/third_party/MoSE3/
 /third_party/GVHMR/inputs/
 /third_party/FootMR/inputs/
 /third_party/HTD-Refine/inputs/

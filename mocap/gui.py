@@ -33,6 +33,7 @@ from .theme import STYLE
 STAGES["mesh"] = "Prepare SMPL-X Mesh"
 STAGES['rig']='Prepare Bone Preview'
 STAGES['save_fbx']='Save FBX'
+STAGES['object_fbx']='Export Object FBX'
 STAGES['stream_reference']='Export Live Link Reference Rig'
 STAGES['copy_bvh']='Save BVH'
 STAGES['save_blend']='Save Blender Project'
@@ -299,6 +300,12 @@ class ModelsDialog(QDialog):
             note = QLabel('SAM 3.1 is optional. Run Setup_SAM31.cmd with RGB MoCap closed before using it.')
             note.setWordWrap(True)
             self.workflow_panel.addWidget(note)
+        if key == 'flowhmr':
+            note = QLabel('MoSE3 is optional for Track Object. Close RGB MoCap and run Setup_MoSE3.cmd '
+                          'to install the source for ExMR Python. Auto Download handles both model files. '
+                          'Review the CC BY-NC 4.0 weight terms before downloading.')
+            note.setWordWrap(True)
+            self.workflow_panel.addWidget(note)
 
     def usage_text(self, key):
         from .model_manager import workflow_name
@@ -408,11 +415,14 @@ class ModelsDialog(QDialog):
             return
         self.table.setRowCount(len(self.models))
         self.removable = set()
+        from .models import BY_KEY
         for i, model in enumerate(self.models):
             name = model.name + (" (Optional: HTD / 2D)" if self.tool.key == "gvhmr" and model.key == "pva" else "")
             if self.tool.key == "vidihand2" and model.key == "flow_vggt":
                 name += " (Automatic / Moving)"
             available = ready(model)
+            if model.key == 'mose3':
+                available = available and ready(BY_KEY['mose3_config'])
             files = self.inspect_model_files(model)
             if files and all(item is not None for item in files):
                 self.removable.add(model.key)
@@ -534,9 +544,10 @@ class ModelsDialog(QDialog):
 
     def pending_downloads(self):
         from .flow_hamer import MODEL_KEYS
+        from .models import MOSE3_KEYS
         if self.inventory_tab:
             return []
-        excluded = {'sam31_people', 'rife49'}
+        excluded = {'sam31_people', 'rife49', *MOSE3_KEYS}
         if self.tool.key == 'flowhmr' and not self.window.flow_hamer.isChecked():
             excluded.update(MODEL_KEYS)
         return [model for model in self.models if model.key not in excluded
@@ -584,7 +595,10 @@ from .mamma_ui import MammaWorkspace
 from .prompthmr_ui import PromptHMRWorkspace
 from .preview_export_ui import PreviewExportWorkspace
 
-class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
+from .object_tracking_ui import ObjectWorkspace
+
+
+class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,ObjectWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
     def __init__(self, video: Path | None = None):
         super().__init__()
         self.setWindowTitle("RGB MoCap | Motion Workspace")
@@ -600,6 +614,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self._workspace_video_reference=False
         self._workspace_camera=None
         self.init_people()
+        self.init_objects()
         self.active_result = "corrected_footmr_refined"
         self.info = None
         self.source_offset = 0.0
@@ -741,12 +756,16 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             (result_is_current(self.project, 'initial') if tool.key=='gemx' else
              (self.project/RESULTS[base_result(self.active_result)][0]).exists()))
         self.slider.trim_enabled = not self.busy and self.info is not None
-        self.slider.contact_edit_enabled=not self.busy and not self.contact_saving and self.motion_correction.isChecked() and self.slider.contacts_available
+        object_contacts=self.slider.object_contact_bounds is not None
+        self.slider.contact_edit_enabled=not self.busy and not self.contact_saving and (object_contacts or self.motion_correction.isChecked()) and self.slider.contacts_available
         self.slider.contact_track_enabled=(
             (self.foot_lock.isChecked(),)*2+(self.hand_lock.isChecked(),)*2+
             (self.body_contact.isChecked() and flat,)*len(self.slider.body_tracks))
         self.slider.update()
         self.reset_footlocks_button.setEnabled(self.slider.contact_edit_enabled)
+        self.reset_footlocks_button.setText('Reset Contacts' if object_contacts else 'Reset Locks')
+        self.reset_footlocks_button.setToolTip('Restore the automatic hand contacts for this object and person.' if object_contacts else
+                                           'Restore automatic contact timings for this person. Click Apply Correction to update the motion.')
         self.reset_trim_button.setEnabled(self.slider.trim_enabled)
         character=self.selected_character()
         self.export_action.setText('Export Character...' if character else 'Export...')
@@ -1490,17 +1509,24 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         base=base_result(self.active_result)
         info=self.contact_tracks.get(base)
         if info and self.info and (info['context']['frames']!=self.info['frames'] or info['context']['fps']!=self.info['fps']):info=None
-        self.slider.set_contacts(info['ranges'] if info else None,info['automatic'] if info else None,
-            editable=not self.busy and not self.contact_saving and self.motion_correction.isChecked(),
-            identity=(str(self.project),base),token=id(info),overrides=info['overrides'] if info else None)
+        if not self.sync_object_timeline():
+            self.slider.set_contacts(info['ranges'] if info else None,info['automatic'] if info else None,
+                editable=not self.busy and not self.contact_saving and self.motion_correction.isChecked(),
+                identity=(str(self.project),base),token=id(info),overrides=info['overrides'] if info else None)
         from .foot_contacts import contact_levels
         self.motion_view.foot_lock_levels=lambda frame:contact_levels(info,frame)
 
     def foot_contacts_changed(self,overrides,ranges):
-        self.save_foot_contacts(overrides,ranges)
+        if self.slider.object_contact_bounds is not None:
+            self.save_object_contacts(ranges)
+        else:
+            self.save_foot_contacts(overrides,ranges)
 
     def reset_foot_contacts(self):
-        self.save_foot_contacts(None)
+        if self.slider.object_contact_bounds is not None:
+            for hand in (2,3):self.slider.reset_contact_foot(hand)
+        else:
+            self.save_foot_contacts(None)
 
     def save_foot_contacts(self,overrides,ranges=None):
         if self.project is None or self.busy or self.contact_saving:return
@@ -1683,12 +1709,13 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                                    (f' · Elapsed {duration(elapsed)}' if elapsed is not None else ''))
             self.progress.setRange(0, 100)
             self.progress.setValue(0 if self.failed or self.cancelled else 100)
-            if self.current_stage in ('save_fbx','copy_bvh','save_blend','save_blend_scene','stream_reference'):
+            if self.current_stage in ('save_fbx','copy_bvh','save_blend','save_blend_scene','stream_reference','object_fbx'):
                 # Saving a derived file does not replace scene/preview data.
                 # Reloading the people scene here moves a following camera.
                 if not self.failed and not self.cancelled:
                     paths=getattr(self,'_motion_export_targets',[])
-                    message = 'Reference rig export complete.' if self.current_stage == 'stream_reference' else 'Motion export complete.'
+                    message = {'stream_reference': 'Reference rig export complete.',
+                               'object_fbx': 'Object FBX export complete.'}.get(self.current_stage, 'Motion export complete.')
                     self.status.setText(message+(' '+paths[0] if len(paths)==1 else f' {len(paths)} files.' if paths else ''))
                     for path in paths:self.log.append('Exported: '+path)
                 self.update_readiness()
@@ -2035,6 +2062,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                 self.apply_preview()
 
     def clear_preview(self):
+        self.end_object_edit(False)
         if self.motion_view.first_person_camera_edit is not None:
             self.cancel_first_person_camera_edit()
         if hasattr(self,'camera_tools') and self.camera_tools.edit_project is not None:

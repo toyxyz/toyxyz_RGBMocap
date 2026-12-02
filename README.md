@@ -5,6 +5,11 @@
 A native Windows app that turns video into editable human animation. Review and
 export motion with AI processing running locally.
 
+[Object tracking and object FBX export](docs/USER_GUIDE.md#object-tracking)
+are experimental. Tracking accuracy is limited, results can be unstable,
+and these features may be removed in a future release.
+The tracker struggles with objects that appear small or move quickly in the video.
+
 ## Sample videos
 
 ### Motion capture
@@ -105,6 +110,7 @@ you use them, after the base installation:
 | PromptHMR | `Setup_PromptHMR.cmd` | [PromptHMR guide](docs/models/PROMPTHMR.md) |
 | FastCam for PromptHMR (optional) | `Setup_FastCam.cmd` or the option in PromptHMR setup | [FastCam setup and sample](docs/models/PROMPTHMR.md#optional-fastcam-world-correction) |
 | GEM-X | `Setup_GEMX.cmd` | [GEM-X guide](docs/models/GEMX.md) |
+| MoSE3 object tracking (experimental) | `Setup_MoSE3.cmd` (source only, reuses ExMR) | [Object Tracking setup](docs/USER_GUIDE.md#object-tracking) |
 | ViDiHand2 (experimental) | `Setup_ViDiHand2.cmd` (requires Git, reuses FlowHMR) | [ViDiHand2 setup and troubleshooting](docs/FIRST_PERSON_ARMS.md#local-runtime-setup) |
 
 MAMMA and PromptHMR require **Visual Studio 2022 C++ Build Tools**, the Windows SDK and

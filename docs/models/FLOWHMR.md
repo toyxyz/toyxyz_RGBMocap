@@ -19,6 +19,7 @@ C++/CUDA native-build prerequisites. Key assets are:
 | SAM 3D Body model, configuration and MHR | `flowhmr/sam/model.ckpt`, `flowhmr/sam/model_config.yaml`, `flowhmr/sam/assets/mhr_model.pt` |
 | AMASS SMPL-H neutral body, 16 shape components | `body_models/smplh/neutral/model.npz` |
 | VGGT-Omega 512, for camera estimation | `flowhmr/vggt_omega_1b_512.pt` |
+| Optional MoSE3 object tracking checkpoint and configuration | `mose3/model.safetensors`, `mose3/config.json` |
 
 Model Manager also lists shared tracking dependencies. On the MANO/SMPL-H
 provider's site, follow the manager's instructions for the **Extended SMPL+H**
@@ -32,6 +33,14 @@ Downloading the FlowHMR checkpoint also fetches the official 25-byte
 Existing installations can obtain it using its separate Model Manager row.
 It identifies the checkpoint for Hugging Face download accounting; it does not
 replace `config.yml`, change inference settings or invalidate existing motion.
+
+For **Track Object**, run `Setup_MoSE3.cmd` to install the source for the
+existing ExMR runtime, then download the files from the optional FlowHMR
+Model Manager rows. See [Object Tracking](../USER_GUIDE.md#object-tracking)
+for the SAM 3.1 prerequisite and setup steps.
+**Track Object and its FBX export are experimental and may be removed in a
+future release.** Tracking accuracy is limited, and results can be unstable.
+Objects that appear small or move quickly in the video are particularly difficult to track.
 
 ## Controls
 

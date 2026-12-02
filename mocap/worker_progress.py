@@ -37,6 +37,9 @@ def main():
     if stage=='stream_reference':
         from .stream_reference import main as reference_main
         return reference_main(emit)
+    if stage=='object_fbx':
+        from .object_fbx import main as object_main
+        return object_main(emit)
     if stage=='camera_background':
         from .camera_background_worker import main as camera_main
         return camera_main()

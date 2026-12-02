@@ -24,7 +24,7 @@ inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** human
 
 1. Prepare the source person's motion and apply any contact edits.
 2. Choose **File > Import Character...** and select the character file. It appears
-   at the origin in its rest pose, below the source people in the **People** list.
+   at the origin in its rest pose, below the source people in the **Track** tab.
 3. Right-click the character and choose **Retarget > [source person]**. The status
    bar shows processing progress. Play or scrub the timeline to review the result.
 4. Right-click the retargeted character and choose **Export Character...**, or
@@ -300,7 +300,7 @@ Saved Track Face data can accompany each checked Unreal Live Link person. Enable
 
 ### Set a neutral face
 
-Select a person in the **People** list, move the timeline to a frame where that
+Select a person in the **Track** tab, move the timeline to a frame where that
 person has open eyes and a relaxed mouth, then click **Set Neutral** beside
 **Track Face**. This corrects a persistent detected blink/open-mouth bias for
 that person. A fresh successful detection at the selected frame is required;
@@ -714,6 +714,93 @@ reconstruct the clip, and adjust the first camera pose with the viewport gizmo.
 **Apply Arm IK** works on saved results and **Auto Arm Length** fits a single
 pair of segment lengths shared by both arms across the take. [ViDiHand2 workflow](FIRST_PERSON_ARMS.md)
 
+### Object Tracking
+
+**Object tracking and object FBX export are experimental and may be removed
+in a future release.** Tracking accuracy is limited, and the estimated 3D
+depth and orientation can be unstable across frames.
+The tracker struggles with objects that appear small or move quickly in the video.
+
+Object tracking works on Windows with a reconstructed **FlowHMR** clip.
+It supports **Static Camera** and moving camera with **VGGT-Ω OPT**.
+The **Track** tab lists people, imported characters and
+then tracked objects. Use **Track Object** beside **Find person** after at
+least one person's 3D motion is ready. One clip can contain multiple objects.
+
+1. Install the optional SAM 3.1 runtime and weights using the
+   [SAM 3.1 setup guide](models/SAM31.md#setup). Close RGB MoCap and run
+   `Setup_MoSE3.cmd` from the app folder after the base installation. It uses
+   Git on PATH to fetch the pinned source into `third_party/MoSE3` and checks
+   that it imports in the existing ExMR runtime. Reopen RGB MoCap and choose
+   **Auto Download** on **MoSE3 / Object Tracking (Optional)** in
+   **FlowHMR > Model Manager** to verify or obtain its checkpoint and
+   configuration under `models/mose3`. You can also import the two files
+   separately. **Download All** skips the optional MoSE3 files.
+   `RGB_MOCAP_MOSE3_SOURCE` and `RGB_MOCAP_MOSE3_WEIGHTS` can point to other
+   folders. Review the [weight terms (CC BY-NC 4.0)](https://huggingface.co/mose3-tracker/MoSE3#license).
+2. Choose **Sphere**, **Rod** or **Box** and click one or more points inside
+   the object on a clear frame. Alt-click to add a red exclusion point on an
+   unwanted part of the mask. Add an include point or region on the same
+   frame to identify the target. Right-click either kind of SAM point to remove it.
+   Click **Track Mask** to run SAM 3.1. The mask appears automatically
+   and updates as you play or step through the clip. To correct it, choose
+   **SAM Points**, click the object on a problematic frame and track the mask
+   again. A short description or a Shift-drag box helps with ambiguous clicks.
+3. The dialog switches to **MoSE3 Points** when the mask is ready. Place points
+   on the mask in a clear frame. For a **Sphere**, mark the center and up to
+   four optional surface points. For a **Rod**, mark the grip end and then the
+   far tip, followed by up to six optional points along the rod. For a **Box**,
+   mark three to eight visible corners or surface
+   features that do not lie on a single line. Add points on more frames as
+   needed. Right-click to undo the last point on the current frame.
+4. Click **Track 3D**. Progress and cancellation stay in the dialog. When it
+   completes, the object appears in the 3D viewport. Use **Add Object** to
+   track another object. Jobs run one at a time.
+5. The first working frame sets the initial size. If the object is hidden there,
+   select a clear frame and click **Size Reference**. Depth and box thickness
+   are estimates. Rod tracking estimates the long axis. The object is hidden
+   on missing 3D samples.
+6. Right-click the object and choose **Edit Transform**. Drag the arrows to
+   move, the rings to rotate, the colored squares to scale individual axes,
+   or the center square to scale all axes equally. **OK** saves the local
+   offset for the complete track, **Cancel** discards the edit, and **Reset**
+   restores the automatic placement in the current edit.
+7. Select the object in **Track** to show its **L hand** and **R hand** contact
+   lanes in the main timeline. Choose a reconstructed person under **Contact with**
+   or use the object's **Contact** context menu. Edits are saved for that object
+   and person. Drag empty space to add an interval, drag its middle to move it,
+   or drag an edge to resize it. Delete removes the selected interval, and
+   Ctrl+Z / Ctrl+Y undo or redo an edit. **Reset Contacts** restores automatic
+   timing. The 3D viewport shows the selected pair's active contact points.
+   Select a person again to return to their foot, hand and body lanes.
+
+For a **Rod**, **Fit Rod to Hand** in the object menu uses its contact
+intervals to adjust the rod's depth and direction. On a one-person clip
+the app uses that person automatically. On a multi-person clip choose
+the person from **Contact** in the object menu. Automatic Rod intervals
+use the hand's position relative to the mask in the source video. Edit
+those intervals in the timeline to include or exclude frames from the fit.
+The fit blends in and out within the contact intervals. Turn off **Fit Rod
+to Hand** to view the original track with its transform offset.
+
+8. Right-click an object in **Track** and choose **Export Object FBX…**.
+   This exports one complete Sphere, Rod or Box mesh with its baked motion,
+   saved transform offset and enabled **Fit Rod to Hand** adjustment. The
+   exported animation uses the object's tracking frame rate and starts at
+   frame 1 of the tracked clip. At tracking gaps it holds the last valid pose,
+   or the first valid pose before tracking begins.
+
+Check the imported object's placement and motion before using it in production.
+The project stores object tracks, masks and edits. The tracking window accepts
+up to 1,800 prepared frames per clip.
+
+For a moving camera, **Track 3D** uses the saved FlowHMR camera path and measures
+its translation scale using static background features and MoSE3 depth.
+Choose a clip with a visible background when the camera moves across the
+scene. The app reports a calibration error if it cannot separate camera
+translation from object motion reliably. Tracks from a moving camera store
+their working camera path for playback and rod hand fitting.
+
 ### Treadmill and walking-pad motion
 
 Monocular motion models such as FlowHMR and ExMR estimate root movement from
@@ -1109,7 +1196,7 @@ Relative depth and contacts between people are estimates; collision avoidance is
 
 1. Download the [RGB MoCap Bone Stream ZIP](../blender_addon/rgbmocap_bone_stream.zip?raw=1). In Blender 4.5 or later, open **Edit > Preferences > Add-ons**. If you previously installed the single-file build, remove that add-on before installing the ZIP.
 2. Open the menu in the upper-right corner of **Add-ons**, choose **Install from Disk**, select the ZIP, and enable **RGB MoCap Bone Stream**. Keep the ZIP intact for installation.
-3. In RGB MoCap, open a project with prepared offline motion. In the left **Stream** tab, choose **Blender** and check the people to send. The default target is **None**. The Stream checkboxes are separate from the People tab's visibility checkboxes.
+3. In RGB MoCap, open a project with prepared offline motion. In the left **Stream** tab, choose **Blender** and check the people to send. The default target is **None**. The Stream checkboxes are independent of the **Track** tab's visibility checkboxes.
    People with saved takes stay in the list while their stream skeletons are unavailable. Use **Prepare Stream Previews** to rebuild missing skeletons for the selected result from saved motion. The Stream checkboxes stay selected while the scene refreshes. If a take still needs Motion Correction, apply it in People or choose a result that has been prepared.
 4. In Blender's 3D Viewport, press **N**, open **RGB MoCap > RGB MoCap Bone Stream**, and click **Connect**. The default port is **49168**. Play or scrub the RGB MoCap timeline to update the armatures. The stream is tied to the Blender scene and view layer used when connecting. Returning to them resumes the preview.
 

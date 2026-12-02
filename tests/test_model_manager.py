@@ -47,6 +47,42 @@ class InstalledModelTests(unittest.TestCase):
         self.assertEqual(users['pear_geocalib'], ('mamma', 'prompthmr'))
         self.assertTrue({'pear', 'pear_geometry', 'pear_yolo'}.isdisjoint(users))
         self.assertEqual(set(users['sam31_people']), {'flowhmr', 'exmr', 'gvhmr'})
+        self.assertEqual(users['mose3'], ('flowhmr',))
+        self.assertEqual(users['mose3_config'], ('flowhmr',))
+        self.assertTrue(all(set(models.MOSE3_KEYS).isdisjoint(required)
+                            for required in models.STAGE_REQUIREMENTS.values()))
+
+    def test_mose3_download_pairs_config_and_verifies_existing_weights_in_place(self):
+        from dataclasses import replace
+        from hashlib import sha256
+
+        content = dict(mose3=b'example safetensors', mose3_config=b'{"example":"config"}')
+        fixtures = {key: replace(models.BY_KEY[key], minimum_bytes=len(value),
+                                 expected_sha256=sha256(value).hexdigest())
+                    for key, value in content.items()}
+        weights = fixtures['mose3'].path
+        weights.parent.mkdir(parents=True)
+        weights.write_bytes(content['mose3'])
+        stamp = (weights.stat().st_ino, weights.stat().st_mtime_ns)
+        calls = []
+
+        def receive(model, part, progress):
+            calls.append(model.key)
+            part.write_bytes(content[model.key])
+            return model.download_url, model.expected_sha256
+
+        with patch.dict(models.BY_KEY, fixtures), patch.object(models, '_receive_model', side_effect=receive):
+            self.assertFalse(models.ready(fixtures['mose3']))
+            self.assertEqual(models.download('mose3'), weights)
+            self.assertEqual(calls, ['mose3_config'])
+            self.assertEqual(stamp, (weights.stat().st_ino, weights.stat().st_mtime_ns))
+            self.assertTrue(all(models.ready(model) for model in fixtures.values()))
+            models.import_model_file('mose3', weights)
+            self.assertEqual(stamp, (weights.stat().st_ino, weights.stat().st_mtime_ns))
+            weights.write_bytes(b'wrong weights' * 3)
+            with self.assertRaises(ValueError):
+                models.import_model_file('mose3', weights)
+            self.assertFalse(models.ready(fixtures['mose3']))
 
     def test_vidihand2_official_checkpoints_require_verified_import(self):
         from dataclasses import replace
