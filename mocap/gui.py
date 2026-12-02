@@ -1023,15 +1023,18 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     def choose_project(self):
         name, _ = QFileDialog.getOpenFileName(self, "Open Project", str(PROJECTS), "Project (project.json)")
         if name:
-            from .project_workspace import read, root_for
-            try:
-                project=Path(name).parent.resolve()
-                root=root_for(project)
-                if root is None:
-                    raise ValueError('This project uses the previous folder format. Open its video to create a new model-folder project.')
-                if self.load_project(project) and project!=root:
-                    self.restore_track_face(self.saved_track_face(read(root).get('view',{})))
-            except (OSError,ValueError,KeyError) as error:self.status.setText('Cannot open project: '+str(error))
+            self.open_project_file(name)
+
+    def open_project_file(self, name):
+        from .project_workspace import read, root_for
+        try:
+            project=Path(name).parent.resolve()
+            root=root_for(project)
+            if root is None:
+                raise ValueError('This project uses the previous folder format. Open its video to create a new model-folder project.')
+            if self.load_project(project) and project!=root:
+                self.restore_track_face(self.saved_track_face(read(root).get('view',{})))
+        except (OSError,ValueError,KeyError) as error:self.status.setText('Cannot open project: '+str(error))
 
     @batch_readiness
     def load_project(self, project, *, keep_current_options=False):
@@ -1073,6 +1076,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         camera_background = self.camera_tools.background_options() if keep_current_options else {}
         self.camera_tools.restore_background(camera_background)
         self.workspace_project_loaded(project,manifest)
+        from .project_workspace import root_for
+        from .recent_projects import record
+        try:record(root_for(project, manifest))
+        except (OSError, ValueError, KeyError):pass
         from .project_storage import storage_root
         saved_root=storage_root(project,manifest)
         self.setWindowTitle('RGB MoCap | '+(saved_root.name if saved_root else 'Motion Workspace'))
