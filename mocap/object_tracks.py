@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation, Slerp
 
 from .storage import atomic_json
 
@@ -161,6 +161,26 @@ def remove_track(root, ident):
     except (OSError, ValueError) as error:
         return f'Could not clean up the object files. {error}'
     return None
+
+
+def interpolate_object_gaps(track):
+    """Fill internal gaps for display and export without modifying observations."""
+    valid = np.asarray(track['valid'], dtype=bool)
+    observed = np.flatnonzero(valid)
+    if len(observed) < 2:
+        return track
+    first, last = observed[0], observed[-1]
+    missing = np.flatnonzero(~valid[first:last+1]) + first
+    if not len(missing):
+        return track
+
+    position = np.array(track['position'], dtype=float, copy=True)
+    position[missing] = np.column_stack([np.interp(missing, observed, axis[observed]) for axis in position.T])
+    rotation = np.array(track['rotation'], dtype=float, copy=True)
+    rotation[missing] = Slerp(observed, Rotation.from_quat(rotation[observed]))(missing).as_quat()
+    available = valid.copy()
+    available[missing] = True
+    return dict(track, position=position, rotation=rotation, valid=available)
 
 
 def frame_at(row, track, seconds):

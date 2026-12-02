@@ -760,8 +760,10 @@ least one person's 3D motion is ready. One clip can contain multiple objects.
    track another object. Jobs run one at a time.
 5. The first working frame sets the initial size. If the object is hidden there,
    select a clear frame and click **Size Reference**. Depth and box thickness
-   are estimates. Rod tracking estimates the long axis. The object is hidden
-   on missing 3D samples.
+   are estimates. Rod tracking estimates the long axis. The viewport
+   interpolates position and rotation between successful tracking frames.
+   It hides the object before the first and after the last successful frame.
+   Reopen a saved project to see the same interpolation without retracking.
 6. Right-click the object and choose **Edit Transform**. Drag the arrows to
    move, the rings to rotate, the colored squares to scale individual axes,
    or the center square to scale all axes equally. **OK** saves the local
@@ -789,8 +791,8 @@ to Hand** to view the original track with its transform offset.
    This exports one complete Sphere, Rod or Box mesh with its baked motion,
    saved transform offset and enabled **Fit Rod to Hand** adjustment. The
    exported animation uses the object's tracking frame rate and starts at
-   frame 1 of the tracked clip. At tracking gaps it holds the last valid pose,
-   or the first valid pose before tracking begins.
+   frame 1 of the tracked clip. FBX uses the same interpolation as the
+   viewport and holds the nearest valid pose outside the tracked interval.
 
 Check the imported object's placement and motion before using it in production.
 The project stores object tracks, masks and edits. The tracking window accepts

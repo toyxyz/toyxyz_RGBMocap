@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLa
 
 from .object_tracking_worker import mask_at, mose3_assets, read_masks, runtime_root, snap_to_mask
 from .foot_contacts import normalize_track
-from .object_tracks import (MAX_FRAMES, POSE_POINT_COUNTS, commit_track, contact_candidates,
+from .object_tracks import (MAX_FRAMES, POSE_POINT_COUNTS, commit_track, contact_candidates, interpolate_object_gaps,
                             frame_at, load_object_camera, load_track, pose_points_ready, read_objects, remove_track, track_folder,
                             write_objects)
 from .paths import ROOT
@@ -565,6 +565,7 @@ class ObjectWorkspace:
         self._object_key = None
         self._object_rows = []
         self._object_tracks = {}
+        self._object_display_tracks = {}
         self._object_editor = None
         self._object_contact_people = {}
         self._object_contact_auto = {}
@@ -764,6 +765,7 @@ class ObjectWorkspace:
             self._object_key = key
             self._object_rows = []
             self._object_tracks = {}
+            self._object_display_tracks = {}
             if root is not None:
                 try:
                     for row in read_objects(root):
@@ -771,6 +773,7 @@ class ObjectWorkspace:
                         row['_stale'] = row.get('media_stamp', media) != media
                         row['_stale'] |= row.get('camera_stamp', camera_stamp) != camera_stamp
                         self._object_tracks[row['id']] = track
+                        self._object_display_tracks[row['id']] = interpolate_object_gaps(track)
                         self._object_rows.append(row)
                 except (OSError, ValueError, KeyError, TypeError) as error:
                     self.status.setText(f'Cannot load object tracks. {error}')
@@ -858,22 +861,24 @@ class ObjectWorkspace:
 
     def object_render_track(self, row, people):
         track = self._object_tracks[row['id']]
+        display = self._object_display_tracks[row['id']]
         if row['kind'] != 'Rod' or not row.get('fit_rod_to_hand', True):
-            return track
+            return display
         ids = [person for person, _ in people]
         person = row.get('rod_contact_person')
         if person not in ids:
             if len(ids) != 1:
-                return track
+                return display
             person = ids[0]
         cached = self.rod_contact(row, track, person)
         if cached['observations'] is None:
-            return track
+            return display
         ranges = row.get('contacts', {}).get(str(person), cached['auto'])
         if 'fit' not in cached or cached['fit_ranges'] != ranges:
             from .rod_contact import fit_grips
-            cached['fit'] = fit_grips(track, cached['observations'], ranges, cached['intrinsic'],
-                                     cached['camera'], row['fps'])
+            fitted = fit_grips(track, cached['observations'], ranges, cached['intrinsic'],
+                              cached['camera'], row['fps'])
+            cached['fit'] = interpolate_object_gaps(fitted) if fitted is not track else display
             cached['fit_ranges'] = ranges
         return cached['fit']
 

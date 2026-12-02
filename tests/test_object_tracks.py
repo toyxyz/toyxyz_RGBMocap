@@ -8,7 +8,7 @@ from unittest.mock import patch
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from mocap.object_tracks import (commit_track, contact_candidates, frame_at, identity_offset,
+from mocap.object_tracks import (commit_track, contact_candidates, frame_at, identity_offset, interpolate_object_gaps,
                                  load_object_camera, load_track, pose_at, pose_points_ready, read_objects, remove_track, surface_point,
                                  track_folder)
 from mocap.object_tracking_worker import query_pixels, rigid_rotation, rod_axes, seed_pixels, snap_to_mask, tracking_windows
@@ -31,13 +31,27 @@ class ObjectTrackTests(unittest.TestCase):
         np.testing.assert_allclose(axes @ [1, 0, 0], [0, 1, 0], atol=1e-8)
         np.testing.assert_allclose(size, [2, 1, 3])
 
-    def test_missing_frame_and_end_are_not_held(self):
-        self.track['valid'][1] = False
-        self.assertIsNone(frame_at(self.row, self.track, 2 - 1/60))
-        self.assertEqual(frame_at(self.row, self.track, 2), 0)
-        self.assertIsNone(frame_at(self.row, self.track, 2 + 1/60))
-        self.assertEqual(frame_at(self.row, self.track, 2 + 2/60), 2)
-        self.assertIsNone(frame_at(self.row, self.track, 2 + 6/60))
+    def test_interpolate_internal_gap_for_display_without_changing_observations(self):
+        self.track['valid'][:] = [False, True, False, False, True, False]
+        self.track['position'][4] = [3, 6, 9]
+        self.track['rotation'][4] *= -1  # Equivalent orientation in the opposite quaternion hemisphere.
+        display = interpolate_object_gaps(self.track)
+
+        self.assertIsNone(frame_at(self.row, display, 2))
+        self.assertEqual(frame_at(self.row, display, 2 + 2/60), 2)
+        self.assertEqual(frame_at(self.row, display, 2 + 3/60), 3)
+        self.assertIsNone(frame_at(self.row, display, 2 + 5/60))
+        self.assertIsNone(frame_at(self.row, display, 2 + 6/60))
+        np.testing.assert_allclose(display['position'][1:5], [[0, 0, 0], [1, 2, 3], [2, 4, 6], [3, 6, 9]])
+        angles = Rotation.from_quat(display['rotation'][1:5]).as_euler('xyz', degrees=True)
+        np.testing.assert_allclose(angles[:, 2], [0, 30, 60, 90], atol=1e-7)
+        np.testing.assert_array_equal(self.track['valid'], [False, True, False, False, True, False])
+        np.testing.assert_array_equal(self.track['position'][2:4], np.zeros((2, 3)))
+        np.testing.assert_array_equal(display['rotation'][[1, 4]], self.track['rotation'][[1, 4]])
+
+    def test_single_observation_does_not_fill_gaps(self):
+        self.track['valid'][:] = [False, False, True, False, False, False]
+        self.assertIs(interpolate_object_gaps(self.track), self.track)
 
     def test_second_incomplete_object_cannot_replace_first(self):
         with TemporaryDirectory() as folder:

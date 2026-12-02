@@ -496,9 +496,11 @@ Python before publishing it under `third_party/MoSE3`. Keep source setup outside
 `install.cmd` and `update.cmd`. Model Manager handles weights and configuration.
 Use **Track > object context menu > Export Object FBX…**. The shared worker uses
 Blender to export the complete viewport primitive mesh and its committed world
-poses, including saved offsets and active Rod hand fitting. The export holds
-poses through tracking gaps, retains the object's frame rate and publishes
-the file only after Blender finishes. Check mesh dimensions and transforms
+poses, including saved offsets and active Rod hand fitting. The display
+track interpolates 3D position and rotation across internal tracking gaps
+after any Rod fit. Automatic contacts use the original observations. FBX
+shares the interpolated track, holds edge poses outside that interval and
+retains the object's frame rate. Publish the file only after Blender finishes. Check mesh dimensions and transforms
 after reimport. See [Object Tracking](USER_GUIDE.md#object-tracking).
 
 Contact correction v9 joins free-foot transitions to the final planned root

@@ -23,7 +23,8 @@ def payload(row, track, alignment):
     available = np.flatnonzero(track['valid'])
     if not len(available):
         raise ValueError('This object has no tracked frames to export.')
-    # FBX mesh visibility is not portable. Preserve timing with a held pose.
+    # Internal gaps were filled by the display track. Hold its edge poses where
+    # the viewport hides the object because FBX visibility is not portable.
     frames = np.maximum(0, np.searchsorted(available, np.arange(len(track['valid'])), side='right')-1)
     poses = [pose_at(track, int(i), row['offset'], alignment) for i in available]
     centers, rotations, sizes = map(np.asarray, zip(*poses))
