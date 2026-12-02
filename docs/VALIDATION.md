@@ -2,6 +2,19 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Timeline trim shortcuts on Windows (2026-12-03)
+
+- Qt keyboard checks covered all four shortcuts, per-edge reset, inclusive
+  end selection, and focus in a text field. The trim stayed intact while a job
+  was active or no video was loaded.
+- At 120 fps, a keyboard trim retained the 16-frame minimum and selected the
+  correct source timestamps with a nonzero offset. Both Video track handles
+  still worked by mouse at that rate.
+- The 34-test regression run covered playback, video and audio trim boundaries,
+  Original FPS, and timeline contacts. An existing Windows installation copy
+  ran `update.cmd` and retained its model and project fixtures and installed
+  MoSE3 source.
+
 ## Video trim bounds and source audio
 
 - Windows checks covered MP4 and MKV with audio extending past the video,

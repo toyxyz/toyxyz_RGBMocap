@@ -486,6 +486,12 @@ for RIFE. MAMMA keeps a common 30 fps grid for mixed camera rates. See
 5. Edit the fixed foot and hand tracks or expand **Body** to edit its 12 regions, then **Apply Correction**. Pending changes are not applied until then; stale corrected export is blocked. Applying also refreshes linked retargeted characters. Correction and preview do not require fresh AI inference.
 6. Open **File > Export...** and select FBX, BVH or Blender. Use **Export scope** to choose the current take, all takes for checked people, or individual takes through **Choose takes…**. A blocked export lists each affected person and frame range with the cause and next action. FBX and BVH save separate files for separate takes. Blender can also combine the selected takes in one file; MAMMA whole-scene export keeps the original timeline and all calibrated cameras. The BVH profile renames joints in the exported copy when Biped is selected. An optional leading reference frame shifts the exported motion by one frame and follows the FBX A/T reference-pose choice. Character exports have their own FBX/VMD dialog.
 
+Trim shortcuts use the same boundary clamp as the Video track handles. `[` sets
+the start and `]` includes the playhead frame as the end, so the internal
+exclusive end is one frame after the playhead. `Alt+[` and `Alt+]` restore the
+corresponding timeline edge. Keep the minimum duration and the conversion from
+selected frame bounds to source timestamps. See [timeline trimming](USER_GUIDE.md#trim-the-clip-from-the-timeline).
+
 See [the full workflow and controls](USER_GUIDE.md#start-here). Do not confuse viewport toggles, automatic detection and applied motion corrections. No general scene geometry or collision reconstruction is implied.
 
 **Object tracking and object FBX export are experimental and may be removed

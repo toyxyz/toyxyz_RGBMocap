@@ -562,8 +562,9 @@ For ExMR, FlowHMR and GVHMR:
 
 1. Choose an **AI Motion Model**, then **File → Open Video**, or drop a video
    into the workspace.
-2. Optionally trim the timeline's **Video** track by dragging its ends. Both
-   visible endpoints are included. The video track sets the range even when
+2. Optionally [trim the **Video** track](#trim-the-clip-from-the-timeline)
+   by dragging its edges or pressing `[` and `]` at the playhead. Both visible
+   endpoints are included. The video track sets the range even when
    the source audio begins earlier or continues after the last video frame.
 3. Use **Model Manager** to prepare the selected model's files.
 4. For ExMR/FlowHMR/GVHMR with several people, use **Find person** and check
@@ -610,6 +611,21 @@ Optional GVHMR refinement/add-ons use their existing separate workers.
 Automatic can overlap bounded CPU image preparation with GPU work when CPU/RAM
 headroom permits; Low Memory disables that prefetch. For measured worker-startup
 and feature-stage gains, see [resource modes and optimizations](PERFORMANCE.md).
+
+### Trim the clip from the timeline
+
+Move the playhead to the frame you want. Press `[` to set the start or `]`
+to set the end. The end includes the frame under the playhead. You can also
+set either boundary by dragging the edge of the **Video** track.
+
+Use `Alt+[` to restore the first frame on the timeline and `Alt+]` to restore
+the last frame. Each shortcut keeps the opposite boundary. **Reset Trim**
+restores both. Keyboard trimming pauses playback and keeps the playhead in place.
+
+The minimum trim length is four frames on a 30 fps timeline, eight at 60 fps
+and sixteen at 120 fps. If a requested trim would be shorter, the app limits
+how far the selected boundary can move. Playback and reconstruction use this
+range, and the input video stays intact.
 
 ### Appearance
 
@@ -1187,7 +1203,7 @@ Inspect the roll from the side with **Lock** on.
 | **Timeline ruler / blue frame box** | Click or drag to seek. Track editing does not seek. Wheel zooms; middle drag or Shift+wheel pans. |
 | **Playback / frame number / speed** | Space plays/pauses; arrows step one frame, Shift+arrows one second. Enter a frame number to jump. Playback plays the video's audio when available. MAMMA uses the selected camera's audio. Playback speed affects preview only. |
 | **Loop** | Repeat the trimmed clip by default. Turn Loop off to play once and hold the last frame. Press Play after it stops to restart the clip. |
-| **Trim shortcuts** | `[` sets the start at the current frame. `]` sets the inclusive end. `Alt+[` restores the start of the source clip; `Alt+]` restores its end. Each reset keeps the other edge. |
+| **Trim shortcuts** | `[` sets the start at the current frame. `]` sets the inclusive end. `Alt+[` and `Alt+]` reset their respective edges to the first or last frame on the timeline. |
 | **Timeline Frame All / Reset Trim** | Fit the full timeline / restore the full clip range. |
 
 ExMR/FlowHMR/GVHMR process checked people independently; MAMMA and PromptHMR

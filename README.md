@@ -205,6 +205,8 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 1. Select an AI model and prepare its files in **Model Manager**, then use
    **File > Open Video**. For MAMMA, select it before opening synchronized camera
    videos; thumbnails switch the preview and one timeline trim applies to all views.
+   Press `[` or `]` at the playhead to set the trim start or inclusive end.
+   `Alt+[` and `Alt+]` reset each edge. [Timeline trimming](docs/USER_GUIDE.md#trim-the-clip-from-the-timeline)
 2. For ExMR, FlowHMR or GVHMR, optionally use **Find person** to select people.
    Choose **Default** or use [SAM 3.1](docs/models/SAM31.md#track-people) for
    text prompts and click selection.
