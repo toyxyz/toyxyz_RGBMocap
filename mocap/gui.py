@@ -14,9 +14,10 @@ import traceback
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QProcess, QProcessEnvironment, QTimer, Qt, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QShortcut, QTextOption
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
     QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QAbstractItemView, QSplitter, QTabBar, QTableWidget, QTableWidgetItem, QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
+    QAbstractItemView, QLineEdit, QPlainTextEdit, QSplitter, QTabBar, QTableWidget, QTableWidgetItem,
+    QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 
 from .models import MODELS_LIST, import_body_model, missing, ready
 from .paths import ROOT, PROJECTS, worker_command
@@ -667,7 +668,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                             ("Shift+Left", lambda: self.step_frames(-round(self.info['fps']) if self.info else -30)),
                             ("Shift+Right", lambda: self.step_frames(round(self.info['fps']) if self.info else 30)),
                             ("Home", lambda: self.step_frames(-self.slider.maximum())),
-                            ("End", lambda: self.step_frames(self.slider.maximum()))]:
+                            ("End", lambda: self.step_frames(self.slider.maximum())),
+                            ("[", lambda: self.trim_at_playhead('in')),
+                            ("]", lambda: self.trim_at_playhead('out')),
+                            ("Alt+[", lambda: self.trim_at_playhead('in', reset=True)),
+                            ("Alt+]", lambda: self.trim_at_playhead('out', reset=True))]:
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(action)
             self.shortcuts.append(shortcut)
@@ -1264,6 +1269,17 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.play_button.setIcon(self.pause_icon if playing else self.play_icon)
         self.play_button.setToolTip(tooltip_text(label + " (Space)"))
         self.play_button.setAccessibleName(label)
+
+    def trim_at_playhead(self, edge, *, reset=False):
+        focus = QApplication.focusWidget()
+        if (not self.info or not self.slider.trim_enabled
+                or isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))):
+            return
+        self.stop_playback()
+        frame = self.slider.value()
+        if reset:
+            frame = self.slider.minimum() if edge == 'in' else self.slider.maximum()
+        self.slider.set_trim_edge(edge, frame)
 
     def step_frames(self, amount):
         self.stop_playback()

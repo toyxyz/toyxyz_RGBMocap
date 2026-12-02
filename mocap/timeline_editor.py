@@ -93,12 +93,14 @@ class TimelineSlider(FootLockEditor,QSlider):
         distance, name = min(edges, default=(float("inf"), None))
         return name if distance <= ui_px(8) else None
 
-    def _drag_trim(self, event):
-        frame = self._position(event)
-        if self._trim_drag == "in":
+    def set_trim_edge(self, edge, frame):
+        if edge == "in":
             self.set_clip(min(frame, self.clip_out - self.minimum_clip_frames()), self.clip_out)
         else:
             self.set_clip(self.clip_in, max(frame + 1, self.clip_in + self.minimum_clip_frames()))
+
+    def _drag_trim(self, event):
+        self.set_trim_edge(self._trim_drag, self._position(event))
         self.setValue(self.clip_in if self._trim_drag == "in" else self.clip_out - 1)
 
     def span(self):
