@@ -23,7 +23,7 @@ and [model guides](models/README.md) for setup and required files.
 | `exmr` | Static or moving camera, smoothing and motion correction. |
 | `flowhmr` | Static or moving camera, automatic or explicit camera sampling, Fast SAM and HaMeR finger refinement. |
 | `gvhmr` | Fixed camera, with optional HTD, FootMR and HandFlow. |
-| `gemx` | Native SOMA reconstruction and motion correction in the dedicated runtime. |
+| `gemx` | Native SOMA reconstruction and motion correction in the dedicated runtime. `--gemx-smoothing off`, `weak`, `normal` or `strong` sets optional body motion smoothing; off by default. |
 | `prompthmr` | People count, interaction, camera mode and `--gravity spec` or `--gravity geocalib`. Moving camera requires the optional camera runtime. |
 | `mamma` | Synchronized camera views with repeated `--camera-video`. Supply saved camera calibration with `--calibration`, or use automatic alignment. |
 

@@ -1027,7 +1027,7 @@ selected result is missing, reconstruct it; the app reports it as unavailable.
 and the next app launch. The confirmation window lists GVHMR's **HTD Refine**,
 **FootMR** and **HandFlow**, FlowHMR's sampling, Fast SAM and HaMeR options, ExMR's
 camera and smoothing, both models' **Refine Camera Rotation**, PromptHMR's camera
-and interaction, **VGGT-Ω OPT** for FlowHMR and MAMMA, correction mode and locks,
+and interaction, GEM-X's **Smoothing**, **VGGT-Ω OPT** for FlowHMR and MAMMA, correction mode and locks,
 **Track Face** and **Resource Mode**.
 The saved **Automatic** or **Low Memory** mode applies to new MAMMA inputs too.
 Project data such as trim, floor height, pelvis offset, people counts and MAMMA
@@ -1044,6 +1044,7 @@ line and Console report the result.
 | **FlowHMR / ExMR → Refine Camera Rotation** | Optional background refinement of the saved moving-camera display track. Default off. Validates small rotation corrections; unreliable samples retain the original. No motion re-inference. |
 | **ExMR → Camera** | Static Camera for a camera that stays still without zooming; Moving Camera / SimpleVO when it moves. |
 | **ExMR → Smooth Motion** | Reduce small changes between frames. Off keeps the unsmoothed result. |
+| **GEM-X → Smoothing** | Default Off. Weak, Normal or Strong reduces frame-to-frame jitter in the GEM-X body motion, mainly shaking legs and feet, before Motion Correction. Root height is kept. Stronger settings can turn short seated contacts into knee contacts. See the [GEM-X guide](models/GEMX.md#smoothing). |
 | **FlowHMR → Fast SAM** | Speed up body/hand image processing with the same model files. Small numerical differences can affect motion and automatic contacts. |
 | **FlowHMR → Fast SAM Acceleration** | Three default-on switches: **Adaptive Batching**, **GPU Hand Crops** and **4-Frame Hand Sampling**. Automatic selects 1, 2, 4, 8 or 16 spatial frames; Low Memory or disabling batching uses one. Four-frame hand sampling interpolates intermediate hand features: faster with less VRAM, but finger accuracy, body/wrist motion and contacts can change. Off uses every hand frame. Used only with Fast SAM, on Reconstruct 3D. Tooltips and the [FlowHMR guide](models/FLOWHMR.md#controls) explain measurements and differences. Query size, hand interval, batch selection and OOM retries appear in Console and CMD. |
 | **FlowHMR → HaMeR Finger Refinement** | Default off. Aims to improve finger tracking accuracy with every-frame HaMeR inference using ExMR crops and Gaussian rotation smoothing, preserving FlowHMR body/wrists/trajectory. Enables and locks Fast SAM and 4-Frame Hand Sampling while on. Slower and may still jitter; this is not ExMR learned HandMR inference. Prepare shared HaMeR/MANO files in Model Manager. Uses the existing ExMR runtime from install.cmd. Reconstruct 3D after changing it. |

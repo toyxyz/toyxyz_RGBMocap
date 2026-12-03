@@ -62,6 +62,32 @@ tracking, Camera Preview and separate EgoHand inference are unavailable for
 GEM-X. The camera setup estimates motion scale and placement. Overlap or an unclear subject can
 affect automatic selection.
 
+### Smoothing
+
+GEM-X body motion can shake from frame to frame, most visibly in the legs and
+feet during floor work. **GEM-X Settings → Smoothing** filters the inferred
+motion before the SOMA bones and surface are evaluated, so the preview,
+Motion Correction and every export use the same smoothed motion.
+
+| Smoothing | Effect |
+| --- | --- |
+| **Off** (default) | Keeps the GEM-X result unchanged. |
+| **Weak** | Removes most small jitter. Pose changes stay around 1 cm on average. |
+| **Normal** | Steadier legs and feet. |
+| **Strong** | Steadiest legs; slow movements are rounded more. |
+
+Rotations are filtered per joint. The legs, pelvis orientation and horizontal
+root travel follow slow or still motion closely and fast motion lightly, in
+both time directions so nothing lags. The spine, arms, hands and head get a
+light filter so quick arm accents remain. Root height is not filtered. Body
+proportions are kept. Smoothing applies the next time you run
+**Reconstruct 3D**; the CLI option is `--gemx-smoothing`.
+
+Smoothing changes which contacts the correction detects. Contacts usually
+become longer and steadier. In our tests, **Strong** sometimes turned a short
+seated contact into knee contacts, which left the pelvis higher. Check the
+**Body** track for seated poses and add a buttock or thigh interval if needed.
+
 ## Motion Correction
 
 **Enable Correction** selects the corrected result. New reconstructions run
