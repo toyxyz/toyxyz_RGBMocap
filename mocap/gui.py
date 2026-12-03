@@ -857,7 +857,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             if self.model_pages.widget(index).property("motion_tool") == tool.key:
                 self.model_pages.setCurrentIndex(index)
                 break
-        self.model_pages.setVisible(tool.key not in ('gvhmr', 'gemx'))
+        self.model_pages.setVisible(tool.key != 'gvhmr')
         self.htd_refine.setVisible(bool(tool.refinement))
         self.refine_description.setVisible(bool(tool.refinement))
         self.footmr_refine.setVisible(tool.key == "gvhmr")
@@ -1086,6 +1086,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             if (group/'prompthmr_pending.json').exists():
                 self.status.setText('PromptHMR publication is incomplete. Reconstruct again; previous projects were preserved.');return False
             self.restore_prompthmr_options(manifest.get('prompthmr_options',{}))
+        if manifest.get('pipeline',{}).get('model')=='gemx':
+            self.restore_gemx_options(manifest.get('gemx_options',{}))
         if manifest.get('pipeline',{}).get('model')=='mamma':
             group=(project/manifest.get('people_root','.')).resolve()
             if (group/'mamma_pending.json').exists():

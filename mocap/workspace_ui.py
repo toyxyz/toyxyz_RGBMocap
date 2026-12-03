@@ -585,6 +585,7 @@ def build_workspace(w):
     w.model_pages.addWidget(w.exmr_page)
     w.build_mamma_settings()
     w.build_prompthmr_settings()
+    w.build_gemx_settings()
     shared_settings=QWidget()
     settings = QVBoxLayout(shared_settings)
     settings.setContentsMargins(0, 0, 0, 0)

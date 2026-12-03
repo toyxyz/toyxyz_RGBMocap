@@ -1,6 +1,10 @@
 """Model-free tests for optional GEM-X body motion smoothing."""
 
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -95,6 +99,29 @@ class GemXSmoothingTest(unittest.TestCase):
             smooth_parameters(value, NAMES[:-1], 'normal', 30.)
         with self.assertRaises(KeyError):
             smooth_parameters(value, NAMES, 'off', 30.)
+
+    def test_cli_request_carries_smoothing_for_gemx_only(self):
+        from mocap.cli import parser
+        from mocap.offline_jobs import request_for
+
+        with TemporaryDirectory() as folder, \
+                patch('mocap.video.probe', return_value=dict(fps=30, frames=60, duration=2, width=1280, height=720)), \
+                patch('mocap.local_choices.saved', return_value=None), \
+                patch('mocap.cli_workflows.missing_models', return_value=[]):
+            path = Path(folder)
+            command = ['reconstruct', str(path / 'one.mp4'), '--model', 'gemx', '--project', str(path / 'scene')]
+            for flags, level in (([], 'off'), (['--gemx-smoothing', 'strong'], 'strong')):
+                args = parser().parse_args(command + flags)
+                job, *_ = request_for(args, args.video)
+                self.assertEqual(job['gemx_options'], {'smoothing': level})
+                json.dumps(job)
+            args = parser().parse_args(['reconstruct', str(path / 'one.mp4'), '--model', 'prompthmr', '--gemx-smoothing', 'weak'])
+            with self.assertRaisesRegex(ValueError, 'GEM-X'):
+                request_for(args, args.video)
+        from mocap.cli_workflows import stage_settings
+        args = parser().parse_args(['reconstruct', 'x.mp4', '--model', 'exmr', '--gemx-smoothing', 'weak'])
+        with self.assertRaisesRegex(ValueError, 'GEM-X'):
+            stage_settings(args, {}, False)
 
 
 if __name__ == '__main__':
