@@ -81,8 +81,19 @@ def evaluate(engine, parameters, project, torch, np):
     return vertical_offset
 
 
+def smooth(engine, parameters, level, torch):
+    """Optional temporal smoothing of the native parameters before geometry evaluation."""
+    from .gemx_smoothing import smooth_parameters
+
+    names = engine.body_model.runtime.public_joint_names[1:]
+    values = {key: value.numpy() for key, value in parameters.items()}
+    return {**parameters, **{key: torch.from_numpy(value) for key, value in
+                             smooth_parameters(values, names, level, FPS).items()}}
+
+
 def reconstruct(request, cfg):
     from .compute_policy import configure_worker_cpu, gpu_memory_fraction, retry_cuda
+    from .gemx_options import options as gemx_options
     from .memory_mode import effective_mode
     from .models import BY_KEY, missing
     from .paths import HOME
@@ -94,6 +105,7 @@ def reconstruct(request, cfg):
     if request.stat().st_size > 65536:
         raise ValueError('GEM-X request is too large.')
     job = json.loads(request.read_text(encoding='utf-8'))
+    options = gemx_options(job.get('gemx_options'))
     root = Path(job['root']).resolve()
     video = Path(job['video']).resolve(strict=True)
     start, end = float(job['start']), float(job['end'])
@@ -213,7 +225,6 @@ def reconstruct(request, cfg):
             if value.shape != (1, length, width) or not torch.isfinite(value).all():
                 raise ValueError('Invalid native SOMA parameter: ' + key)
             parameters[key] = value[0].contiguous()
-        np.savez(project / PARAMETERS, **{key: value.numpy() for key, value in parameters.items()})
         gc.collect()
         torch.cuda.empty_cache()
         # Local asset aliases allow Model Manager's Use in Place for each file.
@@ -227,13 +238,17 @@ def reconstruct(request, cfg):
                 except OSError:
                     shutil.copyfile(models[key], destination)
             engine = MotionGeometry(str(assets), device='cuda', chunk_size=16)
+            if options['smoothing'] != 'off':
+                progress('Smoothing GEM-X body motion')
+                parameters = smooth(engine, parameters, options['smoothing'], torch)
             vertical_offset = evaluate(engine, parameters, project, torch, np)
+        np.savez(project / PARAMETERS, **{key: value.numpy() for key, value in parameters.items()})
         if any(file_stat(path) != stamp for path, stamp in inputs.items()):
             raise ValueError('Video or model files changed during inference. Previous results were preserved.')
         state = dict(version=1, source=source, start=start, end=end, fps=FPS, frames=length,
                      width=media['width'], height=media['height'], camera='static', stages={},
                      timeline=dict(start=start, step=1/FPS, frames=length),
-                     pipeline=dict(model='gemx', result='initial'), workspace_root='../../..')
+                     pipeline=dict(model='gemx', result='initial'), gemx_options=options, workspace_root='../../..')
         if interpolation:
             state['interpolation'] = interpolation
         atomic_json(project / 'project.json', state)
