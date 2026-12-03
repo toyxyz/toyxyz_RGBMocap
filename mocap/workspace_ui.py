@@ -201,6 +201,42 @@ def build_workspace(w):
     overlay.toggled.connect(toggle_overlay)
     w.video_overlay=overlay
     video_header.addWidget(overlay)
+    w.video_pixelate=QCheckBox("Pixelate")
+    w.video_pixelate.setChecked(w.video_view.obscure_video)
+    w.video_pixelate.setToolTip(tooltip_text('Display the video pixelated so screen recordings do not show the footage. Display only; nothing is changed on disk.'))
+    w.video_block_size=QSpinBox()
+    w.video_block_size.setRange(8,128)
+    w.video_block_size.setValue(w.video_view.pixel_block)
+    w.video_block_size.setToolTip(tooltip_text('Pixel block size in source pixels. Larger values hide more detail.'))
+    w.video_block_size.setEnabled(w.video_view.obscure_video)
+    w.video_hidden=QCheckBox("Hide video")
+    w.video_hidden.setChecked(w.video_view.hide_video)
+    w.video_hidden.setToolTip(tooltip_text('Replace the video with a privacy notice so screen recordings show nothing of the footage. Display only; nothing is changed on disk.'))
+    def apply_video_privacy():
+        mode='hidden' if w.video_hidden.isChecked() else ('pixelated' if w.video_pixelate.isChecked() else 'normal')
+        block=int(w.video_block_size.value())
+        for view in (w.video_view, getattr(getattr(w,'camera_tools',None),'canvas',None)):
+            if view is not None:
+                view.obscure_video=mode=='pixelated';view.hide_video=mode=='hidden';view.pixel_block=block;view._obscured_frame=None
+        from .resource_safety import update
+        try:update({'video_privacy':{'mode':mode,'block':block}})
+        except (OSError,ValueError):pass
+        w.video_view.update()
+    def toggle_pixelate(enabled):
+        if enabled and w.video_hidden.isChecked():
+            w.video_hidden.blockSignals(True);w.video_hidden.setChecked(False);w.video_hidden.blockSignals(False)
+        w.video_block_size.setEnabled(enabled)
+        apply_video_privacy()
+    def toggle_hidden(enabled):
+        if enabled and w.video_pixelate.isChecked():
+            w.video_pixelate.blockSignals(True);w.video_pixelate.setChecked(False);w.video_pixelate.blockSignals(False)
+        apply_video_privacy()
+    w.video_pixelate.toggled.connect(toggle_pixelate)
+    w.video_hidden.toggled.connect(toggle_hidden)
+    w.video_block_size.valueChanged.connect(apply_video_privacy)
+    video_header.addWidget(w.video_pixelate)
+    video_header.addWidget(w.video_block_size)
+    video_header.addWidget(w.video_hidden)
     from PySide6.QtWidgets import QStackedWidget
     camera_stack=QStackedWidget()
     motion_panel, motion_header = editor("3D Viewport", camera_stack)
