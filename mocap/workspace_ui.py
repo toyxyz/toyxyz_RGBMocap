@@ -203,7 +203,7 @@ def build_workspace(w):
     video_header.addWidget(overlay)
     w.video_pixelate=QCheckBox("Pixelate")
     w.video_pixelate.setChecked(w.video_view.obscure_video)
-    w.video_pixelate.setToolTip(tooltip_text('Display the video pixelated so screen recordings do not show the footage. Display only; nothing is changed on disk.'))
+    w.video_pixelate.setToolTip(tooltip_text('Pixelate the Movie Clip, Camera Preview and source thumbnails for screen capture.'))
     w.video_block_size=QSpinBox()
     w.video_block_size.setRange(8,128)
     w.video_block_size.setValue(w.video_view.pixel_block)
@@ -211,17 +211,20 @@ def build_workspace(w):
     w.video_block_size.setEnabled(w.video_view.obscure_video)
     w.video_hidden=QCheckBox("Hide video")
     w.video_hidden.setChecked(w.video_view.hide_video)
-    w.video_hidden.setToolTip(tooltip_text('Replace the video with a privacy notice so screen recordings show nothing of the footage. Display only; nothing is changed on disk.'))
+    w.video_hidden.setToolTip(tooltip_text('Hide source images in the Movie Clip, Camera Preview and thumbnail lists. Export Preview uses the original video and audio.'))
     def apply_video_privacy():
         mode='hidden' if w.video_hidden.isChecked() else ('pixelated' if w.video_pixelate.isChecked() else 'normal')
         block=int(w.video_block_size.value())
-        for view in (w.video_view, getattr(getattr(w,'camera_tools',None),'canvas',None)):
-            if view is not None:
-                view.obscure_video=mode=='pixelated';view.hide_video=mode=='hidden';view.pixel_block=block;view._obscured_frame=None
+        for view in (w.video_view, w.camera_tools.canvas):
+            view.obscure_video = mode == 'pixelated'
+            view.hide_video = mode == 'hidden'
+            view.pixel_block = block
+            view.update()
+        w.refresh_person_thumbnails()
+        w.refresh_mamma_thumbnails()
         from .resource_safety import update
         try:update({'video_privacy':{'mode':mode,'block':block}})
         except (OSError,ValueError):pass
-        w.video_view.update()
     def toggle_pixelate(enabled):
         if enabled and w.video_hidden.isChecked():
             w.video_hidden.blockSignals(True);w.video_hidden.setChecked(False);w.video_hidden.blockSignals(False)
@@ -859,7 +862,7 @@ def build_workspace(w):
     w.export_action = file_menu.addAction("Export...", w.save_fbx)
     w.export_action.setToolTip(tooltip_text('Export the displayed motion as FBX, BVH or a portable Blender project. Choose the current take or all takes of checked people when available. MAMMA also offers a whole-scene Blender bundle.'))
     w.export_preview_action = file_menu.addAction('Export Preview...', w.save_preview)
-    w.export_preview_action.setToolTip(tooltip_text('Save the selected input video beside the current 3D viewport as MP4 over the timeline trim. Keeps the current view, visible people/characters and viewport overlays. Includes source audio when available.'))
+    w.export_preview_action.setToolTip(tooltip_text('Save the original input video beside the current 3D viewport as MP4 over the timeline trim. Keeps the current view, visible people/characters and viewport overlays. Includes source audio when available.'))
     w.export_preview_action.setEnabled(False)
     file_menu.addAction("Open Project Folder", w.open_folder)
     file_menu.addSeparator()

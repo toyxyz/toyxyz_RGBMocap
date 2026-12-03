@@ -1197,7 +1197,7 @@ Inspect the roll from the side with **Lock** on.
 | **Rename... / color square** | Right-click a row to rename it; click its square to change display color. The name is also used for FBX filenames and rig names. |
 | **Take selector** | Switch between a person's saved frame ranges. Each row shows whether the chosen motion result is ready or needs work. Long tracking gaps can create separate takes, and reconstructing a different trim can save an overlapping range. |
 | **Overlays / Bone Overlay** | Show video observations / source export bones. Bone Overlay is drawn above source meshes and imported characters. Display only. |
-| **Pixelate / Hide video** | Pixelate displays the footage blurred with an adjustable block size; Hide video replaces it with a centered privacy notice. Display only; nothing is changed on disk, and your choice is remembered between sessions. |
+| **Pixelate / Hide video** | Pixelate uses adjustable blocks in the Movie Clip, Camera Preview and source thumbnails. Hide video shows a notice and removes the thumbnails. The display choice is remembered locally. |
 | **View direction / Frame All** | Choose a camera direction / fit visible people in the 3D view. Left drag orbits, middle/right drag pans, wheel zooms. |
 | **Floor Grid / Correction Floor** | Show the gray zero-height reference grid / orange correction floor preview. Neither applies correction. |
 | **Motion Path / Follow Actor** | Show the person's path / move the viewing camera with the person. |
@@ -1208,6 +1208,11 @@ Inspect the roll from the side with **Lock** on.
 | **Loop** | Repeat the trimmed clip by default. Turn Loop off to play once and hold the last frame. Press Play after it stops to restart the clip. |
 | **Trim shortcuts** | `[` sets the start at the current frame. `]` sets the inclusive end. `Alt+[` and `Alt+]` reset their respective edges to the first or last frame on the timeline. |
 | **Timeline Frame All / Reset Trim** | Fit the full timeline / restore the full clip range. |
+
+For screen recording, these privacy controls cover the workspace views and
+thumbnails. Tools that need points on the source image, such as the SAM 3.1
+prompt dialog, can still show the original. **Export Preview** includes the
+original video and available source audio.
 
 ExMR/FlowHMR/GVHMR process checked people independently; MAMMA and PromptHMR
 reconstruct people together from their respective inputs. Results are shown in a shared scene.

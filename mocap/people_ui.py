@@ -8,13 +8,14 @@ from collections import OrderedDict
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QSize, QRect, Signal, QPersistentModelIndex, QEvent
-from PySide6.QtGui import QColor, QIcon, QPixmap, QPainter, QPen
+from PySide6.QtGui import QColor, QPixmap, QPainter, QPen
 from PySide6.QtWidgets import (QWidget,QFrame,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
     QListWidget,QListWidgetItem,QColorDialog,QComboBox,QFileDialog,QTabWidget,QCheckBox,
     QStyledItemDelegate,QStyleOptionViewItem,QToolTip,QStyle,QMenu,QInputDialog,QMessageBox,QLayout)
 
 from .people_store import load_people,save_people,root_for,safe_child,DEFAULT_COLOR
 
+PERSON_THUMBNAIL_ROLE = Qt.UserRole + 2
 
 PEOPLE_HELP = (
     'Reconstruct 3D automatically tracks one person. For several people or a specific person, '
@@ -483,7 +484,7 @@ class PeopleWorkspace:
                 item.setData(Qt.UserRole+1,person['color'])
                 item.setFlags(item.flags()|Qt.ItemIsUserCheckable)
                 item.setCheckState(Qt.Checked if person.get('checked') else Qt.Unchecked)
-                item.setIcon(self.person_icon(person))
+                self.set_person_thumbnail(item, self.person_thumbnail(person))
                 item.setToolTip(tooltip_text(f"{person['name']} | {person['observations']} observed frames\nCheck to reconstruct and show; select to edit. Right-click to rename."))
                 self.people_list.addItem(item)
                 if person['id']==ident:self.people_list.setCurrentItem(item)
@@ -532,8 +533,7 @@ class PeopleWorkspace:
             item.setData(Qt.UserRole,1);item.setData(Qt.UserRole+1,person['color'])
             item.setFlags(item.flags()|Qt.ItemIsUserCheckable)
             item.setCheckState(Qt.Checked if person['checked'] else Qt.Unchecked)
-            thumbnail=person.get('thumbnail')
-            item.setIcon(QIcon(QPixmap.fromImage(thumbnail)) if thumbnail is not None else QIcon())
+            self.set_person_thumbnail(item, person.get('thumbnail'))
             count=person.get('observations',0)
             item.setToolTip(tooltip_text(f"{person['name']} | GEM-X primary person\nCheck to show in the viewport." if self.model_choice.currentData()=='gemx' else
                 f"{person['name']} | Automatic single-person target | {count} observed frames\n"
@@ -577,7 +577,22 @@ class PeopleWorkspace:
             self.reset_people()
             self.set_people_note('Tracking failed.' if self.failed else 'Tracking cancelled.')
 
-    def person_icon(self,person):
+    def set_person_thumbnail(self, item, image):
+        item.setData(PERSON_THUMBNAIL_ROLE, image)
+        item.setIcon(self.video_view.thumbnail_icon(image))
+
+    def refresh_person_thumbnails(self):
+        blocked = self.people_list.blockSignals(True)
+        try:
+            for index in range(self.people_list.count()):
+                item = self.people_list.item(index)
+                image = item.data(PERSON_THUMBNAIL_ROLE)
+                if image is not None:
+                    item.setIcon(self.video_view.thumbnail_icon(image))
+        finally:
+            self.people_list.blockSignals(blocked)
+
+    def person_thumbnail(self,person):
         pixmap=QPixmap(40,56);pixmap.fill(Qt.transparent)
         painter=QPainter(pixmap)
         thumbnail=safe_child(self.people_root,person['preview'])/'thumbnail.png'
@@ -585,7 +600,7 @@ class PeopleWorkspace:
             image=QPixmap(str(thumbnail)).scaled(40,56,Qt.KeepAspectRatio,Qt.SmoothTransformation)
             painter.drawPixmap((40-image.width())//2,(56-image.height())//2,image)
         painter.end()
-        return QIcon(pixmap)
+        return pixmap.toImage()
 
     def checked_people(self):
         if self.people_state:return [p for p in self.people_state['people'] if p.get('checked')]

@@ -6,7 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import Qt, QPointF, QRectF, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 from .video_preview import PreviewDecoder
 from .video import frame_at_time
@@ -45,7 +45,7 @@ class VideoView(QWidget):
         self.show_observations = True
         self.obscure_video, self.hide_video, self.pixel_block = self.privacy_settings()
         self._obscured_frame = None
-        self._obscured_block = None
+        self._obscured_key = None
         self.projected_overlay = None
         self.actor_color = None
         self.zoom = 1.0
@@ -55,12 +55,27 @@ class VideoView(QWidget):
     @staticmethod
     def privacy_settings():
         from .local_choices import saved
-        value = saved('video_privacy') or {}
+        value = saved('video_privacy')
+        if not isinstance(value, dict):
+            return False, False, 24
         mode = value.get('mode', 'normal')
         block = value.get('block', 24)
         if not isinstance(block, int) or not 8 <= block <= 128:
             block = 24
         return mode == 'pixelated', mode == 'hidden', block
+
+    def pixelated_image(self, image):
+        block = self.pixel_block
+        small = image.scaled(max(1, image.width()//block), max(1, image.height()//block),
+                             Qt.IgnoreAspectRatio, Qt.FastTransformation)
+        return small.scaled(image.size(), Qt.IgnoreAspectRatio, Qt.FastTransformation)
+
+    def thumbnail_icon(self, image):
+        if image is None or image.isNull() or self.hide_video:
+            return QIcon()
+        if self.obscure_video:
+            image = self.pixelated_image(image)
+        return QIcon(QPixmap.fromImage(image))
 
     def reset_view(self):
         self.zoom = 1.0
@@ -207,7 +222,6 @@ class VideoView(QWidget):
                 self._present(index, image)
 
     def set_external_frame(self,image):
-        self._obscured_frame=None
         if image is None:
             if not self.external_mode:return
             self.external_mode=False
@@ -223,7 +237,6 @@ class VideoView(QWidget):
     def _present(self, index, image):
         if self.external_mode:return
         self.index, self.frame = (self.timeline_requested_index if self.timeline_fps else index), image
-        self._obscured_frame = None
         self.update()
         self.frame_presented.emit(self.index)
 
@@ -267,14 +280,14 @@ class VideoView(QWidget):
             painter.translate(rect.center());painter.rotate(angle);rect=QRectF(-w*ratio/2,-h*ratio/2,w*ratio,h*ratio)
         else:ratio = rect.width() / self.source_size[0]
         offset_x, offset_y = rect.x(), rect.y()
-        frame=self.frame
+        frame = self.frame
         if self.obscure_video:
-            if self._obscured_frame is None or self._obscured_block!=self.pixel_block:
-                small=frame.scaled(max(1,frame.width()//self.pixel_block),max(1,frame.height()//self.pixel_block),Qt.IgnoreAspectRatio,Qt.FastTransformation)
-                self._obscured_frame=small.scaled(frame.size(),Qt.IgnoreAspectRatio,Qt.FastTransformation)
-                self._obscured_block=self.pixel_block
-            frame=self._obscured_frame
-        painter.drawImage(rect,frame)
+            key = (frame.cacheKey(), self.pixel_block)
+            if self._obscured_frame is None or self._obscured_key != key:
+                self._obscured_frame = self.pixelated_image(frame)
+                self._obscured_key = key
+            frame = self._obscured_frame
+        painter.drawImage(rect, frame)
         if self.show_observations and self.boxes is not None and self.index < len(self.boxes):
             box = self.boxes[self.index]
             seen = bool(self.observed[self.index])

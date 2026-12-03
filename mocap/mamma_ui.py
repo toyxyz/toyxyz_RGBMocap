@@ -5,7 +5,7 @@ import math
 import cv2
 from .theme import set_appearance_style
 from PySide6.QtCore import Qt, QSize, QThread, Signal
-from PySide6.QtGui import QImage, QPixmap, QIcon
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (QWidget,QVBoxLayout,QGridLayout,QScrollArea,QToolButton,
     QComboBox,QLabel,QPushButton,QFileDialog,QSizePolicy,QSpinBox,QDoubleSpinBox,QCheckBox)
 from .mamma_inputs import video_paths, common_media, read_calibration, match_calibration, resolved_entries
@@ -34,6 +34,10 @@ def saved_camera_preview(root, project, state, entry):
 
 
 class CameraThumbnail(QToolButton):
+    def __init__(self, source_thumbnail=None):
+        super().__init__()
+        self.source_thumbnail = source_thumbnail
+
     def minimumSizeHint(self):return QSize(48,88)
     def sizeHint(self):return QSize(100,88)
     def resizeEvent(self,event):
@@ -120,6 +124,10 @@ class MammaWorkspace:
         self.mamma_thumbnails.setWidget(inner);self.mamma_thumbnails.hide()
         parent_layout.addWidget(self.mamma_thumbnails)
         self.mamma_thumbnail_buttons=[]
+
+    def refresh_mamma_thumbnails(self):
+        for button in self.mamma_thumbnail_buttons:
+            button.setIcon(self.video_view.thumbnail_icon(button.source_thumbnail))
 
     def build_mamma_settings(self):
         page=QWidget();page.setProperty('motion_tool','mamma')
@@ -259,9 +267,8 @@ class MammaWorkspace:
             if widget:widget.deleteLater()
         self.mamma_thumbnail_buttons=[]
         for i,(entry,path,image) in enumerate(zip(entries,thumbnail_paths,thumbnails)):
-            button=CameraThumbnail();button.setCheckable(True);button.setAutoExclusive(True)
+            button=CameraThumbnail(image);button.setCheckable(True);button.setAutoExclusive(True)
             button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-            if image is not None:button.setIcon(QIcon(QPixmap.fromImage(image)))
             button.setIconSize(QSize(100,48));button.setText(str(i+1));button.setMinimumWidth(0)
             button.setFixedHeight(88);button.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
             detail=str(path) if path is not None else 'Camera video unavailable'
@@ -269,6 +276,7 @@ class MammaWorkspace:
             button.setStyleSheet('QToolButton{background:#303030;border:1px solid #555;padding:3px;color:#ddd}QToolButton:checked{border:2px solid #8ac1ff;background:#385571}')
             button.clicked.connect(lambda checked=False,i=i:self.select_mamma_camera(i))
             self.mamma_thumbnail_grid.addWidget(button,i//4,i%4);self.mamma_thumbnail_buttons.append(button)
+        self.refresh_mamma_thumbnails()
         self.mamma_thumbnails.setFixedHeight(min(220,8+math.ceil(len(entries)/4)*92))
         self.mamma_thumbnails.setVisible(len(entries)>1)
         if restore:

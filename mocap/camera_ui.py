@@ -107,6 +107,8 @@ class CameraCanvas(VideoView):
         self.frame=source.frame;self.source_size=source.source_size;self.index=source.index;self.update();source.update()
     def paintEvent(self,event):
         super().paintEvent(event)
+        if self.hide_video:
+            return
         painter=QPainter(self);painter.setRenderHint(QPainter.Antialiasing)
         self.tools.paint_overlay(painter,self.image_rect(),self.tools.w.motion_view.show_bones,labels=True)
 
