@@ -558,6 +558,10 @@ See [the sample previews and measurements](USER_GUIDE.md#treadmill-and-walking-p
 
 ### Preview-video export
 
+**Pixelate / Hide video** applies only when drawing workspace previews and
+source thumbnails. Keep the decoded frames unchanged for **Find person**,
+object tracking, 3D reconstruction and preview export.
+
 **File > Export Preview...** saves one MP4 pairing the selected input-camera
 video with the actual current 3D viewport over the timeline trim. Preserve the
 user's camera/framing, visibility, overlays and Follow Actor choice. The output uses timeline FPS and selected-source audio when present;
