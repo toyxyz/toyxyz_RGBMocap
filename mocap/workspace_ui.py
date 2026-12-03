@@ -792,6 +792,28 @@ def build_workspace(w):
 
     file_menu = w.menuBar().addMenu("File")
     w.open_actions = [file_menu.addAction("Open Video...", w.choose_video), file_menu.addAction("Open Project...", w.choose_project)]
+    w.recent_projects_menu=file_menu.addMenu("Open Recent Projects")
+    def refresh_recent_projects():
+        from pathlib import Path
+        from .project_workspace import root_for
+        from .recent_projects import recent
+        menu=w.recent_projects_menu
+        menu.clear()
+        rows=[]
+        for p in recent():
+            try:
+                q=Path(p).resolve()
+                if q.is_dir() and root_for(q)==q:rows.append(q)
+            except (OSError,ValueError,KeyError):continue
+        if not rows:
+            action=menu.addAction('No recent projects')
+            action.setEnabled(False)
+            return
+        for path in rows:
+            action=menu.addAction(path.name)
+            action.setToolTip(str(path))
+            action.triggered.connect(lambda _checked=False, p=path: w.open_project_file(str(p/'project.json')))
+    w.recent_projects_menu.aboutToShow.connect(refresh_recent_projects)
     w.import_character_action=file_menu.addAction('Import Character...',w.choose_character)
     w.import_character_action.setToolTip('Import a Mixamo FBX, VRM or PMX humanoid. Right-click its People row to retarget a source person.')
     w.save_project_action = file_menu.addAction('Save Project As...', w.save_project_as)
