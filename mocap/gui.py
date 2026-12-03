@@ -1050,6 +1050,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.open_project_file(name)
 
     def open_project_file(self, name):
+        if self.busy:
+            return
         from .project_workspace import read, root_for
         try:
             project=Path(name).parent.resolve()
@@ -1100,10 +1102,6 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         camera_background = self.camera_tools.background_options() if keep_current_options else {}
         self.camera_tools.restore_background(camera_background)
         self.workspace_project_loaded(project,manifest)
-        from .project_workspace import root_for
-        from .recent_projects import record
-        try:record(root_for(project, manifest))
-        except (OSError, ValueError, KeyError):pass
         from .project_storage import storage_root
         saved_root=storage_root(project,manifest)
         self.setWindowTitle('RGB MoCap | '+(saved_root.name if saved_root else 'Motion Workspace'))
@@ -1197,6 +1195,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.restore_track_face(workspace.get('track_face',False))
         else:
             self.update_face_overlay()
+        if not self._workspace_loading:
+            from .recent_projects import record
+            record(self.workspace_root)
         return True
 
     def seek(self, index):

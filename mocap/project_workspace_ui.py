@@ -366,6 +366,8 @@ class ModelWorkspace:
             if not self.switch_workspace_model(state['active_model'],opening=True):
                 return False
             self.restore_track_face(self.saved_track_face(state.get('view',{})))
+            from .recent_projects import record
+            record(root)
             return True
         except (OSError,ValueError,KeyError) as error:
             self.status.setText('Cannot open project: '+str(error));return False

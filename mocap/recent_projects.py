@@ -8,7 +8,25 @@ LIMIT = 10
 
 def recent():
     from .local_choices import saved
-    return [p for p in (saved(KEY) or []) if isinstance(p, str)]
+    rows = saved(KEY)
+    if not isinstance(rows, list):
+        return []
+    return [p for p in rows if isinstance(p, str) and p][:LIMIT]
+
+
+def available_projects():
+    from .project_workspace import model_project, read
+
+    projects = []
+    for path in recent():
+        try:
+            root = Path(path).resolve()
+            state = read(root)
+            model_project(root, state['active_model'], state)
+        except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+            continue
+        projects.append(root)
+    return projects
 
 
 def record(project):

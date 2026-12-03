@@ -583,7 +583,9 @@ To animate a character, follow [Character retargeting](#character-retargeting),
 then use **Export Character...** for FBX or, for PMX, VMD.
 
 **Open Project** restores saved results and settings. **Open Project Folder** opens
-their location. **Save Project As** (`Ctrl+Shift+S`) creates a new named project
+their location. **Open Recent Projects** reopens up to ten projects, including
+projects saved before reconstruction. The list is stored locally and available
+between processing jobs. **Save Project As** (`Ctrl+Shift+S`) creates a new named project
 folder at your chosen location and switches to that copy. It includes the video,
 motion, people and contact edits for every model, including all MAMMA input videos
 when present. Open its `project.json` to return to it. Each project manages

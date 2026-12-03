@@ -792,25 +792,22 @@ def build_workspace(w):
 
     file_menu = w.menuBar().addMenu("File")
     w.open_actions = [file_menu.addAction("Open Video...", w.choose_video), file_menu.addAction("Open Project...", w.choose_project)]
-    w.recent_projects_menu=file_menu.addMenu("Open Recent Projects")
+    w.recent_projects_menu = file_menu.addMenu("Open Recent Projects")
+    w.open_actions.append(w.recent_projects_menu.menuAction())
+    w.recent_projects_menu.setToolTipsVisible(True)
+
     def refresh_recent_projects():
-        from pathlib import Path
-        from .project_workspace import root_for
-        from .recent_projects import recent
-        menu=w.recent_projects_menu
+        from .recent_projects import available_projects
+
+        menu = w.recent_projects_menu
         menu.clear()
-        rows=[]
-        for p in recent():
-            try:
-                q=Path(p).resolve()
-                if q.is_dir() and root_for(q)==q:rows.append(q)
-            except (OSError,ValueError,KeyError):continue
+        rows = available_projects()
         if not rows:
-            action=menu.addAction('No recent projects')
+            action = menu.addAction('No recent projects')
             action.setEnabled(False)
             return
         for path in rows:
-            action=menu.addAction(path.name)
+            action = menu.addAction(path.name)
             action.setToolTip(str(path))
             action.triggered.connect(lambda _checked=False, p=path: w.open_project_file(str(p/'project.json')))
     w.recent_projects_menu.aboutToShow.connect(refresh_recent_projects)
