@@ -1354,9 +1354,9 @@ For the stock Unreal skeleton and optional skinned mesh, see [UE5 Mannequin FBX]
 For **FBX profile → Cascadeur (Quick Rigging)**, the included Blender runtime writes an FBX
 for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it.
 Native77 bones get Mixamo names (`LeftUpLeg` is the thigh, `LeftLeg` the shin). Each elbow
-bends about one axis: the twist moves to the upper arm, and every hand keeps its recorded
-position and rotation. The rest pose bends the elbows 20° on that axis so Quick Rigging builds
-the elbow hinge the motion uses. In Cascadeur, import the FBX as a model, load the template in
+and knee bends about one axis: the twist moves to the upper arm or thigh, and every hand and
+foot keeps its recorded position and rotation. The rest pose bends the elbows and knees 20° on
+that axis so Quick Rigging builds the hinges the motion uses. In Cascadeur, import the FBX as a model, load the template in
 the Quick Rigging Tool, generate the rig, then import the same FBX as animation. Cascadeur's
 automatic template choice does not recognise this skeleton; load the exported template.
 This profile replaces Maya compatibility and the leading reference frame.

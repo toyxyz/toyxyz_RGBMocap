@@ -1,9 +1,9 @@
 """Blender background pass: rewrite a source FBX for Cascadeur's Quick Rigging.
 
 - Native77 (GEM-X SOMA) bones get Mixamo names (LeftUpLeg is the thigh, LeftLeg the shin).
-- Each elbow becomes a pure hinge: the upper arm rolls about its own axis and the
-  forearm turns about one fixed axis. Elbow and hand keep their world transforms.
-- The rest pose bends each elbow on that axis, so Quick Rigging finds the hinge.
+- Each elbow and knee becomes a pure hinge: the upper bone rolls about its own axis and
+  the lower bone turns about one fixed axis. Joint and end bone keep their world transforms.
+- The rest pose bends each joint on that axis, so Quick Rigging finds the hinge.
 - No leaf bones. A .qrigcasc template that maps the skeleton is written beside the FBX.
 """
 
@@ -15,7 +15,8 @@ import sys
 import bpy
 import numpy as np
 
-REST_ELBOW_DEGREES = 20.0
+# (upper, lower, end, rest bend in degrees) per hinge joint, Mixamo names without the side.
+LIMBS = (('Arm', 'ForeArm', 'Hand', 20.0), ('UpLeg', 'Leg', 'Foot', 20.0))  # knees: 0° gave 19°, 10° gave 7°, 20° under 1.1° (GEM-X take)
 MIN_SIN = 0.2  # bends below asin(0.2) do not define a hinge
 
 NATIVE77 = {
@@ -73,11 +74,11 @@ def sample(arm, frames):
     return names, out
 
 
-def elbow_hinges(names, pose, sides):
-    """Mean bend axis of each elbow in its upper arm's frame (bone Y is the bone)."""
+def limb_hinges(names, pose, joints):
+    """Mean bend axis of each joint in its upper bone's frame (bone Y is the bone)."""
     hinges = {}
-    for side in sides:
-        u, l, h = (names.index(side + n) for n in ('Arm', 'ForeArm', 'Hand'))
+    for key, (u, l, h, _) in joints.items():
+        u, l, h = (names.index(n) for n in (u, l, h))
         normals = []
         for m in pose:
             d1 = m[l, :3, 3] - m[u, :3, 3]
@@ -87,25 +88,26 @@ def elbow_hinges(names, pose, sides):
             if np.linalg.norm(c) >= MIN_SIN:
                 normals.append(m[u, :3, :3].T @ (c / np.linalg.norm(c)))
         if not normals:
-            hinges[side] = None
+            hinges[key] = None
             continue
         n = np.mean(normals, axis=0)
         n[1] = 0.0  # perpendicular to the bone
-        hinges[side] = n / np.linalg.norm(n)
+        hinges[key] = n / np.linalg.norm(n)
     return hinges
 
 
-def bend_rest(arm, hinges):
-    """Turn each forearm subtree about the elbow by REST_ELBOW_DEGREES on its hinge."""
+def bend_rest(arm, joints, hinges):
+    """Turn each lower bone's subtree about its joint by the limb's rest bend on its hinge."""
     bpy.ops.object.mode_set(mode='EDIT')
     eb = arm.data.edit_bones
     from mathutils import Matrix
-    for side, h in hinges.items():
+    for key, h in hinges.items():
         if h is None:
             continue
-        upper, fore = eb[side + 'Arm'], eb[side + 'ForeArm']
+        u, l, _, degrees = joints[key]
+        upper, fore = eb[u], eb[l]
         axis = np.array(upper.matrix.to_3x3()) @ h
-        r = roll(axis, math.radians(REST_ELBOW_DEGREES))
+        r = roll(axis, math.radians(degrees))
         pivot = np.array(fore.head)
         t = np.eye(4); t[:3, :3] = r; t[:3, 3] = pivot - r @ pivot
         mt = Matrix(t.tolist())
@@ -121,14 +123,14 @@ def bend_rest(arm, hinges):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
-def pure_hinge(names, pose, rest, hinges):
-    """Rewrite upper arm and forearm so the elbow only turns about its hinge; hands keep their pose."""
+def pure_hinge(names, pose, rest, joints, hinges):
+    """Rewrite upper and lower bones so each joint only turns about its hinge; end bones keep their pose."""
     pose = pose.copy()
     report = {}
-    for side, h in hinges.items():
+    for key, h in hinges.items():
         if h is None:
             continue
-        u, l, hd = (names.index(side + n) for n in ('Arm', 'ForeArm', 'Hand'))
+        u, l, hd = (names.index(n) for n in joints[key][:3])
         rel_rest = rest[u, :3, :3].T @ rest[l, :3, :3]
         bend_rest_angle = signed_angle(rest[u, :3, 1], rest[l, :3, 1], rest[u, :3, :3] @ h)
         n_frames = len(pose)
@@ -158,7 +160,7 @@ def pure_hinge(names, pose, rest, hinges):
             hand_err = max(hand_err, float(np.linalg.norm(pose[i, l, :3, 3] + F2[:, 1] * length - pose[i, hd, :3, 3])))
             pose[i, u, :3, :3] = U2
             pose[i, l, :3, :3] = F2
-        report[side] = dict(wrist_shift_m=round(hand_err, 5))
+        report[key] = dict(end_shift_m=round(hand_err, 5))
     return pose, report
 
 
@@ -260,13 +262,15 @@ def export(work):
         for t, new in temp.items():
             bones[t].name = new
 
-    progress(1, 'Making elbows pure hinges')
+    progress(1, 'Making elbows and knees pure hinges')
     names, pose = sample(arm, frames)
-    sides = [s for s in ('Left', 'Right') if all(s + n in names for n in ('Arm', 'ForeArm', 'Hand'))]
-    hinges = elbow_hinges(names, pose, sides)
-    bend_rest(arm, hinges)
+    joints = {side + lower: (side + u, side + lower, side + e, deg)
+              for side in ('Left', 'Right') for u, lower, e, deg in LIMBS
+              if all(side + n in names for n in (u, lower, e))}
+    hinges = limb_hinges(names, pose, joints)
+    bend_rest(arm, joints, hinges)
     rest = np.array([np.array(arm.data.bones[n].matrix_local) for n in names])
-    pose, report = pure_hinge(names, pose, rest, hinges)
+    pose, report = pure_hinge(names, pose, rest, joints, hinges)
     write_keys(arm, names, pose, frames)
 
     progress(2, 'Writing Cascadeur FBX')
@@ -292,7 +296,7 @@ def export(work):
     progress(4, 'Cascadeur FBX written')
     (work / 'cascadeur.json').write_text(json.dumps(dict(
         hinges={k: (None if v is None else [round(float(x), 4) for x in v]) for k, v in hinges.items()},
-        wrist=report, bones=len(names), frames=len(frames))), encoding='utf-8')
+        ends=report, bones=len(names), frames=len(frames))), encoding='utf-8')
 
 
 if __name__ == '__main__':
