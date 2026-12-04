@@ -6,11 +6,13 @@ import tempfile
 import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtGui import QColor, QContextMenuEvent
+from PySide6.QtTest import QSignalSpy, QTest
+from PySide6.QtWidgets import QApplication, QMenu
 
 from mocap.foot_contacts import read_contact_edits, save_edit, timeline_timing
+from mocap.theme import theme_color
 from mocap.timeline_editor import TimelineSlider
 
 
@@ -18,6 +20,110 @@ APP = QApplication.instance() or QApplication([])
 
 
 class ContactTimelineTests(unittest.TestCase):
+    def choose_contact_menu(self, timeline, point, *labels, highlight_y=None):
+        results = []
+
+        def row_color():
+            snapshot = timeline.grab()
+            ratio = snapshot.devicePixelRatio()
+            return snapshot.toImage().pixelColor(round(2 * ratio), round(highlight_y * ratio))
+
+        original = row_color() if highlight_y is not None else None
+
+        def choose():
+            popup = QApplication.activePopupWidget()
+            if not isinstance(popup, QMenu):
+                results.append(None)
+                return
+            try:
+                if highlight_y is not None:
+                    self.assertEqual(row_color(), QColor(theme_color('#477bb7')))
+                menu = popup
+                for label in labels:
+                    action = next(item for item in menu.actions() if item.text() == label)
+                    if action.menu() is not None:
+                        menu = action.menu()
+                if labels:
+                    action.trigger()
+                results.append(labels)
+            except Exception as error:
+                results.append(error)
+            finally:
+                popup.close()
+
+        QTimer.singleShot(0, choose)
+        APP.sendEvent(timeline, QContextMenuEvent(QContextMenuEvent.Mouse, point, timeline.mapToGlobal(point)))
+        APP.processEvents()
+        self.assertEqual(results, [labels if labels or highlight_y is not None else None])
+        if highlight_y is not None:
+            self.assertEqual(row_color(), original)
+
+    def test_full_contact_edits_use_the_take_range_and_keep_manual_empty_tracks(self):
+        timeline = TimelineSlider()
+        self.addCleanup(timeline.close)
+        timeline.resize(900, 360)
+        timeline.setRange(0, 99)
+        timeline.set_clip(12, 73)
+        timeline.view_start, timeline.view_span = 24, 35
+        automatic = [[(3, 10), (22, 40)], [(2, 5)], [], []]
+        timeline.set_contacts(automatic, automatic, editable=True, identity='person')
+        timeline.show()
+        APP.processEvents()
+        edits = QSignalSpy(timeline.contacts_changed)
+
+        foot_label = QPoint(8, timeline._row_y(0) + 8)
+        self.choose_contact_menu(timeline, foot_label, highlight_y=foot_label.y())
+        self.choose_contact_menu(timeline, foot_label, 'Apply Contact to Entire Track', highlight_y=foot_label.y())
+        self.assertEqual(timeline.overrides[:2], [[(0, 100)], None])
+        self.assertTrue(timeline.active_contacts(99)[0])
+        self.choose_contact_menu(timeline, foot_label, 'Clear Entire Track')
+        self.assertEqual(timeline.overrides[0], [])
+        self.assertEqual(timeline.contacts[1], automatic[1])
+        self.assertEqual(edits.count(), 2)
+        self.choose_contact_menu(timeline, foot_label, 'Clear Entire Track')
+        self.assertEqual(edits.count(), 2)
+        QTest.keyClick(timeline, Qt.Key_Z, Qt.ControlModifier)
+        self.assertEqual(timeline.overrides[0], [(0, 100)])
+        QTest.keyClick(timeline, Qt.Key_Y, Qt.ControlModifier)
+        self.assertEqual(timeline.overrides[0], [])
+        self.choose_contact_menu(timeline, foot_label, 'Reset This Track to Automatic')
+        self.assertIsNone(timeline.overrides[0])
+        self.assertEqual(timeline.contacts[0], automatic[0])
+
+        timeline.contact_track_enabled = (True, True, False, True) + (False,) * 12
+        self.choose_contact_menu(timeline, QPoint(8, timeline._row_y(2) + 8))
+        self.choose_contact_menu(timeline, QPoint(8, timeline.contact_summary_y() + 8))
+
+    def test_full_contact_edits_target_one_body_region_or_the_object_interval(self):
+        timeline = TimelineSlider()
+        self.addCleanup(timeline.close)
+        timeline.resize(900, 310)
+        timeline.setRange(0, 99)
+        timeline.contact_track_enabled = (True,) * 16
+        tracks = [[] for _ in range(16)]
+        tracks[4] = [(10, 20)]
+        timeline.set_contacts(tracks, tracks, editable=True, identity='person')
+        timeline.show()
+        APP.processEvents()
+        summary = QPoint(8, timeline.contact_summary_y() + 8)
+        self.choose_contact_menu(timeline, summary, 'Head', 'Apply Contact to Entire Track', highlight_y=summary.y())
+        self.assertEqual(timeline.overrides[15], [(0, 100)])
+        self.assertEqual(timeline.contacts[4], [(10, 20)])
+        timeline.contacts_toggle.setChecked(True)
+        timeline.contact_scroll.setValue(timeline.contact_scroll.maximum())
+        head = QPoint(8, timeline._row_y(15) + 8)
+        self.choose_contact_menu(timeline, head, 'Clear Entire Track', highlight_y=head.y())
+        self.assertEqual(timeline.overrides[15], [])
+
+        timeline.set_object_contact_bounds((10, 50))
+        hands = [[], [], [], [(22, 27)]]
+        timeline.set_contacts(hands, hands, editable=True, identity='object')
+        hand = QPoint(8, timeline._row_y(2) + 8)
+        self.choose_contact_menu(timeline, hand, 'Apply Contact to Entire Track', highlight_y=hand.y())
+        self.assertEqual(timeline.contacts[2:4], [[(10, 50)], [(22, 27)]])
+        self.choose_contact_menu(timeline, hand, 'Clear Entire Track')
+        self.assertEqual(timeline.contacts[2:4], [[], [(22, 27)]])
+
     def test_object_hands_use_direct_manipulation_and_keep_body_expansion(self):
         timeline = TimelineSlider()
         self.addCleanup(timeline.close)

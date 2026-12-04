@@ -156,6 +156,9 @@ Camera centers, body motion, and the source camera files stay unchanged.
   optional [Body Contact settings](USER_GUIDE.md#body-contact-options). Both
   default off and only take effect with `--body-contact` in `--mode flat`.
   Knee Pin is experimental.
+- `--stay-in-place` and `--no-stay-in-place` set the experimental horizontal
+  root correction on `reconstruct` or `correct`. It defaults off, requires
+  `--foot-lock`, and uses automatic foot intervals and saved timing edits.
 - Use `prepare-preview` to rebuild an older FBX/source reference from existing motion.
 - Use `stream --target blender` with the Blender receiver. `--port` overrides
   the Blender port. The receiver can request a bake of the saved take. Use

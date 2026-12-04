@@ -1132,6 +1132,7 @@ default off. Projects retain their saved selections.
 | **Foot / Hand** | Correct only checked contact types. Disabling one retains its saved timing edits. Hand correction adjusts the arm for support contacts while retaining hand orientation. |
 | **Body** | Enable [Body Contact](#body-contact) for kneeling, sitting, crawling and rolling on a flat floor. Use **Apply Correction** to update the result. |
 | **Hand Floor Guard / Knee Pin (Experimental)** | Optional [Body Contact settings](#body-contact-options), off by default and available while **Body** is on. Hand Floor Guard keeps free hands above the floor; Knee Pin holds resting knees in place. |
+| **Stay in Place (Experimental)** | With **Foot** enabled, move the whole body horizontally to counter sliding during foot contacts. Off by default. Use **Apply Correction** after changing the option or contact timing. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
@@ -1147,11 +1148,21 @@ summary stay visible. Use Ctrl+wheel over the detail tracks to zoom in time.
 
 In an enabled track, drag empty space to add an interval, drag the interval to
 move it, or drag its edges to resize it. Delete removes the selected interval.
-Ctrl+Z and Ctrl+Y undo and redo. Right-click a row and choose **Reset This Track
-to Automatic** to restore that region's detected timing. **Reset Locks** restores
+Right-click a track name and choose **Apply Contact to Entire Track** to add one
+manual interval across the take, or **Clear Entire Track** to remove all contacts
+in that track, including detected ones. From the **Body** summary name you can
+choose the region directly. Ctrl+Z and Ctrl+Y undo and redo. **Reset This Track
+to Automatic** restores detected timing for that region. **Reset Locks** restores
 all regions for the selected take. Click **Apply Correction** to update the
 motion and 3D markers. You can use this on an existing reconstruction to
 generate the new head and shoulder contacts.
+
+Use **Stay in Place (Experimental)** for standing motion when an inferred foot
+slides. The option uses the left and right foot contact tracks, including manual
+timing edits. It offsets horizontal movement shared by the grounded feet before
+the regular contact solve. Between contacts it preserves relative travel.
+Review the result on steps, turns, and weight shifts, where this can also remove
+intended movement.
 
 Apply pending changes before export; stale corrected export is blocked. Automatic
 hand detection is intended for stable support such as a floor, or raised supports

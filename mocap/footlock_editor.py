@@ -21,6 +21,7 @@ class FootLockEditor:
         self.contacts_available=False;self.contact_edit_enabled=False
         self.contact_revision=0;self._contact_identity=None;self._contact_token=object()
         self._selected_contact=None;self._foot_drag=None;self._foot_draft=None
+        self._contact_menu_row = None
         self._undo_contacts=[];self._redo_contacts=[]
         self._contact_starts=[[] for _ in CONTACT_LABELS]
         self._contact_ends=[[] for _ in CONTACT_LABELS]
@@ -294,6 +295,21 @@ class FootLockEditor:
         if not self.contact_edit_enabled or self.overrides[foot] is None:return
         self._record_change(foot,list(self.automatic_contacts[foot]),None)
 
+    def _set_full_contact_track(self, row, apply):
+        first, end = self.object_contact_bounds or (0, self.maximum() + 1)
+        if not self.contact_edit_enabled or not self._row_enabled(row) or first >= end:
+            return
+        track = [(first, end)] if apply else []
+        if self.overrides[row] == track:
+            return
+        self.contacts_edit_started.emit()
+        self.setFocus(Qt.MouseFocusReason)
+        self._record_change(row, track, track, 0 if apply else None)
+
+    def _add_full_contact_actions(self, menu, row):
+        menu.addAction('Apply Contact to Entire Track', lambda: self._set_full_contact_track(row, True))
+        menu.addAction('Clear Entire Track', lambda: self._set_full_contact_track(row, False))
+
     def mouseDoubleClickEvent(self,event):
         foot=self._contact_row(event)
         if event.button()==Qt.LeftButton and foot is not None and self.contact_edit_enabled and event.position().x()>=self.LEFT:
@@ -317,21 +333,47 @@ class FootLockEditor:
         super().keyPressEvent(event)
 
     def contextMenuEvent(self,event):
+        if not self.contact_edit_enabled or not getattr(self,'contacts_supported',True):return
         foot=self._contact_row(event)
-        if foot is None or not self.contact_edit_enabled:return
-        index,_=self._contact_hit(foot,event)
-        self._selected_contact=(foot,index) if index is not None else None
-        self.update()
+        pos = event.pos()
+        on_label = 0 <= pos.x() < self.LEFT
+        body_label = (on_label and self.object_contact_bounds is None and
+                      self.contact_summary_y() <= pos.y() < self.contact_detail_y())
+        body_rows = [row for row in range(FIXED_CONTACT_ROWS, len(CONTACT_LABELS))
+                     if body_label and self._row_enabled(row)]
+        if foot is None and not body_rows:return
+        event.accept()
         menu=QMenu(self)
-        menu.addAction('Add Contact Here',lambda:self.add_contact(foot,min(self.maximum(),self._edge_position(event))))
         noun='Contact' if self.object_contact_bounds is not None else 'Lock'
-        remove=menu.addAction(f'Delete Selected {noun}',self.delete_contact);remove.setEnabled(self._selected_contact is not None)
+        if body_rows:
+            for row in body_rows:
+                submenu = QMenu(CONTACT_LABELS[row], menu)
+                self._add_full_contact_actions(submenu, row)
+                menu.addMenu(submenu)
+        elif on_label:
+            self._add_full_contact_actions(menu, foot)
+        else:
+            index,_=self._contact_hit(foot,event)
+            self._selected_contact=(foot,index) if index is not None else None
+            self.update()
+            menu.addAction('Add Contact Here',lambda:self.add_contact(foot,min(self.maximum(),self._edge_position(event))))
+            remove=menu.addAction(f'Delete Selected {noun}',self.delete_contact)
+            remove.setEnabled(self._selected_contact is not None)
         menu.addSeparator()
         undo=menu.addAction('Undo',self.undo_contact);undo.setEnabled(bool(self._undo_contacts))
         redo=menu.addAction('Redo',self.redo_contact);redo.setEnabled(bool(self._redo_contacts))
-        menu.addSeparator();menu.addAction('Reset This Track to Automatic',lambda:self.reset_contact_foot(foot))
+        menu.addSeparator()
+        if foot is not None:
+            menu.addAction('Reset This Track to Automatic',lambda:self.reset_contact_foot(foot))
         menu.addAction(f'Reset All {noun}s to Automatic',self.contacts_reset.emit)
-        menu.exec(event.globalPos());menu.deleteLater()
+        self._contact_menu_row = BODY_SUMMARY_LABEL if body_rows else foot
+        self.update()
+        try:
+            menu.exec(event.globalPos())
+        finally:
+            self._contact_menu_row = None
+            self.update()
+            menu.deleteLater()
 
     def _interval_rect(self,y,interval):
         start,end=interval
@@ -374,8 +416,7 @@ class FootLockEditor:
             return
         red=theme_color(*BODY_COLORS)
         y=self.contact_summary_y()
-        p.setPen(QColor(theme_color('#aaaaaa')))
-        p.drawText(QRectF(ui_px(8),y,self.LEFT-ui_px(12),self.TRACK_HEIGHT),Qt.AlignVCenter,BODY_SUMMARY_LABEL)
+        self._paint_contact_label(p, y, BODY_SUMMARY_LABEL, BODY_SUMMARY_LABEL)
         self._paint_intervals(p,y,red,*self._summary_intervals())
 
         self._paint_contact_rows(p,range(FIXED_CONTACT_ROWS),self._contact_clip(body=False))
@@ -384,14 +425,21 @@ class FootLockEditor:
             self._paint_contact_rows(p,range(FIXED_CONTACT_ROWS,len(CONTACT_LABELS)),body_clip)
             p.fillRect(QRectF(0,body_clip.top()-1,body_clip.width(),1),QColor(theme_color('#454545','#c5cbd1')))
 
+    def _paint_contact_label(self, p, y, row, label):
+        if row == self._contact_menu_row:
+            p.fillRect(QRectF(0, y, self.LEFT, self.TRACK_HEIGHT), QColor(theme_color('#477bb7')))
+            p.setPen(QColor('#ffffff'))
+        else:
+            p.setPen(QColor(theme_color('#aaaaaa')))
+        p.drawText(QRectF(ui_px(8), y, self.LEFT - ui_px(12), self.TRACK_HEIGHT), Qt.AlignVCenter, label)
+
     def _paint_contact_rows(self,p,rows,clip):
         p.save();p.setClipRect(clip)
         for foot in rows:
             label=CONTACT_LABELS[foot]
             y=self._row_y(foot)
             if y+self.TRACK_HEIGHT<=clip.top() or y>=clip.bottom():continue
-            p.setPen(QColor(theme_color('#aaaaaa')))
-            p.drawText(QRectF(ui_px(8),y,self.LEFT-ui_px(12),self.TRACK_HEIGHT),Qt.AlignVCenter,label)
+            self._paint_contact_label(p, y, foot, label)
             enabled=self._row_enabled(foot)
             if not enabled or not self.contacts_available:
                 p.setPen(QColor(theme_color('#777777')))

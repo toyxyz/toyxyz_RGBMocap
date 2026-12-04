@@ -16,7 +16,7 @@ def code_identity():
     from .paths import ROOT
     from .resource_cache import code_hash
     return {name:(code_hash if name=='flow_correction.py' else sha256)(ROOT/'mocap'/name) for name in
-        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py')}
+        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','stay_in_place.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py')}
 
 
 def contact_probabilities(params,n):
@@ -140,17 +140,20 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     if not options['foot_lock']:ranges=[[],[]]
     probes=np.empty((n,4,3),np.float32)
     for first in range(0,n,128):probes[first:first+128]=geometry.sample(roots[first:first+128],quats[first:first+128])[0]
-    plan=None
+    from .stay_in_place import prepare as prepare_stay_in_place
+    plan=body_probes=None
     if geometry.body_layout:
         body_probes=np.empty((n,len(geometry.body_layout),3));body_level=np.empty((n,len(geometry.body_layout)))
         for first in range(0,n,128):
             body_probes[first:first+128],body_level[first:first+128]=geometry.body_sample(roots[first:first+128],quats[first:first+128])
+    stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,ranges,body_probes)
+    if geometry.body_layout:
         plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'],
                           ranges=body_overrides(body_ranges),config=options_config(options))
     # Mark before publishing any payload; interrupted generations cannot export.
     begin_update(project,kind,'correct')
     out_root,out_quat,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
-        preset=options['preset'],contact_ranges=ranges,pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],emit=emit,body=plan)
+        preset=options['preset'],contact_ranges=ranges,pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],emit=emit,body=plan,stay_plan=stay_plan)
     from .hand_lock import apply as apply_hands
     report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_root,out_quat,geometry.palm_offsets,fps,options['mode'],report['floor'],options['preset'],hand_ranges,options['hand_lock'],emit)
     report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
@@ -161,7 +164,9 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     legs=bool(report['contacts']) or (plan is not None and bool(plan.active.any()))
     after=np.empty_like(probes)
     for first in range(0,n,128):after[first:first+128]=geometry.sample(out_root[first:first+128],out_quat[first:first+128])[0]
-    active,anchors,*_=prepare_contacts(probes,probabilities,fps,floor,options['preset'],ranges,options['mode'])
+    contact_plan=(stay_plan.contacts if stay_plan is not None else
+        prepare_contacts(probes,probabilities,fps,floor,options['preset'],ranges,options['mode']))
+    active,anchors=contact_plan[:2]
     report.update(sole_metrics(probes,after,probabilities,active,anchors,report['segments'],fps,options['preset'],report['floor'],options['mode']))
     report['warning']=' '.join(filter(None,(report['warning'],warning)))
     if (report['full_lock_surface_error_max_m'] or 0)>.01 or report['contact_sole_penetration_over_1cm']:

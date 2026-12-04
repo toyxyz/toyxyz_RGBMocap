@@ -13,6 +13,7 @@ def correction_arguments(options, *, floor_last=False):
              '--foot-lock', str(int(options['foot_lock'])), '--hand-lock', str(int(options['hand_lock'])),
              '--body-contact', str(int(options['body_contact'])),
              '--hand-floor-guard', str(int(options['hand_floor_guard'])), '--knee-pin', str(int(options['knee_pin'])),
+             '--stay-in-place', str(int(options['stay_in_place'])),
              '--pelvis-offset', str(options['pelvis_offset'])]
     return locks + floor if floor_last else floor + locks
 

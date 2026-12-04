@@ -14,6 +14,7 @@ class GemXWorkspace:
     def build_gemx_settings(self):
         from .gemx_options import SMOOTHING, SMOOTHING_HELP
         from .tooltips import tooltip_text
+        from .workspace_ui import WrappedLabel
 
         page = QWidget()
         page.setProperty('motion_tool', 'gemx')
@@ -32,9 +33,8 @@ class GemXWorkspace:
         self.gemx_smoothing.setToolTip(tooltip_text(SMOOTHING_HELP))
         self.gemx_smoothing.currentIndexChanged.connect(self.gemx_settings_changed)
         box.addWidget(self.gemx_smoothing)
-        self.gemx_notice = QLabel()
+        self.gemx_notice = WrappedLabel()
         self.gemx_notice.setObjectName('muted')
-        self.gemx_notice.setWordWrap(True)
         self.gemx_notice.hide()
         box.addWidget(self.gemx_notice)
         self.model_pages.addWidget(page)
@@ -68,7 +68,7 @@ class GemXWorkspace:
                 from .gemx_options import options
                 if (state.get('pipeline', {}).get('model') == 'gemx'
                         and options(state.get('gemx_options')) != self.gemx_options()):
-                    message = 'GEM-X settings changed. Reconstruct 3D to apply; previous motion is still displayed.'
+                    message = 'Reconstruct 3D to apply smoothing.'
             except (OSError, ValueError, AttributeError):
                 pass
         self.gemx_notice.setText(message)

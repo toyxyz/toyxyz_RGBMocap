@@ -22,7 +22,7 @@ def flight_mask(probes,fps,active):
     return mask
 
 
-def prepare(probes, probabilities, fps, preset, contact_ranges):
+def prepare(probes, probabilities, fps, preset, contact_ranges, *, automatic_plan=None):
     from .correction import intervals
     from .correction_settings import PRESETS
     from .contact_trajectory import support_weights,support_samples,rolling_anchor,couple_anchors
@@ -54,18 +54,21 @@ def prepare(probes, probabilities, fps, preset, contact_ranges):
         for first,end in intervals(active[:,foot]):
             if end-first<minimum:active[first:end,foot]=False
     active[flight_mask(probes,fps,active)]=False
-    from .foot_contacts import apply_timing_overrides
+    if automatic_plan is not None:active=automatic_plan[0].copy()
+    from .foot_contacts import apply_timing_overrides,segment_ranges
     manual_feet=apply_timing_overrides(active,contact_ranges)
     weights=support_weights(probes,active,fps)
     support=support_samples(probes,weights);anchors=support.copy();segments=[]
+    frozen_ranges=segment_ranges(automatic_plan[5]) if automatic_plan is not None else None
     for foot in (0,1):
-        for first,end in intervals(active[:,foot]):
+        frozen=frozen_ranges is not None and not manual_feet[foot]
+        for first,end in (frozen_ranges[foot] if frozen else intervals(active[:,foot])):
             # A single stance cannot span travel to a new height. Split automatic
             # evidence on 3D drift, never split explicit user timing.
             start=first
             while start<end:
                 stop=start+1
-                while stop<end and (manual_feet[foot] or
+                while stop<end and (frozen or manual_feet[foot] or
                     np.linalg.norm(support[stop,foot]-support[start,foot])<config['anchor_drift']):stop+=1
                 if not manual_feet[foot] and end-stop<minimum:stop=end
                 height=float(np.median(support[start:stop,foot,1]))

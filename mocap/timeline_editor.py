@@ -237,7 +237,8 @@ class TimelineSlider(FootLockEditor,QSlider):
         key = (current_appearance(), self.size(), self.devicePixelRatioF(), self.minimum(), self.maximum(), self.view_start,
                self.span(), self.fps, self.has_motion, self.clip_in, self.clip_out,self.contact_revision,self.contact_edit_enabled,self.contact_track_enabled,
                self.person_color,self.person_name,self.video_track_label,self.contacts_toggle.isChecked(),self.contact_scroll.value(),self.object_contact_bounds,
-               (self._foot_drag['foot'],self._foot_drag['index']) if self._foot_drag else None,self._selected_contact)
+               (self._foot_drag['foot'],self._foot_drag['index']) if self._foot_drag else None,self._selected_contact,
+               self._contact_menu_row)
         if key != self._cache_key:
             ratio = self.devicePixelRatioF()
             cache = QPixmap(round(self.width() * ratio), round(self.height() * ratio))

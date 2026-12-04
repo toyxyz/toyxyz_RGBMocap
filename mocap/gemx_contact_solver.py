@@ -20,6 +20,7 @@ def solve(project, plan, output, report_path, emit):
     from .gemx_result import FPS, POSE, load_rig, manifest
     from .gemx_retarget import BODY
     from .hand_lock import apply as apply_hands
+    from .stay_in_place import prepare as prepare_stay_in_place
     from .storage import atomic_json
 
     configure_worker_cpu('correct')
@@ -53,6 +54,8 @@ def solve(project, plan, output, report_path, emit):
     # GEM-X provides no contact logits. Let the shared solver classify contacts
     # from low/slow sole motion, keeping flight and manual timing precedence.
     scores = np.ones((n, 4), dtype=np.float32)
+    ranges = timing_pair(edited, 0)
+    stay_plan = prepare_stay_in_place(options, root, probes, scores, FPS, floor, ranges, body.get('body_probes'))
     from .body_contacts import WARNING, BodyContacts, enabled, finish, layout_from_codes, options_config
     contacts = None
     if enabled(options) and body and len(body['body_layout']):
@@ -61,7 +64,7 @@ def solve(project, plan, output, report_path, emit):
                                 config=options_config(options))
     corrected_root, corrected_quat, report = correction.correct_arrays(rest, root, quat, probes, scores,
         fps=FPS, floor=floor, preset=options['preset'], mode=options['mode'], pelvis_offset=options['pelvis_offset'],
-        foot_enabled=options['foot_lock'], contact_ranges=timing_pair(edited,0), emit=emit, body=contacts)
+        foot_enabled=options['foot_lock'], contact_ranges=ranges, emit=emit, body=contacts, stay_plan=stay_plan)
     report['hand_lock'] = apply_hands(rest, root, quat, corrected_root, corrected_quat, palms, FPS,
         options['mode'], report['floor'], options['preset'], manual=timing_pair(edited,2),
         enabled=options['hand_lock'], emit=emit)
@@ -71,7 +74,7 @@ def solve(project, plan, output, report_path, emit):
         warning = ' '.join(filter(None, (warning, WARNING)))
     report['warning'] = ' '.join(filter(None, (report['warning'], report['hand_lock']['warning'], warning)))
     updated = Rotation.from_quat(corrected_quat[..., [1, 2, 3, 0]].reshape(-1, 4)).as_matrix().reshape(n, 22, 3, 3)
-    np.savez(output, local=updated.astype(np.float32), shift=corrected_root-root)
+    np.savez(output, local=updated.astype(np.float32), shift=corrected_root-world[:, 0, :3, 3])
     atomic_json(report_path, report)
 
 

@@ -32,6 +32,11 @@ class WrappedLabel(QLabel):
         self.fit_height()
 
     def fit_height(self):
+        # The explicit height tracks resize events, so layouts need no second wrap calculation.
+        policy = self.sizePolicy()
+        if policy.hasHeightForWidth():
+            policy.setHeightForWidth(False)
+            self.setSizePolicy(policy)
         height=max(self.fontMetrics().height(),self.heightForWidth(max(1,self.width())))
         if self.minimumHeight()!=height or self.maximumHeight()!=height:self.setFixedHeight(height)
 
@@ -619,15 +624,20 @@ def build_workspace(w):
     w.foot_lock.setToolTip(tooltip_text('Reduce foot sliding during ground contact. Click Apply Correction to update. Turning this off keeps your saved contact timings.'))
     w.hand_lock.setToolTip(tooltip_text('Reduce hand sliding when resting on a floor or table by adjusting the arm. Review contact timings in the timeline, then click Apply Correction. Does not reposition the whole body for hanging poses.'))
     w.body_contact.setToolTip(tooltip_text('Use body contacts for kneeling, sitting, crawling and rolls on Flat Ground. Open Body in the timeline to review or edit the 12 regions. Head and shoulder clearance gives hand and foot locks priority. Click Apply Correction to update the motion.'))
-    # Body Contact sub-options, off by default; only used while Body is on.
-    body_options=QVBoxLayout();body_options.setContentsMargins(ui_px(18),0,0,0);body_options.setSpacing(4);contact.addLayout(body_options)
+    # Align the optional contact controls in a single column.
+    contact_options=QVBoxLayout();contact_options.setContentsMargins(ui_px(18),0,0,0);contact_options.setSpacing(4);contact.addLayout(contact_options)
     w.hand_floor_guard=QCheckBox('Hand Floor Guard');w.hand_floor_guard.setChecked(False)
     w.knee_pin=QCheckBox('Knee Pin (Experimental)');w.knee_pin.setChecked(False)
     for checkbox in (w.hand_floor_guard,w.knee_pin):
-        body_options.addWidget(checkbox);checkbox.setEnabled(False);checkbox.toggled.connect(w.correction_settings_changed)
+        contact_options.addWidget(checkbox);checkbox.setEnabled(False);checkbox.toggled.connect(w.correction_settings_changed)
         w.body_contact.toggled.connect(checkbox.setEnabled)
     w.hand_floor_guard.setToolTip(tooltip_text('Body Contact option: keep free hands (palm and fingers) from sinking below the floor by bending the elbow. Hand Lock contacts are unchanged. The elbow correction is limited, so a deep penetration can leave a small residual. Click Apply Correction to update.'))
     w.knee_pin.setToolTip(tooltip_text('Experimental Body Contact option: hold each grounded knee or shin on one floor point while it rests, to reduce knee sliding. Only the hip and knee rotate; frames where the ankle would turn too far keep the Body Contact result. Can look stiff when the knee really slides. Click Apply Correction to update.'))
+    w.stay_in_place=QCheckBox('Stay in Place (Experimental)')
+    w.stay_in_place.setToolTip(tooltip_text('Shift the whole body horizontally to counter foot drift during timeline foot contacts. Intended for standing motion. Review or edit the contacts, then click Apply Correction.'))
+    contact_options.addWidget(w.stay_in_place)
+    w.foot_lock.toggled.connect(w.stay_in_place.setEnabled)
+    w.stay_in_place.toggled.connect(w.correction_settings_changed)
     w.correction_preset_label=QLabel('Lock Preset');contact.addWidget(w.correction_preset_label)
     w.correction_preset=QComboBox()
     for key in PRESETS:w.correction_preset.addItem(key.title(),key)
