@@ -120,8 +120,9 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertFalse(self.settings.exists())
         self.assertEqual(window.status.text(), status)
         self.assertEqual({group: len(values) for group, values in preview.items()},
-                         {'GVHMR': 3, 'FlowHMR': 8, 'ExMR': 3, 'PromptHMR': 2, 'MAMMA': 1,
+                         {'GVHMR': 3, 'FlowHMR': 8, 'ExMR': 3, 'PromptHMR': 2, 'MAMMA': 1, 'GEM-X': 1,
                           'Motion Correction': 7, 'Processing Resources': 1, 'Face Tracking': 1})
+        self.assertEqual(preview['GEM-X'], {'Smoothing': 'Off'})
         self.assertEqual(preview['FlowHMR']['Camera / Sampling'], 'Every 5 Frames')
         self.assertEqual(preview['FlowHMR']['VGGT-Ω OPT'], 'Off')
         self.assertEqual(preview['MAMMA']['VGGT-Ω OPT'], 'Off')
@@ -173,6 +174,18 @@ class DefaultSettingsTest(unittest.TestCase):
         window.load_video(self.video)
         self.assertEqual((window.track_face.isChecked(), window.prompthmr_interaction.isChecked()), (True, False))
         self.assertFalse(self.settings.exists())
+
+    def test_gemx_smoothing_round_trips_through_workspace_settings(self):
+        window = self.window()
+        self.assertEqual(window.gemx_options(), {'smoothing': 'off'})
+        self.choose(window, window.gemx_smoothing, 'strong')
+        settings = window.workspace_settings()
+        self.assertEqual(settings['gemx_options'], {'smoothing': 'strong'})
+        second = self.window()
+        second.restore_workspace_settings(settings)
+        self.assertEqual(second.gemx_smoothing.currentData(), 'strong')
+        second.restore_gemx_options({'smoothing': 'unknown'})
+        self.assertEqual(second.gemx_options(), {'smoothing': 'off'})
 
     def test_vggt_opt_controls_preserve_selection_when_camera_mode_bypasses_vggt(self):
         window = self.window()
@@ -324,7 +337,8 @@ class DefaultSettingsTest(unittest.TestCase):
         window.save_default_settings()
         saved = self.read()[DEFAULTS]
         self.assertEqual(set(saved), {'gvhmr_options', 'flow_options', 'exmr_options', 'prompthmr_options',
-                                      'mamma_options', 'correction', 'track_face', 'processing_options'})
+                                      'mamma_options', 'gemx_options', 'correction', 'track_face', 'processing_options'})
+        self.assertEqual(saved['gemx_options'], dict(smoothing='off'))
         self.assertEqual(saved['correction'], dict(mode='flat', preset='normal', foot_lock=True, hand_lock=False, body_contact=False,
                                                      hand_floor_guard=False, knee_pin=False))
         self.assertEqual(saved['prompthmr_options'], dict(interaction=True, camera='moving'))

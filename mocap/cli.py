@@ -48,6 +48,7 @@ def parser():
     rec.add_argument('--camera', choices=('static', 'moving'))
     rec.add_argument('--gravity', choices=('spec', 'geocalib'), help='PromptHMR world vertical estimator.')
     rec.add_argument('--smoothing', action=argparse.BooleanOptionalAction)
+    rec.add_argument('--gemx-smoothing', choices=('off', 'weak', 'normal', 'strong'), help='GEM-X body motion smoothing.')
     rec.add_argument('--correction', action=argparse.BooleanOptionalAction)
     rec.add_argument('--rife', action=argparse.BooleanOptionalAction)
     rec.add_argument('--find-person', action='store_true', help='Run the Default person tracker and use its checked people.')

@@ -180,6 +180,8 @@ def stage_settings(args, state, corrected):
         raise ValueError('HTD, FootMR and HandFlow apply to GVHMR.')
     if model != 'exmr' and args.smoothing is not None:
         raise ValueError('--smoothing applies to ExMR.')
+    if getattr(args, 'gemx_smoothing', None) is not None:
+        raise ValueError('--gemx-smoothing applies to GEM-X.')
     if model == 'gvhmr':
         if args.camera == 'moving':
             raise ValueError('The GVHMR workflow uses a fixed camera. Use --camera static.')

@@ -212,6 +212,9 @@ checks the wheel hashes and tests CUDA before registering a generation.
 
 `mocap/gemx_pipeline.py` publishes a native generation only after the clip,
 77 joint transforms, shaped rig and evaluated SOMA surface are complete.
+Optional **Smoothing** (`gemx_options.py`, default off) filters the inferred SOMA
+parameters in `gemx_smoothing.py` before that evaluation, so preview, correction
+and export share one motion. Off leaves the parameters and outputs unchanged.
 `mocap/gemx_result.py` loads the numeric cache in the GUI without a Torch
 dependency on GEM-X. Use native joint names for retargeting and preserve
 the original target rest skeleton. `gemx_correct.py` derives support geometry

@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHeaderView
     QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 from . import project_workspace as workspace
 from .exmr_options import DEFAULTS as EXMR_DEFAULTS
+from .gemx_options import DEFAULTS as GEMX_DEFAULTS
 from .local_choices import offered
 from .theme import set_appearance_style, ui_px
 from .project_storage import manifest
@@ -43,6 +44,9 @@ DEFAULT_SETTINGS = {
     'mamma_options': ('MAMMA', {
         'vggt_opt': ('mamma_vggt_opt', None),
     }),
+    'gemx_options': ('GEM-X', {
+        'smoothing': ('gemx_smoothing', 'Smoothing'),
+    }),
     'correction': ('Motion Correction', {
         'mode': ('correction_mode', 'Correction Mode'),
         'preset': ('correction_preset', 'Lock Preset'),
@@ -56,7 +60,7 @@ DEFAULT_SETTINGS = {
         'resource_mode': ('compute_mode', 'Resource Mode'),
     }),
 }
-PROJECT_DEFAULT_GROUPS = ('flow_options', 'exmr_options', 'prompthmr_options', 'mamma_options', 'correction')
+PROJECT_DEFAULT_GROUPS = ('flow_options', 'exmr_options', 'prompthmr_options', 'mamma_options', 'gemx_options', 'correction')
 DEFAULT_RESOURCE_MODE = 'auto'
 GVHMR_DEFAULTS = dict(htd=True, footmr=True, handflow=True)
 FLOW_DEFAULTS = dict(camera_interval=0, vggt_opt=DEFAULT_ENABLED, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
@@ -118,6 +122,7 @@ class ModelWorkspace:
         return dict(result=self.active_result,correction=self.selected_correction_options(),
             mamma_options=self.mamma_options(),
             prompthmr_options=self.prompthmr_options(),
+            gemx_options=self.gemx_options(),
             flow_options=self.selected_flow_options(),
             exmr_options={'static_camera':self.exmr_camera.currentData(),'smoothing':'global' if self.exmr_smoothing.isChecked() else 'none'})
 
@@ -133,6 +138,7 @@ class ModelWorkspace:
         self.active_result=self.selected_result()
         self.restore_mamma_options(settings.get('mamma_options',{}))
         self.restore_prompthmr_options(settings.get('prompthmr_options',{}))
+        self.restore_gemx_options(settings.get('gemx_options',{}))
 
     def restore_workflow_options(self, settings):
         flow = {**FLOW_DEFAULTS, **settings.get('flow_options', {})}
@@ -211,6 +217,7 @@ class ModelWorkspace:
                         exmr_options={**EXMR_DEFAULTS, 'refine_camera_rotation': False},
                         mamma_options={'vggt_opt': DEFAULT_ENABLED},
                         prompthmr_options={'camera': 'static', **prompthmr_options({})},
+                        gemx_options=GEMX_DEFAULTS,
                         correction=correction_options(), track_face=False,
                         processing_options={'resource_mode': DEFAULT_RESOURCE_MODE})
         if not self.confirm_default_settings(built_in, reset=True):
@@ -274,6 +281,7 @@ class ModelWorkspace:
                                                   True, GVHMR_DEFAULTS['handflow'])
                 self.restore_prompthmr_options({'people': self.prompthmr_people.value()})
                 self.mamma_vggt_opt.setChecked(DEFAULT_ENABLED)
+                self.restore_gemx_options(GEMX_DEFAULTS)
                 self.restore_track_face(False)
             return
         from .motion_tools import result_kind
