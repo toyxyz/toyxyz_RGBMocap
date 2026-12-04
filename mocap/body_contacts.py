@@ -571,12 +571,10 @@ class BodyContacts:
     def pin_legs(self, root, quat, floor):
         """Knee Pin (``knee_pin``, experimental): after the leg solve, hold ONE material point of a grounded knee / shin
         patch on ONE floor point per contact range (in place on ``quat``).  Hip (ball joint) and the native knee hinge
-        (calibrated axis, 160 degree limit) only; the root, the trunk and the ankle's world rotation are kept.  A short
-        hole between two contacts is bridged by one pin only while the solved knee stays within ``pin_travel`` of where
-        the first contact left it.  Goals out of reach (bone lengths, the knee limit, ``pin_move``, ``pin_swivel``,
-        ``pin_twist``) keep a residual; frames whose ankle would turn by more than ``pin_ankle`` against the leg solve
-        are released (cosine ramps), as are their neighbours.  Approach / release: the correction changes by <=
-        ``pin_step`` per frame (a hole too short for the ramps weakens the pin at the ends of its contacts instead)."""
+        (calibrated axis, 160 degree limit) only; the root, trunk and free ankle's world rotation are kept. Foot Lock
+        has priority, and a manually edited leg uses the selected knee/shin intervals. For automatic timings a short
+        gap can be bridged if the probe stays within ``pin_travel``. Unreachable pins keep a residual. Frames that
+        worsen floor penetration or exceed the ankle limit retain the incoming leg pose, with easing around them."""
         from scipy.spatial.transform import Rotation
         from .correction import fk
         cfg = self.cfg
@@ -593,23 +591,33 @@ class BodyContacts:
             plan = self._pin_plan(f, j0, g0, floor, radius)
             if plan is None:
                 continue
-            ids, cs, w, anchor, material, keep, ranges = plan
+            ids, cs, w, anchor, material, ranges = plan
             segments.extend(ranges)
             released = np.zeros(n, bool)
             release = self._pin_ramp(cfg['pin_move'], radius)
             for _ in range(6):
                 weight = w * (1 - taper(released, release)[ids])
-                local, limited, turned = self._pin_leg(leg, root, source, ids, cs, weight, anchor, material, keep, floor)
-                if not (turned & ~released[ids]).any():
+                on = weight > 1e-4
+                frames = ids[on]
+                if not len(frames):
                     break
-                released[ids[turned]] = True
-            for jn in leg:
-                quat[ids, jn] = Rotation.from_matrix(local[:, jn]).as_quat()[:, [3, 0, 1, 2]]
-            j, g = fk(self.rest, root, quat)
-            full = weight > .999
-            errors.append(np.linalg.norm(self._pin_probe(j, g, ids, cs, material) - anchor, axis=1)[full])
-            stats['pin_frames'] += int(full.sum())
-            stats['pin_limited_frames'] += int((limited & full).sum())
+                local, limited, rejected = self._pin_leg(
+                    leg, root, source, frames, cs[on], weight[on], anchor[on], material[on], floor)
+                released[frames[rejected]] = True
+                if not rejected.any():
+                    break
+            if len(frames) and (~rejected).any():
+                # A rejection on the final pass also keeps the original pose.
+                accepted = ~rejected
+                for joint in leg:
+                    quat[frames[accepted], joint] = Rotation.from_matrix(local[accepted, joint]).as_quat()[:, [3, 0, 1, 2]]
+                full = (weight[on] > .999) & accepted
+                if full.any():
+                    j, g = fk(self.rest, root, quat)
+                    point = self._pin_probe(j, g, frames[full], cs[on][full], material[on][full])
+                    errors.append(np.linalg.norm(point - anchor[on][full], axis=1))
+                stats['pin_frames'] += int(full.sum())
+                stats['pin_limited_frames'] += int((limited & full).sum())
             stats['pin_released_frames'] += int((released[ids] & (w > .999)).sum())
         if errors and len(np.concatenate(errors)):
             e = np.concatenate(errors)
@@ -623,7 +631,7 @@ class BodyContacts:
         return j[ids, self.roles[cs]] + np.einsum('tij,tj->ti', g[ids, self.roles[cs]], offset)
 
     def _pin_plan(self, f, j0, g0, floor, radius):
-        """Pin ranges of one leg -> (frames, columns, weights, anchors, material points, segments) or None."""
+        """Plan the Knee Pin targets for one leg."""
         cfg = self.cfg
         n = len(j0)
         col = np.full(n, -1)
@@ -633,11 +641,11 @@ class BodyContacts:
         mask = col >= 0
         if not mask.any():
             return None
-        # One pin across a short hole only while the knee stays where the first contact left it: a knee that lifts or
-        # travels inside the hole starts a new pin (two anchors are released / approached inside the hole instead).
+        # Edited lanes define the allowed support windows for this leg. Only automatic gaps may be bridged.
+        manual = any((kind, f) in self.ranges for kind in LEG_KINDS)
         ranges = intervals(mask)
         for (s0, s), (e, _) in zip(ranges, ranges[1:]):
-            if e - s <= round(cfg['pin_bridge'] * self.fps):
+            if not manual and e - s <= round(cfg['pin_bridge'] * self.fps):
                 c = col[s - 1]
                 off = np.median(self.offsets[s0:s, c], axis=0)
                 p = self._pin_probe(j0, g0, np.arange(s - 1, e + 1), np.full(e - s + 2, c), np.broadcast_to(off, (e - s + 2, 3)))
@@ -665,8 +673,7 @@ class BodyContacts:
             segments.append(dict(side=f, start=int(s), end=int(e), anchor=a.tolist(), kind=self.layout[c][0]))
         near = nearest(np.flatnonzero(mask), n)
         col, anchor, material = col[near], anchor[near], material[near]       # ramp frames: the nearest range
-        # Cosine approach / release sized so the correction changes by <= pin_step per frame.  A hole too short for
-        # both ramps does not shorten them: the rest of the ramp lies inside the contact range (a weaker pin there).
+        # Size the cosine ramps from the estimated correction. Manual boundaries ease inside the selected windows.
         w = np.zeros(n)
         segs = intervals(mask)
         for k_, (s, e) in enumerate(segs):
@@ -674,6 +681,8 @@ class BodyContacts:
             seg = np.zeros(n)
             seg[s:e] = 1.
             for (end, sign), lim in zip(((s, -1), (e - 1, 1)), room):
+                if manual and ((sign < 0 and s > 0) or (sign > 0 and e < n)):
+                    lim = 0
                 # the largest offset the ramp has to carry (the estimated knee can keep moving away from the anchor)
                 r = radius
                 for _ in range(3):
@@ -686,17 +695,19 @@ class BodyContacts:
                     if 0 <= t < n:
                         seg[t] = min(seg[t], v) if s <= t < e else max(seg[t], v)
             w = np.maximum(w, seg)
+        if manual:
+            w[~mask] = 0.
+        # Keep the original Foot Lock pose, including its ankle position, throughout every stance frame.
+        w *= 1 - taper(self.sole_active[:, f], radius)
         ids = np.flatnonzero(w > 1e-4)
-        # a planted foot stays where the leg solve put it; a free foot is carried with the knee (blended, not switched)
-        keep = taper(self.sole_active[:, f], 3 * radius)[ids]
-        return ids, col[ids], w[ids], anchor[ids], material[ids], keep, segments
+        return ids, col[ids], w[ids], anchor[ids], material[ids], segments
 
     def _pin_ramp(self, gap, radius):
-        """Frames of a cosine ramp that moves a pin correction of ``gap`` metres by <= pin_step per frame."""
+        """Bounded cosine ramp length estimated from a correction of ``gap`` metres."""
         return int(np.clip(np.ceil(np.pi * gap / (2 * self.cfg['pin_step'] * 30. / self.fps)) - 1, radius, 4 * radius))
 
-    def _pin_leg(self, leg, root, source, ids, cs, w, anchor, material, keep, floor):
-        """One leg's pin on the frames ``ids`` -> (local rotations [len(ids),22,3,3], limited, ankle turned too far)."""
+    def _pin_leg(self, leg, root, source, ids, cs, w, anchor, material, floor):
+        """Solve the free leg and identify frames that must retain their incoming pose."""
         from scipy.spatial.transform import Rotation
         from .correction import PARENTS
         from .mixamo_rig import align
@@ -712,21 +723,20 @@ class BodyContacts:
         k0, a0 = j0[:, knee].copy(), j0[:, ankle].copy()
         ankle_world = g0[:, ankle].copy()
         every = np.arange(len(ids))
+        source_point = self._pin_probe(j0, g0, every, cs, material)
+        goal = source_point + w[:, None] * (anchor - source_point)
         limited = np.zeros(len(ids), bool)
         for _ in range(cfg['iterations']):
             j, g = _fk_local(rest, root[ids], local, PARENTS)
             h = j[:, hip]
             p = self._pin_probe(j, g, every, cs, material)
-            goal = p + w[:, None] * (anchor - p)
-            low = self._pin_probe(j, g, every, cs, self.offsets[ids, cs])[:, 1]          # the patch may not enter the floor
-            goal[:, 1] += np.maximum(floor - low, 0.) * (w > 1e-4)
             kg = j[:, knee] + goal - p
             d = kg - k0
             dn = np.linalg.norm(d, axis=1, keepdims=True)
             over = dn[:, 0] > cfg['pin_move']
             kg = np.where(over[:, None], k0 + d * cfg['pin_move'] / np.maximum(dn, 1e-9), kg)
             ks = h + lt * (kg - h) / np.maximum(np.linalg.norm(kg - h, axis=1, keepdims=True), 1e-9)
-            ag = a0 + (1 - keep)[:, None] * (ks - k0)
+            ag = a0 + ks - k0
             at = ks + ls * (ag - ks) / np.maximum(np.linalg.norm(ag - ks, axis=1, keepdims=True), 1e-9)
             v = np.einsum('tij,j->ti', local[:, knee], lower)
             dot = v @ axis
@@ -764,7 +774,15 @@ class BodyContacts:
             local[:, ankle] = np.swapaxes(gh_new @ kl, -1, -2) @ ankle_world      # the foot keeps its world rotation
         change = np.swapaxes(source[ids, ankle], -1, -2) @ local[:, ankle]
         turned = np.arccos(np.clip((np.trace(change, axis1=1, axis2=2) - 1) / 2, -1, 1)) > np.deg2rad(cfg['pin_ankle'])
-        return local, limited, turned & (w > 1e-4)
+        j, g = _fk_local(rest, root[ids], local, PARENTS)
+        # Check both sampled patches in the solved pose. Existing penetration may improve or stay as it was.
+        cols = np.flatnonzero(np.isin(self.kind, LEG_KINDS) & (self.side == hip - 1))
+        offsets = self.offsets[ids[:, None], cols]
+        joints = self.roles[cols]
+        source_height = j0[:, joints, 1] + np.einsum('tki,tki->tk', g0[:, joints, 1], offsets)
+        height = j[:, joints, 1] + np.einsum('tki,tki->tk', g[:, joints, 1], offsets)
+        penetrated = (height < np.minimum(source_height, floor) - 1e-5).any(axis=1)
+        return local, limited, turned | penetrated
 
     # ------------------------------------------------------- free-hand floor
     def hand_floor(self, root, quat, floor, hand_points, palm_segments=()):
@@ -774,7 +792,7 @@ class BodyContacts:
         correction, not a filter).  The fixed-length arm solve (hand_lock.solve) bends the elbow, its branch continuous
         in time; the +-30 degree elbow limit keeps a residual.  Hand Lock (``palm_segments``) and elbow contact frames keep
         their arm, the guard eases out towards them.  Arm only, in place on ``quat``."""
-        from .correction import fk
+        from .correction import PARENTS, fk
         from .hand_lock import solve
         cfg = self.cfg
         if not cfg['hand_floor_guard'] or getattr(self, 'rest', None) is None or hand_points is None:
@@ -785,9 +803,10 @@ class BodyContacts:
 
         def lowest(q):
             j, g = fk(self.rest, root, q)
-            return (j[:, [20, 21], 1][..., None] + np.einsum('thij,thkj->thki', g[:, [20, 21]], P)[..., 1]).min(2), j
+            height = j[:, [20, 21], 1][..., None] + np.einsum('thij,thkj->thki', g[:, [20, 21]], P)[..., 1]
+            return height.min(2), j, g
 
-        low, j = lowest(quat)
+        low, j, g = lowest(quat)
         need = np.maximum(floor - low, 0.)
         rate = cfg['hand_step'] * 30. / self.fps
         for t in range(1, n):
@@ -798,29 +817,30 @@ class BodyContacts:
         if active.any():
             targets = j[:, [20, 21]].copy()
             targets[..., 1] += need
-            before = np.array(quat, copy=True)
-            quat[:] = solve(self.rest, root, quat, targets, active, continuous=True)
-            # Hand Lock and elbow contact frames keep their arm: the guard's arm rotations ease back to them over a
-            # cosine ramp long enough for the elbow (which moves more than the wrist near a straight arm) to change by
-            # <= hand_step per frame
-            moved, _ = fk(self.rest, root, quat)
+            solved = solve(self.rest, root, quat, targets, active, continuous=True)
+            moved, _ = fk(self.rest, root, solved)
             for h in (0, 1):
                 locked = self.active[:, (self.kind == 'elbow') & (self.side == h)].any(1)
                 for segment in palm_segments or ():
                     if segment['foot'] == h:
                         locked[segment['start']:segment['end']] = True
-                if not locked.any():
-                    continue
-                elbow = float(np.linalg.norm(moved[:, 18 + h] - j[:, 18 + h], axis=1).max())
-                r = int(np.clip(np.ceil(np.pi * elbow / (2 * rate)) - 1, 2, 8 * max(2, round(self.fps * cfg['ramp']))))
-                keep = taper(locked, r)
-                arm = [16 + h, 18 + h, 20 + h]
-                q0, q1 = before[:, arm].astype(np.float64), np.asarray(quat[:, arm], np.float64)
-                q1 *= np.sign(np.sum(q0 * q1, axis=-1, keepdims=True) + 1e-12)
-                q = keep[:, None, None] * q0 + (1 - keep)[:, None, None] * q1
-                quat[:, arm] = q / np.linalg.norm(q, axis=-1, keepdims=True)
-                active[:, h] &= keep < 1
-        low, _ = lowest(quat)
+                shoulder, elbow, wrist = 16 + h, 18 + h, 20 + h
+                weight = np.ones(n)
+                if locked.any():
+                    distance = np.linalg.norm(moved[:, elbow] - j[:, elbow], axis=1).max()
+                    radius = int(np.clip(np.ceil(np.pi * distance / (2 * rate)) - 1, 2,
+                                         8 * max(2, round(self.fps * cfg['ramp']))))
+                    weight -= taper(locked, radius)
+                active[:, h] &= weight > 0.
+                arm = [shoulder, elbow, wrist]
+                upper = self.rest[elbow] - self.rest[shoulder]
+                for start, end in intervals(active[:, h]):
+                    frames = slice(start, end)
+                    q0 = quat[frames, arm].astype(np.float64)
+                    q1 = solved[frames, arm].astype(np.float64)
+                    quat[frames, arm] = _guard_arm(q0, q1, weight[frames], upper, g[frames, PARENTS[shoulder]],
+                                                  j[frames, elbow] - j[frames, shoulder], rate, start > 0, end < n)
+        low, _, _ = lowest(quat)
         self.stats['hand_floor_frames'] = int(active.any(1).sum())
         self.stats['hand_floor_residual_max_m'] = float(np.maximum(floor - low, 0.).max())
         return bool(active.any())
@@ -833,6 +853,60 @@ class BodyContacts:
                     contact_frames=frames, segments=self.segments, automatic_ranges=self.automatic_ranges,
                     root_support_frames=int((self.root_weight >= 1).sum()),
                     **self.stats, **({'pin_segments': self.pin_segments} if hasattr(self, 'pin_segments') else {}))
+
+
+def _guard_arm(source, solved, weight, upper, shoulder_parent, source_upper, rate, start_ramp, end_ramp):
+    """Limit added elbow motion measured in world space, including the edges of the guard interval."""
+    from scipy.spatial.transform import Rotation
+
+    same_sign = np.sum(source * solved, axis=-1, keepdims=True) >= 0.
+    difference = np.where(same_sign, solved, -solved) - source
+
+    def blend(strength):
+        pose = source + strength[:, None, None] * difference
+        return pose / np.linalg.norm(pose, axis=-1, keepdims=True)
+
+    def elbow_delta(pose):
+        upper_local = Rotation.from_quat(pose[:, 0][:, [1, 2, 3, 0]]).apply(upper)
+        return np.einsum('tij,tj->ti', shoulder_parent, upper_local) - source_upper
+
+    def largest_step(delta):
+        padded = np.pad(delta, ((int(start_ramp), int(end_ramp)), (0, 0)))
+        return np.linalg.norm(np.diff(padded, axis=0), axis=1).max(initial=0.)
+
+    pose = blend(weight)
+    delta = elbow_delta(pose)
+    if largest_step(delta) <= rate:
+        return pose
+
+    # Near extension, a small wrist lift can cause a much larger elbow step. Cap the amplitude ahead of each dip
+    # so most of the correction can still reach full strength. Changes in direction also need the final world check.
+    distance = np.linalg.norm(delta, axis=1)
+    amplitude = distance.copy()
+    if start_ramp:
+        amplitude[0] = min(amplitude[0], rate)
+    if end_ramp:
+        amplitude[-1] = min(amplitude[-1], rate)
+    for i in range(1, len(amplitude)):
+        amplitude[i] = min(amplitude[i], amplitude[i - 1] + rate)
+    for i in range(len(amplitude) - 2, -1, -1):
+        amplitude[i] = min(amplitude[i], amplitude[i + 1] + rate)
+    weight = weight * np.divide(amplitude, distance, out=np.ones_like(distance), where=distance > 1e-12)
+    pose = blend(weight)
+    if largest_step(elbow_delta(pose)) <= rate:
+        return pose
+
+    # Retain the strongest tested pose whose actual elbow trajectory is within the budget.
+    low, high = 0., 1.
+    accepted = source
+    for _ in range(8):
+        scale = (high + low) * .5
+        pose = blend(scale * weight)
+        if largest_step(elbow_delta(pose)) <= rate:
+            low, accepted = scale, pose
+        else:
+            high = scale
+    return accepted
 
 
 def bounded_upper_lift(request, locked, rate):

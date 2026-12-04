@@ -1197,16 +1197,18 @@ changing them. With both off, the result is the same as Body Contact alone.
   below the correction floor, for example while crawling or sitting with
   the arms down. It bends the elbow with the same fixed-length arm solve as
   Hand Lock. Only the arm changes, and the lift eases in and out. The elbow
-  correction is limited to 30 degrees, so a hand that is far below the floor
-  can still show a small penetration. Hand Lock contacts keep priority.
+  correction is limited to 30 degrees, and the guard reduces lift when needed
+  to avoid sudden elbow movement. Some penetration can remain. Hand Lock
+  contacts keep priority.
 - **Knee Pin (Experimental)** holds each resting knee or shin on one floor point
   for the length of its contact, to reduce knee sliding in kneeling and
   crawling. Only the hip and knee rotate. The foot keeps its orientation, and
-  the root and torso are unchanged. A short break between two contacts is held
-  as one pin only if the estimated knee stays in place. Frames where the ankle
-  would turn too far keep the Body Contact result. The knee can look stiff
-  when the performer really slides it. Compare it with Knee Pin off before
-  you export.
+  the root and torso are unchanged. Foot Lock takes priority on planted frames.
+  Short gaps in automatic contacts can be bridged if the knee stays in place.
+  Gaps in edited knee/shin timings keep the existing pose. Frames where the
+  ankle would turn too far or the knee/shin would sink farther into the floor
+  also keep the existing pose. The knee can look stiff when the performer
+  really slides it. Compare it with Knee Pin off before you export.
 
 ## People, preview and navigation
 

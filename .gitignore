@@ -38,7 +38,8 @@ __pycache__/
 /character_scenes/
 /artifacts/
 /experiments/
-/tests/
+/tests/*
+!/tests/test_object_tracks.py
 /config/local.json
 *.pt
 *.pth
