@@ -538,7 +538,7 @@ class SoleGeometry:
     the lowest point after FootMR roll. Time windows and vertex count remain
     bounded by the registered body topology, independent of recording length.
     """
-    def __init__(self,body,betas,body_contacts=False):
+    def __init__(self,body,betas,body_contacts=False,hands=False):
         self.parents=body.parents.numpy().tolist()
         self.mean=body.pose_mean.numpy().reshape(55,3)
         shaped=body.v_template.numpy()+np.einsum('vci,i->vc',body.shapedirs.numpy(),betas)
@@ -569,6 +569,15 @@ class SoleGeometry:
             ids=np.unique(np.concatenate([regions[k] for k in self.body_layout])) if regions else np.zeros(0,int)
             self.body_groups=[np.searchsorted(ids,regions[k]) for k in self.body_layout]
             self.body_skin=(shaped[ids],weights[ids],body.posedirs.numpy().reshape(486,-1,3)[:,ids].reshape(486,-1))
+        self.hand_points=None
+        if hands:
+            # Hand Floor Guard: palm and finger points in the wrist frames, skinned with the correction's mean hand pose.
+            from .body_contacts import hand_points,hand_vertices,role_weights
+            ids=hand_vertices(role_weights(weights,self.parents))
+            if ids is not None:
+                flat=ids.reshape(-1);identity=np.tile([1.,0,0,0],(1,22,1))
+                vertices=self.skin(self.rest[:1],identity,shaped[flat],weights[flat],body.posedirs.numpy().reshape(486,-1,3)[:,flat].reshape(486,-1))
+                self.hand_points=hand_points(vertices[0].reshape(*ids.shape,3),self.rest)
 
     def sample(self,root,quat):
         vertices=self.skin(root,quat,self.shaped,self.weights,self.posedirs)
@@ -652,7 +661,7 @@ def run(project,emit,result):
         if not torch.allclose(params['betas'],params['betas'][:1].expand_as(params['betas']),atol=1e-5,rtol=0):
             raise ValueError('Motion Correction requires one constant actor shape')
         from .body_contacts import enabled as body_enabled
-        geometry=SoleGeometry(body,params['betas'][0].numpy(),body_enabled(options))
+        geometry=SoleGeometry(body,params['betas'][0].numpy(),body_enabled(options),body_enabled(options) and options['hand_floor_guard'])
         body_layout=geometry.body_layout
         arrays=[]
         with tempfile.TemporaryDirectory(prefix='.correction-',dir=project) as temporary:
@@ -674,8 +683,9 @@ def run(project,emit,result):
                     roots[start:end]=(params['transl'][start:end].numpy()+geometry.rest[0])@shared_rotation.T+shared_translation
                     probes[start:end]=geometry.sample(roots[start:end],quats[start:end])[0]
                     if body_layout:body_probes[start:end],body_level[start:end]=geometry.body_sample(roots[start:end],quats[start:end])
-                from .body_contacts import BodyContacts,finish,WARNING
-                plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset,ranges=body_overrides(body_ranges)) if body_layout else None
+                from .body_contacts import BodyContacts,finish,options_config,WARNING
+                plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset,ranges=body_overrides(body_ranges),
+                                  config=options_config(options)) if body_layout else None
                 _,_,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
                     output=(out_roots,out_quats),emit=emit,preset=preset,contact_ranges=contact_ranges,
                     pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],body=plan)
@@ -683,7 +693,7 @@ def run(project,emit,result):
                 report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_roots,out_quats,geometry.palm_offsets,fps,options['mode'],report['floor'],preset,hand_ranges,options['hand_lock'],emit)
                 report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
                 arms=bool(report['hand_lock']['contacts'])
-                if plan is not None:arms=finish(plan,out_roots,out_quats,report,sample_body=geometry.body_sample) or arms
+                if plan is not None:arms=finish(plan,out_roots,out_quats,report,sample_body=geometry.body_sample,hand_points=geometry.hand_points) or arms
                 if options['body_contact'] and options['mode']!='flat':report['warning']=' '.join(filter(None,(report['warning'],WARNING)))
                 report['contact_revision']=contact_revision
                 if shared:report['shared_floor']=shared

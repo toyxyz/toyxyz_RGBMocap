@@ -5,8 +5,8 @@ import unittest
 import numpy as np
 
 from mocap import correction
-from mocap.body_contacts import (BodyContacts, enabled, intervals, layout_codes, layout_from_codes, role_weights,
-                                 taper)
+from mocap.body_contacts import (BodyContacts, enabled, hand_points, hand_vertices, intervals, layout_codes,
+                                 layout_from_codes, options_config, role_weights, taper)
 from mocap.correction_settings import correction_options
 
 
@@ -164,9 +164,107 @@ class BodyContactsTest(unittest.TestCase):
         self.assertEqual(sum(result[2]['body_contacts']['contact_frames'].values()), 0)
 
 
+def lift_left_knee(quat, frames, degrees=-70.):
+    """Raise the left thigh (hip about x) on ``frames``: the knee leaves the floor."""
+    from scipy.spatial.transform import Rotation
+    quat[frames, 1] = Rotation.from_euler('x', degrees, degrees=True).as_quat()[[3, 0, 1, 2]]
+
+
+class BodyContactOptionsTest(unittest.TestCase):
+    """Hand Floor Guard and Knee Pin: Body Contact sub-options, off by default."""
+
+    def grounded(self, n=60, config=None, knees=None):
+        rest, root, quat, soles, active, kn = kneel(n)
+        plan = BodyContacts(kn if knees is None else knees, [('knee', 0), ('knee', 1)], 30., level=(kn if knees is None else knees)[..., 1],
+                            config=config)
+        plan.ground(rest, root, quat, soles, active, np.zeros((n, 3)), 0., 30., 'flat')
+        return plan, rest, root, quat
+
+    def test_sub_options_off_leave_the_pose_unchanged(self):
+        plan, rest, root, quat = self.grounded()
+        before = quat.copy()
+        points = np.tile([[0., -2., 0.]], (2, 4, 1))           # far below the floor
+        report = {'hand_lock': {}, 'floor': 0.}
+        from mocap.body_contacts import finish
+        finish(plan, root, quat, report, hand_points=points)
+        np.testing.assert_array_equal(quat, before)
+        self.assertNotIn('pin_segments', report['body_contacts'])
+        self.assertNotIn('hand_floor_frames', report['body_contacts'])
+
+    def test_hand_floor_guard_lifts_a_sunk_hand_with_the_arm_only(self):
+        n = 40
+        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=True))
+        root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)      # wrists 3 cm above the floor
+        points = np.zeros((2, 3, 3))
+        points[0] = [[0, -.06, 0], [.04, -.05, 0], [.02, 0, 0]]                 # left palm reaches 3 cm below it
+        points[1] = [[0, .05, 0], [.04, .06, 0], [.02, .1, 0]]                  # right hand stays above
+        before = quat.copy()
+        self.assertTrue(plan.hand_floor(root, quat, 0., points))
+        joints, world = correction.fk(rest, root, quat)
+        lowest = (joints[:, 20, None, 1] + np.einsum('tij,kj->tki', world[:, 20], points[0])[..., 1]).min(1)
+        self.assertGreater(lowest.min(), -.005)
+        np.testing.assert_array_equal(quat[:, :16], before[:, :16])            # legs, root and trunk untouched
+        np.testing.assert_array_equal(quat[:, [17, 19, 21]], before[:, [17, 19, 21]])
+        self.assertEqual(plan.report()['hand_floor_frames'], n)
+
+    def test_hand_floor_guard_keeps_hand_lock_frames(self):
+        n = 40
+        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=True))
+        root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)
+        points = np.tile([[[0, -.06, 0]], [[0, .2, 0]]], (1, 1, 1))
+        before = quat.copy()
+        plan.hand_floor(root, quat, 0., points, [{'foot': 0, 'start': 15, 'end': 25}])
+        np.testing.assert_array_equal(quat[15:25], before[15:25])
+        joints, _ = correction.fk(rest, root, quat)
+        self.assertLessEqual(np.abs(np.diff(joints[:, 20, 1])).max(), .02 + 1e-4)
+        self.assertGreater(joints[0, 20, 1], rest[20, 1] - 1.37 + .02)
+
+    def test_hand_floor_guard_ramps_the_raise(self):
+        n = 60
+        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=True))
+        root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)
+        points = np.tile([[[0, .2, 0]]], (n, 2, 1, 1))
+        points[30:33, 0, 0, 1] = -.12                                          # a 9 cm dip on three frames
+        plan.hand_floor(root, quat, 0., points)
+        joints, _ = correction.fk(rest, root, quat)
+        self.assertLessEqual(np.abs(np.diff(joints[:, 20, 1])).max(), .02 + 1e-4)
+
+    def test_knee_pin_holds_the_knee_and_splits_at_a_lifted_knee(self):
+        n = 60
+        rest, root, quat, soles, active, knees = kneel(n)
+        knees[25:31, 0, 1] = .30                                               # the left knee lifts for six frames
+        lift_left_knee(quat, slice(25, 31))
+        segments = {}
+        for travel in (.05, 10.):
+            plan = BodyContacts(knees, [('knee', 0), ('knee', 1)], 30., level=knees[..., 1],
+                                config=dict(knee_pin=True, pin_travel=travel))
+            plan.ground(rest, root, quat, soles, active, np.zeros((n, 3)), 0., 30., 'flat')
+            q = quat.copy()
+            plan.pin_legs(root, q, 0.)
+            segments[travel] = [(s['start'], s['end']) for s in plan.report()['pin_segments'] if s['side'] == 0]
+            np.testing.assert_array_equal(q[:, [0, 3, 6, 9, 12, 15, 16, 17, 18, 19, 20, 21]],
+                                          quat[:, [0, 3, 6, 9, 12, 15, 16, 17, 18, 19, 20, 21]])
+        self.assertEqual(segments[.05], [(0, 25), (31, 60)])                    # no pin across the moving knee
+        self.assertEqual(segments[10.], [(0, 60)])
+
+    def test_helpers(self):
+        self.assertEqual(options_config(correction_options()), dict(hand_floor_guard=False, knee_pin=False))
+        weights = np.zeros((7, 22))
+        weights[[0, 1, 2], 20] = 1
+        weights[[3, 4], 21] = 1
+        weights[[5, 6], 0] = 1
+        np.testing.assert_array_equal(hand_vertices(weights), [[0, 2], [3, 4]])
+        self.assertIsNone(hand_vertices(np.zeros((3, 22))))
+        rest = rest_pose()
+        np.testing.assert_allclose(hand_points(rest[[[20], [21]]] + .01, rest), .01)
+
+
 class BodyContactOptionTest(unittest.TestCase):
     def test_option_is_off_by_default_and_flat_ground_only(self):
         self.assertFalse(correction_options()['body_contact'])
+        self.assertFalse(correction_options()['hand_floor_guard'])
+        self.assertFalse(correction_options()['knee_pin'])
+        self.assertTrue(correction_options({'knee_pin': True})['knee_pin'])
         self.assertTrue(correction_options({'body_contact': True})['body_contact'])
         self.assertTrue(enabled(correction_options({'body_contact': True})))
         self.assertFalse(enabled(correction_options({'body_contact': True, 'mode': 'multi_level'})))
@@ -190,6 +288,13 @@ class BodyContactOptionTest(unittest.TestCase):
         self.assertIsNone(parser().parse_args(['correct', 'project']).body_contact)
         arguments = correction_arguments(correction_options({'body_contact': True}))
         self.assertEqual(arguments[arguments.index('--body-contact') + 1], '1')
+        for flag, key in (('--hand-floor-guard', 'hand_floor_guard'), ('--knee-pin', 'knee_pin')):
+            self.assertTrue(getattr(parser().parse_args(['correct', 'project', flag]), key))
+            self.assertFalse(getattr(parser().parse_args(['correct', 'project', '--no-' + flag[2:]]), key))
+            self.assertIsNone(getattr(parser().parse_args(['correct', 'project']), key))
+            self.assertEqual(arguments[arguments.index(flag) + 1], '0')
+            on = correction_arguments(correction_options({'body_contact': True, key: True}))
+            self.assertEqual(on[on.index(flag) + 1], '1')
 
     def test_cli_correct_keeps_or_changes_the_saved_option(self):
         from unittest.mock import patch

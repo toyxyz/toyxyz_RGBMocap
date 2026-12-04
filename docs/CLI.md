@@ -152,6 +152,10 @@ Camera centers, body motion, and the source camera files stay unchanged.
   roll. Head and shoulder clearance preserves already locked hand and foot
   poses. To inspect the red contact markers, open the corrected project in
   the desktop and turn on **Lock**. [Body Contact guide](USER_GUIDE.md#body-contact)
+- `--hand-floor-guard` and `--knee-pin` (and their `--no-` forms) set the
+  optional [Body Contact settings](USER_GUIDE.md#body-contact-options). Both
+  default off and only take effect with `--body-contact` in `--mode flat`.
+  Knee Pin is experimental.
 - Use `prepare-preview` to rebuild an older FBX/source reference from existing motion.
 - Use `stream --target blender` with the Blender receiver. `--port` overrides
   the Blender port. The receiver can request a bake of the saved take. Use

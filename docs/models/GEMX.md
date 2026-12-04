@@ -77,6 +77,8 @@ including the head and shoulders. Keep **Foot** and **Hand** enabled when
 the performer uses both for support. Turn on **Lock** to see the red body
 contact points and floor discs after applying the correction. See
 [Body Contact](../USER_GUIDE.md#body-contact) for the full list of surface regions.
+**Hand Floor Guard** uses the SOMA palm and finger surface with the inferred
+finger pose. See [Body Contact options](../USER_GUIDE.md#body-contact-options).
 Review intervals where the performer slides deliberately or uses an elevated support.
 The shared anatomical solver uses the actor's measured joint positions and
 bone lengths. SOMA-X rebakes the bones and surface together from those changes.

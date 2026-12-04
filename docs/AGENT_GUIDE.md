@@ -542,6 +542,29 @@ suppresses that lane. The **Body** timeline toggle also controls viewport
 region names. See the [user workflow](USER_GUIDE.md#body-contact) and the
 [FlowHMR roll comparison](VALIDATION.md#body-contact-roll-comparison).
 
+Body Contact has two optional settings, `hand_floor_guard` and `knee_pin`
+(experimental). Both default off and act only while Body Contact is used. With
+both off, the result must stay bit-identical to Body Contact alone.
+`body_contacts.options_config()` passes them to `BodyContacts`, and `finish()`
+calls them. `pin_legs()` runs before the elbow goals, and `hand_floor()` runs
+after the upper-body clearance.
+
+- Hand Floor Guard: each adapter supplies hand surface points in the wrist
+  frames. For SMPL-X and SMPL-H they are constant, taken from the correction's
+  hand pose. For SOMA they are per frame (`gemx_correct.hand_plan`), with the
+  inferred fingers. The wrist goal rises by the penetration, changes by at
+  most 2 cm per frame at 30 fps, and is solved by
+  `hand_lock.solve(..., continuous=True)`. The elbow branch then stays
+  continuous in time. Hand Lock keeps `continuous=False`.
+- Knee Pin: per contact range, one knee or shin patch point is held on one
+  floor point through the hip and the native 160 degree knee hinge. The
+  ankle keeps its world rotation. A short hole is bridged only while the
+  solved knee stays within 5 cm. Approach and release ramps bound the change
+  at 2 cm per frame, and extend into the contact when a hole is too short.
+  Frames whose ankle turns more than 25 degrees from the leg solve are
+  released, and the pass is solved again. The report adds `pin_segments` and
+  `pin_*` statistics.
+
 ### Treadmill and walking-pad root motion
 
 FlowHMR and ExMR use the sequence of body observations to estimate root

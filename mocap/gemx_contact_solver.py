@@ -31,7 +31,7 @@ def solve(project, plan, output, report_path, emit):
     ids = [list(rig['names']).index(name) for name in BODY]
     with np.load(plan, allow_pickle=False) as inputs:
         probes, palms = inputs['probes'], inputs['palms']
-        body = {key: inputs[key] for key in ('body_probes', 'body_level', 'body_layout') if key in inputs.files}
+        body = {key: inputs[key] for key in ('body_probes', 'body_level', 'body_layout', 'hand_points') if key in inputs.files}
     raw = np.load(project / POSE, mmap_mode='r', allow_pickle=False)
     try:
         world = raw[:, ids]
@@ -53,11 +53,12 @@ def solve(project, plan, output, report_path, emit):
     # GEM-X provides no contact logits. Let the shared solver classify contacts
     # from low/slow sole motion, keeping flight and manual timing precedence.
     scores = np.ones((n, 4), dtype=np.float32)
-    from .body_contacts import WARNING, BodyContacts, enabled, finish, layout_from_codes
+    from .body_contacts import WARNING, BodyContacts, enabled, finish, layout_from_codes, options_config
     contacts = None
     if enabled(options) and body and len(body['body_layout']):
         contacts = BodyContacts(body['body_probes'], layout_from_codes(body['body_layout']), FPS,
-                                level=body['body_level'], preset=options['preset'], ranges=body_overrides(body_ranges))
+                                level=body['body_level'], preset=options['preset'], ranges=body_overrides(body_ranges),
+                                config=options_config(options))
     corrected_root, corrected_quat, report = correction.correct_arrays(rest, root, quat, probes, scores,
         fps=FPS, floor=floor, preset=options['preset'], mode=options['mode'], pelvis_offset=options['pelvis_offset'],
         foot_enabled=options['foot_lock'], contact_ranges=timing_pair(edited,0), emit=emit, body=contacts)
@@ -65,7 +66,7 @@ def solve(project, plan, output, report_path, emit):
         options['mode'], report['floor'], options['preset'], manual=timing_pair(edited,2),
         enabled=options['hand_lock'], emit=emit)
     if contacts is not None:
-        finish(contacts, corrected_root, corrected_quat, report)
+        finish(contacts, corrected_root, corrected_quat, report, hand_points=body.get('hand_points'))
     if options['body_contact'] and options['mode'] != 'flat':
         warning = ' '.join(filter(None, (warning, WARNING)))
     report['warning'] = ' '.join(filter(None, (report['warning'], report['hand_lock']['warning'], warning)))

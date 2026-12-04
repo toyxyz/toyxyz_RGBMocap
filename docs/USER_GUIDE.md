@@ -1130,6 +1130,7 @@ default off. Projects retain their saved selections.
 | **Correction Mode → Multi Level** | Keep contacts at their inferred heights for stairs, slopes and changing levels. The single floor controls are inactive. Terrain geometry is not reconstructed. |
 | **Foot / Hand** | Correct only checked contact types. Disabling one retains its saved timing edits. Hand correction adjusts the arm for support contacts while retaining hand orientation. |
 | **Body** | Enable [Body Contact](#body-contact) for kneeling, sitting, crawling and rolling on a flat floor. Use **Apply Correction** to update the result. |
+| **Hand Floor Guard / Knee Pin (Experimental)** | Optional [Body Contact settings](#body-contact-options), off by default and available while **Body** is on. Hand Floor Guard keeps free hands above the floor; Knee Pin holds resting knees in place. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
@@ -1185,6 +1186,27 @@ when a pose is already far below the floor or a lock limits the available
 lift. Manual head and shoulder intervals set when each region can request
 lift. The lift eases in and out around those frames.
 Inspect the roll from the side with **Lock** on.
+
+#### Body Contact options
+
+Two optional settings below **Body** are off by default. They apply only while
+**Body** is on and **Flat Ground** is selected. Click **Apply Correction** after
+changing them. With both off, the result is the same as Body Contact alone.
+
+- **Hand Floor Guard** keeps the palm and fingers of a free hand from sinking
+  below the correction floor, for example while crawling or sitting with
+  the arms down. It bends the elbow with the same fixed-length arm solve as
+  Hand Lock. Only the arm changes, and the lift eases in and out. The elbow
+  correction is limited to 30 degrees, so a hand that is far below the floor
+  can still show a small penetration. Hand Lock contacts keep priority.
+- **Knee Pin (Experimental)** holds each resting knee or shin on one floor point
+  for the length of its contact, to reduce knee sliding in kneeling and
+  crawling. Only the hip and knee rotate. The foot keeps its orientation, and
+  the root and torso are unchanged. A short break between two contacts is held
+  as one pin only if the estimated knee stays in place. Frames where the ankle
+  would turn too far keep the Body Contact result. The knee can look stiff
+  when the performer really slides it. Compare it with Knee Pin off before
+  you export.
 
 ## People, preview and navigation
 
