@@ -44,6 +44,7 @@ def main(args):
             if options['format'] == 'vmd':
                 options['vmd_placement'] = job.get('vmd_placement', 'original')
                 options['vmd_root_bone'] = job.get('vmd_root_bone', 'root')
+                options['vmd_foot_ik'] = job.get('vmd_foot_ik', False)
             transform = take.get('transform')
             receipt_path = folder / 'receipt.json'
             if take.get('source') and receipt_path.is_file():

@@ -100,7 +100,7 @@ def center_motion_bone(arm, root, names):
     return center, chain
 
 
-def export_vmd(folder, target, transform, label, placement='original', root_bone='root'):
+def export_vmd(folder, target, transform, label, placement='original', root_bone='root', *, foot_ik=False):
     if placement not in ('original', 'origin', 'in-place'):
         raise ValueError('Unsupported VMD placement option.')
     if root_bone not in ('root', 'center'):
@@ -238,5 +238,9 @@ def export_vmd(folder, target, transform, label, placement='original', root_bone
             f.write(struct.pack('<4I',0,0,0,0)) # morph, camera, light, shadow
             f.write(struct.pack('<IIBI',1,0,1,len(ik_names)))
             for name in ik_names:f.write(name+b'\0') # disable IK: retain baked FK contacts
+        if foot_ik:
+            from .vmd_foot_ik import add_foot_ik
+            message = add_foot_ik(temp, folder / 'pmx-rest.blend', scale, count)
+            print('CHARACTER: ' + message, flush=True)
         Path(io_path(temp)).replace(io_path(target))
     finally:Path(io_path(temp)).unlink(missing_ok=True)

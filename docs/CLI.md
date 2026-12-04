@@ -137,6 +137,9 @@ Camera centers, body motion, and the source camera files stay unchanged.
   original placement. Use `--vmd-root-bone center` to put root translation and
   rotation on センター and leave the master root free for placement in MMD.
   This requires a compatible PMX hierarchy. The default is `root`.
+  `--vmd-foot-ik` adds experimental foot IK position and rotation keys to the
+  VMD. The export retains baked FK in sections where the rig cannot safely use
+  foot IK.
   See the [VMD import notes](USER_GUIDE.md#character-retargeting) when verifying
   the master root in Blender.
   `reference-fbx` exports the body streaming reference rig.

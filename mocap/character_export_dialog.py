@@ -34,6 +34,9 @@ class CharacterExportDialog(QDialog):
             'The PMX model must have a compatible Center hierarchy.'
         )
         form.addRow(self.root_motion_label, self.vmd_root_bone)
+        self.vmd_foot_ik = QCheckBox('Export Foot IK (Experimental)')
+        self.vmd_foot_ik.setToolTip('Save editable foot IK keys for compatible PMX rigs. Keep the baked leg pose where IK would change the knee direction.')
+        form.addRow(self.vmd_foot_ik)
         self.mesh=QCheckBox('Include character mesh');self.mesh.setChecked(True)
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')
         layout.addWidget(self.mesh)
@@ -61,7 +64,7 @@ class CharacterExportDialog(QDialog):
 
     def remembered_controls(self):
         return dict(format=self.format, include_mesh=self.mesh, vmd_placement=self.vmd_placement,
-                    vmd_root_bone=self.vmd_root_bone, **self.face_export.controls())
+                    vmd_root_bone=self.vmd_root_bone, vmd_foot_ik=self.vmd_foot_ik, **self.face_export.controls())
 
     def update_format(self):
         vmd=self.format.currentData()=='vmd';self.mesh.setVisible(not vmd)
@@ -69,6 +72,7 @@ class CharacterExportDialog(QDialog):
         self.vmd_placement.setVisible(vmd)
         self.root_motion_label.setVisible(vmd)
         self.vmd_root_bone.setVisible(vmd)
+        self.vmd_foot_ik.setVisible(vmd)
         self.note.setText('Motion only, sampled at 30 fps for the same PMX model. Body and finger animation is saved; facial animation and physics are not generated.' if vmd else 'Save the retargeted motion. Each take is saved as a separate file.')
         self.layout().activate()
         self.fit_note()
@@ -87,4 +91,5 @@ class CharacterExportDialog(QDialog):
         if fmt == 'vmd':
             options['vmd_placement'] = self.vmd_placement.currentData()
             options['vmd_root_bone'] = self.vmd_root_bone.currentData()
+            options['vmd_foot_ik'] = self.vmd_foot_ik.isChecked()
         return options

@@ -36,11 +36,14 @@ def character(args, report):
         raise ValueError('VMD export requires a PMX character.')
     placement = args.vmd_placement
     root_bone = args.vmd_root_bone
+    foot_ik = args.vmd_foot_ik
     if fmt != 'vmd':
         if placement is not None:
             raise ValueError('--vmd-placement requires VMD output.')
         if root_bone is not None:
             raise ValueError('--vmd-root-bone requires VMD output.')
+        if foot_ik:
+            raise ValueError('--vmd-foot-ik requires VMD output.')
     kind = selected_kind(take, args.result)
     if selected_export(take, kind) is None:
         raise ValueError('Prepare the selected source motion before retargeting.')
@@ -68,7 +71,7 @@ def character(args, report):
             process(dict(mode='export', output=str(work), animation=str(animation), takes=result['takes'],
                          files=[str(temporary)], source_name=person['name'], format=fmt,
                          include_mesh=not args.no_mesh, vmd_placement=placement or 'original',
-                         vmd_root_bone=root_bone or 'root'))
+                         vmd_root_bone=root_bone or 'root', vmd_foot_ik=foot_ik))
         publish_output(temporary, target, replace=False)
     finally:
         temporary.unlink(missing_ok=True)

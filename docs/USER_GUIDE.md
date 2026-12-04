@@ -100,6 +100,20 @@ In Blender, import the Center VMD into a freshly imported PMX to verify the
 master root is free. MMD Tools can reuse the current Action and keep
 `全ての親` keys from a previously imported VMD.
 
+**Export Foot IK (Experimental)** adds editable foot IK goals for compatible
+PMX legs. It defaults off. The goals follow the retargeted feet after the
+selected root placement is applied. The export writes position and rotation
+to the foot IK controls and keeps the thigh rotation keys. When the PMX can
+reproduce the baked knee bend and shoe orientation across the take, foot and
+toe IK stay enabled and the knee and toe controls get a neutral key at frame
+zero. For other rigs or takes, the export can keep the baked knee and ankle
+keys, animate the toe target where supported, and use FK in unstable sections.
+The export log reports how many frames use IK for each leg.
+Check the resulting motion on the same PMX in MMD before editing or blending it.
+In Blender, enable **Use Property Driver** on the MMD model so that MMD Tools
+can apply the animated IK switches. Mixed IK/FK tracks start in FK for
+importers that only apply the initial IK state.
+
 Separate takes produce separate files. Both FBX options preserve the imported
 character's original bone hierarchy and rest pose separately from its animation;
 the first animation frame does not replace the rest pose. Existing retargeted

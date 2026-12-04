@@ -18,6 +18,11 @@ from mocap.workflow_jobs import grouped_take_jobs, next_job, person_jobs, take_j
 
 
 class SharedWorkflowTests(unittest.TestCase):
+    def test_pmx_vmd_foot_ik_is_opt_in(self):
+        args = ['character', 'take', '--asset', 'rig.pmx', '--output', 'motion.vmd']
+        self.assertFalse(parser().parse_args(args).vmd_foot_ik)
+        self.assertTrue(parser().parse_args(args + ['--vmd-foot-ik']).vmd_foot_ik)
+
     def test_gui_single_stage_parameters_are_kept(self):
         jobs = video_jobs('video.mp4', 0.0, 3.0, 'exmr',
                          ['track', 'exmr_preprocess', 'exmr_features', 'exmr', 'correct', 'export'],
