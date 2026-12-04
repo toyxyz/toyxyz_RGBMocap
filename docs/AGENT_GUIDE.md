@@ -828,6 +828,22 @@ selected reference. Older requests without the field use the legacy writer
 behavior. Validate the bind and keyed/fractional poses after reimport, including
 the Blender compatibility pass.
 
+### Cascadeur FBX export implementation
+
+The `cascadeur` FBX profile writes the selected take with the existing writer, then
+runs `fbx_cascadeur_scene.py` in the included Blender runtime, as the compatibility pass
+does. It renames Native77 bones to Mixamo names, makes each elbow a pure hinge about the
+mean bend axis measured in the upper arm (upper arm rolled about its own axis, forearm turned
+about that axis, hand world transform kept), bends the rest elbows 20° on that axis, and
+exports without leaf bones. Blender writes bone defaults from the pose shown at export
+time, so the pass shows the rest pose on a frame before the baked range. `fbx_export.py`
+publishes `cascadeur.qrigcasc` beside the FBX with the target's stem. The profile refuses
+`fbx_compatibility` and `prepend_tpose`; ViDiHand2 takes keep their native skeleton.
+Cascadeur 2026.3 cannot open the original writer's FBX (`Failed to import FbxScene`); keep
+Cascadeur exports on this Blender pass. Validated on a GEM-X take: after Quick Rigging and
+animation import, hands within 0.002 cm and 0.06°, arms within 0.08° of the unrigged import
+(the original file: forearms 37°). Knees are unchanged; feet still differ by up to 7°.
+
 ### UE5 Mannequin FBX export implementation
 
 The `ue5_mannequin` FBX profile selects `ue5_target` (`manny` or `quinn`)

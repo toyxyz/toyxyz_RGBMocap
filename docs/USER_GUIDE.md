@@ -1351,6 +1351,15 @@ For **Generic / Blender** FBX, enable **FBX Compatibility (Maya)** to use the
 included Blender runtime for the final export. The file retains the skeleton's rest pose and
 animation and can also be opened in Blender. This option defaults off.
 For the stock Unreal skeleton and optional skinned mesh, see [UE5 Mannequin FBX](#ue5-mannequin-fbx).
+For **FBX profile → Cascadeur (Quick Rigging)**, the included Blender runtime writes an FBX
+for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it.
+Native77 bones get Mixamo names (`LeftUpLeg` is the thigh, `LeftLeg` the shin). Each elbow
+bends about one axis: the twist moves to the upper arm, and every hand keeps its recorded
+position and rotation. The rest pose bends the elbows 20° on that axis so Quick Rigging builds
+the elbow hinge the motion uses. In Cascadeur, import the FBX as a model, load the template in
+the Quick Rigging Tool, generate the rig, then import the same FBX as animation. Cascadeur's
+automatic template choice does not recognise this skeleton; load the exported template.
+This profile replaces Maya compatibility and the leading reference frame.
 
 For SMPL BVH, choose **Generic / Blender** (default) or **3ds Max Biped** in the
 **BVH profile** list.

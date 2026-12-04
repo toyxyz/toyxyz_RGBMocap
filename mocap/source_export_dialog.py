@@ -55,6 +55,10 @@ class SourceExportDialog(QDialog):
         self.fbx_profile = QComboBox()
         self.fbx_profile.addItem('Generic / Blender', 'generic')
         self.fbx_profile.addItem('UE5 Mannequin (Manny/Quinn)', 'ue5_mannequin')
+        self.fbx_profile.addItem('Cascadeur (Quick Rigging)', 'cascadeur')
+        self.fbx_profile.setToolTip('Cascadeur writes the FBX through the included Blender runtime with Mixamo bone names, '
+                                    'elbows that bend on one axis, slightly bent rest elbows and a matching .qrigcasc '
+                                    'template beside the file for the Quick Rigging Tool.')
         self.fbx_profile_label = QLabel('FBX profile')
         form.addRow(self.fbx_profile_label, self.fbx_profile)
         self.ue5_target = QComboBox()
@@ -133,7 +137,8 @@ class SourceExportDialog(QDialog):
         for control in (self.ue5_target_label, self.ue5_target, self.ue5_root_label, self.ue5_root):
             control.setVisible(mannequin)
         self.ue5_mesh.setVisible(mannequin)
-        self.fbx_compatibility.setVisible(fmt == 'fbx' and not mannequin)
+        cascadeur = fmt == 'fbx' and self.fbx_profile.currentData() == 'cascadeur'
+        self.fbx_compatibility.setVisible(fmt == 'fbx' and not mannequin and not cascadeur)
         self.blend_layout_label.setVisible(blend and not whole)
         self.blend_layout.setVisible(blend and not whole)
         self.fbx_rest_label.setVisible(fmt == 'fbx' and not mannequin)
@@ -142,7 +147,7 @@ class SourceExportDialog(QDialog):
         self.tpose.setText(f'Add {leading} before motion')
         self.tpose.setToolTip(f'Insert the {leading} at the first motion frame root position. The original motion starts one frame later.')
         self.whole_scene.setVisible(blend and self.model=='mamma')
-        self.tpose.setVisible(not whole and not mannequin)
+        self.tpose.setVisible(not whole and not mannequin and not cascadeur)
         for control in (self.place_at_origin, self.symmetric_rest):
             control.setVisible(not blend and not mannequin)
         self.animate_camera.setVisible(blend and not whole)
@@ -238,8 +243,11 @@ class SourceExportDialog(QDialog):
                             ue5_in_place=self.ue5_root.currentData(), ue5_include_mesh=self.ue5_mesh.isChecked(),
                             prepend_tpose=False,
                             place_at_origin=False, symmetric_rest=False)
-            value['fbx_compatibility'] = self.fbx_compatibility.isChecked()
+            cascadeur = value['fbx_profile'] == 'cascadeur'
+            value['fbx_compatibility'] = self.fbx_compatibility.isChecked() and not cascadeur
             value['fbx_rest_pose'] = self.fbx_rest_pose.currentData()
+            if cascadeur:
+                value['prepend_tpose'] = False
         value.update(place_at_origin=self.place_at_origin.isChecked() and fmt in ('fbx','bvh'),symmetric_rest=self.model!='gemx' and self.symmetric_rest.isChecked() and fmt in ('fbx','bvh'))
         if fmt=='blend':value.update(blend_layout=self.blend_layout.currentData(),animate_camera=self.animate_camera.isChecked(),background_refine=self.background_refine.isChecked() and self.animate_camera.isChecked() and self.model in ('flowhmr','exmr'),camera_translation_scale=self.translation_scale.value())
         return value

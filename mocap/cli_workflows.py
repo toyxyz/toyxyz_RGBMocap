@@ -566,6 +566,8 @@ def export(args, report):
         raise ValueError('Blender export writes a new bundle directory.')
     if ue5 and (args.rest_pose or args.prepend_tpose or args.place_at_origin or args.symmetric_rest or args.fbx_compatibility):
         raise ValueError('The UE5 Mannequin profile uses the stock rest pose and axis settings.')
+    if args.fbx_profile == 'cascadeur' and (args.prepend_tpose or args.fbx_compatibility):
+        raise ValueError('The Cascadeur profile writes its own rest pose; drop --prepend-tpose and --fbx-compatibility.')
     if not ue5 and (args.ue5_target or args.in_place or args.include_mesh):
         raise ValueError('Choose --fbx-profile ue5_mannequin to set mannequin options.')
     options = dict(format=fmt, fbx_profile=args.fbx_profile, export_face=bool(args.face),
