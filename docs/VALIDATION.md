@@ -2,6 +2,25 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Stay in Place and foot pins with GEM-X (2026-12-03)
+
+- Clip: 81 frames at 16 fps (152 at 30 fps after RIFE), a performer who bends
+  forward and straightens without stepping, static camera, Flat Ground, Auto
+  Floor, Normal. The original GEM-X root travelled 0.40 m across the floor.
+- Previous correction: the automatic foot locks split into five anchors per
+  foot and the feet still travelled 0.37 m. Manual whole-clip foot tracks held
+  the feet within 5 mm, but the 12 cm root limit was reached and the hips moved
+  up to 0.16 m relative to the feet compared with the source.
+- Stay in Place alone: 0.40 m removed, one anchor per foot, feet within 5 mm,
+  hips within 6 mm of their source position relative to the feet, root
+  change 5 mm, maximum hip-to-ankle distance 0.840 m against 0.842 m in the
+  source, no warning. Adding both pins gave the same numbers.
+- With the options off, the solver report was identical to the previous code
+  (costs, anchors and offsets). The baked SOMA joints differed by at most
+  1e-6 m, the same as two repeated runs of unchanged code.
+- The regression suite matched the unchanged branch, with 8 new unit tests for
+  travel removal, a lifted-foot step, bad input and pin ranges.
+
 ## Timeline trim shortcuts on Windows (2026-12-03)
 
 - Qt keyboard checks covered all four shortcuts, per-edge reset, inclusive

@@ -1130,6 +1130,8 @@ default off. Projects retain their saved selections.
 | **Correction Mode → Multi Level** | Keep contacts at their inferred heights for stairs, slopes and changing levels. The single floor controls are inactive. Terrain geometry is not reconstructed. |
 | **Foot / Hand** | Correct only checked contact types. Disabling one retains its saved timing edits. Hand correction adjusts the arm for support contacts while retaining hand orientation. |
 | **Body** | Enable [Body Contact](#body-contact) for kneeling, sitting, crawling and rolling on a flat floor. Use **Apply Correction** to update the result. |
+| **Stay in Place** | For a performer who stays on one spot. Removes slow travel across the floor that the reconstruction added. The travel is measured at the feet that carry weight, so steps, bending and leaning over the feet are kept. Vertical motion is unchanged. See [Stay in Place and foot pins](#stay-in-place-and-foot-pins). |
+| **Pin L Foot / Pin R Foot** | Lock that foot at one place for the whole clip, replacing its timeline track. Use only when the foot never lifts or steps. Requires **Foot**. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
@@ -1156,6 +1158,26 @@ hand detection is intended for stable support such as a floor, or raised support
 in Multi Level. Inspect its timing. Hanging poses, object interaction and larger
 animation edits are best handled in a 3D animation editor. Contact detection is
 an estimate and can leave residual sliding or penetration.
+
+### Stay in Place and foot pins
+
+The reconstruction can move a still performer across the floor, for example
+while bending changes the apparent size of the body. Foot locking alone
+re-anchors a sliding foot every 12 cm and limits the horizontal root change,
+so it follows such travel. **Stay in Place** removes the travel first: it
+integrates the horizontal velocity of the soles that carry weight and moves
+the whole body back by that amount. A lifted foot and the hips moving over
+the feet are not counted. Then **Foot** locks the result as usual.
+
+Use **Pin L Foot** or **Pin R Foot** when a foot stays planted for the whole
+clip. A pinned foot uses one anchor from the first frame to the last, even
+when the automatic tracks would split it. Do not pin a foot that steps or
+lifts. Turn on **Stay in Place** with pins: without it, a large travel can
+exceed the root limit and bend the body over the pinned feet.
+
+Neither option changes the original reconstruction. Turn them off and click
+**Apply Correction** to return to the previous behavior. The correction report
+records the removed travel as `stationary`.
 
 ### Body Contact
 

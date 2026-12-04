@@ -18,6 +18,8 @@ DESCRIPTIONS = {
 }
 
 MODES = {'flat': 'Flat Ground', 'multi_level': 'Multi Level'}
+# Boolean correction switches, in the order the CLI and project defaults list them.
+LOCK_KEYS = ('foot_lock', 'hand_lock', 'body_contact', 'stationary', 'pin_left_foot', 'pin_right_foot')
 MODE_HELP = ('Flat Ground uses one correction floor. Multi Level keeps source elevation and locks each stance at its own 3D position. '
              'Use for stairs, slopes and climbing. It preserves inferred distal rotations and does not reconstruct terrain. Overhead hand contacts require manual timing.')
 
@@ -38,7 +40,23 @@ def correction_options(options=None):
     if not math.isfinite(pelvis) or abs(pelvis) > .25:
         raise ValueError('Pelvis height offset must be between -0.25 and +0.25 meters')
     return {'auto_floor': auto, 'floor': floor, 'preset': preset, 'pelvis_offset': pelvis, 'mode':mode, 'foot_lock':bool(options.get('foot_lock',True)), 'hand_lock':bool(options.get('hand_lock',False)),
-            'body_contact':bool(options.get('body_contact',False))}
+            'body_contact':bool(options.get('body_contact',False)),'stationary':bool(options.get('stationary',False)),
+            'pin_left_foot':bool(options.get('pin_left_foot',False)),'pin_right_foot':bool(options.get('pin_right_foot',False))}
+
+
+def pinned_foot_ranges(ranges, options, frames):
+    """Give each pinned foot one manual stance over the whole clip.
+
+    A manual stance is never split when the source foot travels, so the foot
+    keeps one anchor from the first frame to the last. The other lanes keep
+    their automatic or edited timing. Pins need Foot locking on.
+    """
+    pins=(options.get('pin_left_foot',False),options.get('pin_right_foot',False))
+    if not options.get('foot_lock',True) or not any(pins) or frames<1:return ranges
+    result=list(ranges) if ranges is not None else [None,None]
+    for foot,pinned in enumerate(pins):
+        if pinned:result[foot]=[(0,int(frames))]
+    return result
 
 
 def effective_options(project,state):

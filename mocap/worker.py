@@ -73,6 +73,7 @@ def fingerprint(stage, project, result="auto", _worker_hash=None, _legacy_routin
         sources.append(Path(__file__).with_name('mixamo_rig.py'))
         sources.append(Path(__file__).with_name('correction_settings.py'))
         sources.append(Path(__file__).with_name('foot_contacts.py'))
+        sources.append(Path(__file__).with_name('stationary.py'))
         sources.extend((ROOT/'third_party/KimodoMotionCorrection/bin').glob('*.pyd'))
     if stage in ('correct','export'):
         sources.append(Path(__file__).with_name('result_artifacts.py'))
@@ -154,6 +155,9 @@ def main() -> int:
     parser.add_argument('--foot-lock',type=int,choices=(0,1),default=1)
     parser.add_argument('--hand-lock',type=int,choices=(0,1),default=0)
     parser.add_argument('--body-contact',type=int,choices=(0,1),default=0)
+    parser.add_argument('--stationary',type=int,choices=(0,1),default=0)
+    parser.add_argument('--pin-left-foot',type=int,choices=(0,1),default=0)
+    parser.add_argument('--pin-right-foot',type=int,choices=(0,1),default=0)
     parser.add_argument('--correction-mode',choices=['flat','multi_level'],default='flat')
     parser.add_argument('--pelvis-offset',type=float,default=0.)
     args = parser.parse_args()
@@ -194,7 +198,7 @@ def main() -> int:
                 manifest["pipeline"] = {"model": args.motion_tool or "gvhmr", "result": args.result,
                                         "htd_refine": result_options(args.result)[0], "footmr": result_options(args.result)[1], 'handflow':has_handflow(args.result)}
                 if args.result.startswith('corrected_'):
-                    manifest['correction']={'auto_floor':args.floor is None,'floor':float(args.floor or 0),'preset':args.correction_preset,'pelvis_offset':args.pelvis_offset,'mode':args.correction_mode,'foot_lock':bool(args.foot_lock),'hand_lock':bool(args.hand_lock),'body_contact':bool(args.body_contact)}
+                    manifest['correction']={'auto_floor':args.floor is None,'floor':float(args.floor or 0),'preset':args.correction_preset,'pelvis_offset':args.pelvis_offset,'mode':args.correction_mode,'foot_lock':bool(args.foot_lock),'hand_lock':bool(args.hand_lock),'body_contact':bool(args.body_contact),'stationary':bool(args.stationary),'pin_left_foot':bool(args.pin_left_foot),'pin_right_foot':bool(args.pin_right_foot)}
             atomic_json(project / "project.json", manifest)
             emit("prepared", project=str(project), manifest={k: v for k, v in manifest.items() if k != "original_times"})
             return 0
@@ -293,7 +297,7 @@ def main() -> int:
                 output=discover(project,emit)
             else:
                 output=prepare_person(project,args.person_id,args.first_frame,args.end_frame or manifest['frames'],args.result,
-                    {'auto_floor':args.floor is None,'floor':float(args.floor or 0),'preset':args.correction_preset,'pelvis_offset':args.pelvis_offset,'mode':args.correction_mode,'foot_lock':bool(args.foot_lock),'hand_lock':bool(args.hand_lock),'body_contact':bool(args.body_contact)},emit)
+                    {'auto_floor':args.floor is None,'floor':float(args.floor or 0),'preset':args.correction_preset,'pelvis_offset':args.pelvis_offset,'mode':args.correction_mode,'foot_lock':bool(args.foot_lock),'hand_lock':bool(args.hand_lock),'body_contact':bool(args.body_contact),'stationary':bool(args.stationary),'pin_left_foot':bool(args.pin_left_foot),'pin_right_foot':bool(args.pin_right_foot)},emit)
             emit('complete',stage=args.stage,output=str(output),elapsed=time.monotonic()-started,cached=False,
                 peak_ram_gib=round(psutil.Process().memory_info().peak_wset/1024**3,3),
                 peak_cuda_allocated_gib=round(torch.cuda.max_memory_allocated()/1024**3,3) if torch.cuda.is_initialized() else 0)

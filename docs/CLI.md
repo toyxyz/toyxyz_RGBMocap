@@ -152,6 +152,11 @@ Camera centers, body motion, and the source camera files stay unchanged.
   roll. Head and shoulder clearance preserves already locked hand and foot
   poses. To inspect the red contact markers, open the corrected project in
   the desktop and turn on **Lock**. [Body Contact guide](USER_GUIDE.md#body-contact)
+- Use `--stay-in-place` on `reconstruct` or `correct` to remove horizontal travel
+  measured at the grounded feet from a performer who stays on one spot. Use
+  `--pin-left-foot` and `--pin-right-foot` to lock a foot for the whole clip;
+  pins require foot correction. Each has a `--no-` form, and all default off.
+  [Stay in Place guide](USER_GUIDE.md#stay-in-place-and-foot-pins)
 - Use `prepare-preview` to rebuild an older FBX/source reference from existing motion.
 - Use `stream --target blender` with the Blender receiver. `--port` overrides
   the Blender port. The receiver can request a bake of the saved take. Use

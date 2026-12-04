@@ -49,6 +49,9 @@ DEFAULT_SETTINGS = {
         'foot_lock': ('foot_lock', None),
         'hand_lock': ('hand_lock', None),
         'body_contact': ('body_contact', None),
+        'stationary': ('stay_in_place', None),
+        'pin_left_foot': ('pin_left_foot', None),
+        'pin_right_foot': ('pin_right_foot', None),
     }),
     'processing_options': ('Processing Resources', {
         'resource_mode': ('compute_mode', 'Resource Mode'),

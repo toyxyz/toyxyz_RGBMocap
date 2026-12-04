@@ -648,6 +648,8 @@ def run(project,emit,result):
         hand_ranges=timing_pair(ranges,2)
         contact_ranges=timing_pair(ranges,0)
         if not options['foot_lock']:contact_ranges=[[],[]]
+        from .correction_settings import pinned_foot_ranges
+        contact_ranges=pinned_foot_ranges(contact_ranges,options,n)
         if n!=len(probabilities):raise ValueError('Contact and motion frame counts differ')
         if not torch.allclose(params['betas'],params['betas'][:1].expand_as(params['betas']),atol=1e-5,rtol=0):
             raise ValueError('Motion Correction requires one constant actor shape')
@@ -674,6 +676,8 @@ def run(project,emit,result):
                     roots[start:end]=(params['transl'][start:end].numpy()+geometry.rest[0])@shared_rotation.T+shared_translation
                     probes[start:end]=geometry.sample(roots[start:end],quats[start:end])[0]
                     if body_layout:body_probes[start:end],body_level[start:end]=geometry.body_sample(roots[start:end],quats[start:end])
+                from .stationary import apply as stay_in_place
+                stationary=stay_in_place(options,fps,roots,probes,body_probes if body_layout else None)
                 from .body_contacts import BodyContacts,finish,WARNING
                 plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset,ranges=body_overrides(body_ranges)) if body_layout else None
                 _,_,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
@@ -682,6 +686,7 @@ def run(project,emit,result):
                 from .hand_lock import apply as apply_hands
                 report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_roots,out_quats,geometry.palm_offsets,fps,options['mode'],report['floor'],preset,hand_ranges,options['hand_lock'],emit)
                 report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
+                if stationary is not None:report['stationary']=stationary
                 arms=bool(report['hand_lock']['contacts'])
                 if plan is not None:arms=finish(plan,out_roots,out_quats,report,sample_body=geometry.body_sample) or arms
                 if options['body_contact'] and options['mode']!='flat':report['warning']=' '.join(filter(None,(report['warning'],WARNING)))

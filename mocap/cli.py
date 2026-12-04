@@ -25,6 +25,10 @@ def correction_flags(parser):
     parser.add_argument('--pelvis-offset', type=float)
     for option in ('--foot-lock', '--hand-lock', '--body-contact'):
         parser.add_argument(option, action=argparse.BooleanOptionalAction)
+    parser.add_argument('--stay-in-place', dest='stationary', action=argparse.BooleanOptionalAction,
+                        help='Remove horizontal travel measured at the grounded feet.')
+    for option in ('--pin-left-foot', '--pin-right-foot'):
+        parser.add_argument(option, action=argparse.BooleanOptionalAction, help='Lock this foot for the whole clip.')
     parser.add_argument('--compute', choices=('auto', 'low_memory'))
 
 

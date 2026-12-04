@@ -14,7 +14,7 @@ def solve(project, plan, output, report_path, emit):
     from scipy.spatial.transform import Rotation
     from . import correction
     from .compute_policy import configure_worker_cpu
-    from .correction_settings import correction_options
+    from .correction_settings import correction_options, pinned_foot_ranges
     from .foot_contacts import read_contact_edits, body_overrides, timing_pair
     from .gemx_correct import context
     from .gemx_result import FPS, POSE, load_rig, manifest
@@ -49,6 +49,9 @@ def solve(project, plan, output, report_path, emit):
     if np.max(np.abs(points[:, used] - world[:, :, :3, 3][:, used])) > .002:
         raise ValueError('The SOMA body proportions vary across this result. The original motion was kept.')
     edited, body_ranges, _, warning = read_contact_edits(project, 'initial', context(project, state))
+    from .stationary import apply as stay_in_place
+    source_root = root.copy()
+    stationary = stay_in_place(options, FPS, root, probes, body.get('body_probes'))
     floor = None if options['auto_floor'] else options['floor']
     # GEM-X provides no contact logits. Let the shared solver classify contacts
     # from low/slow sole motion, keeping flight and manual timing precedence.
@@ -60,7 +63,10 @@ def solve(project, plan, output, report_path, emit):
                                 level=body['body_level'], preset=options['preset'], ranges=body_overrides(body_ranges))
     corrected_root, corrected_quat, report = correction.correct_arrays(rest, root, quat, probes, scores,
         fps=FPS, floor=floor, preset=options['preset'], mode=options['mode'], pelvis_offset=options['pelvis_offset'],
-        foot_enabled=options['foot_lock'], contact_ranges=timing_pair(edited,0), emit=emit, body=contacts)
+        foot_enabled=options['foot_lock'], contact_ranges=pinned_foot_ranges(timing_pair(edited,0), options, n),
+        emit=emit, body=contacts)
+    if stationary is not None:
+        report['stationary'] = stationary
     report['hand_lock'] = apply_hands(rest, root, quat, corrected_root, corrected_quat, palms, FPS,
         options['mode'], report['floor'], options['preset'], manual=timing_pair(edited,2),
         enabled=options['hand_lock'], emit=emit)
@@ -70,7 +76,7 @@ def solve(project, plan, output, report_path, emit):
         warning = ' '.join(filter(None, (warning, WARNING)))
     report['warning'] = ' '.join(filter(None, (report['warning'], report['hand_lock']['warning'], warning)))
     updated = Rotation.from_quat(corrected_quat[..., [1, 2, 3, 0]].reshape(-1, 4)).as_matrix().reshape(n, 22, 3, 3)
-    np.savez(output, local=updated.astype(np.float32), shift=corrected_root-root)
+    np.savez(output, local=updated.astype(np.float32), shift=corrected_root-source_root)
     atomic_json(report_path, report)
 
 

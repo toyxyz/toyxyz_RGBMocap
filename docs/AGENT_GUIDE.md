@@ -532,6 +532,14 @@ the addition at 18 cm and 3 cm per frame at 30 fps. Applied hand and foot
 intervals have a zero lift budget. Preserve their root and joint poses when
 changing this pass.
 
+Stay in Place (`stationary`, default off) runs in `mocap/stationary.py` before
+the solver, in the GEM-X, FlowHMR and SMPL-family correction paths. It moves the
+source root, sole probes and body probes by the integrated horizontal velocity
+of the grounded soles; the published root change is measured against the
+original root. Foot pins (`pin_left_foot`, `pin_right_foot`) give that lane one
+manual stance over the clip through `pinned_foot_ranges`. With all three off,
+the solver inputs and report are unchanged.
+
 The correction report stores `body_contacts` segments and upper-body
 clearance statistics. The preview loaders read sparse segments once and
 use them to display red points and discs on the correction floor under

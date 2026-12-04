@@ -16,7 +16,7 @@ def code_identity():
     from .paths import ROOT
     from .resource_cache import code_hash
     return {name:(code_hash if name=='flow_correction.py' else sha256)(ROOT/'mocap'/name) for name in
-        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py')}
+        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py','stationary.py')}
 
 
 def contact_probabilities(params,n):
@@ -131,6 +131,8 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     hand_ranges=timing_pair(edited,2)
     ranges=timing_pair(edited,0)
     if not options['foot_lock']:ranges=[[],[]]
+    from .correction_settings import pinned_foot_ranges
+    ranges=pinned_foot_ranges(ranges,options,n)
     probes=np.empty((n,4,3),np.float32)
     for first in range(0,n,128):probes[first:first+128]=geometry.sample(roots[first:first+128],quats[first:first+128])[0]
     plan=None
@@ -138,6 +140,9 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
         body_probes=np.empty((n,len(geometry.body_layout),3));body_level=np.empty((n,len(geometry.body_layout)))
         for first in range(0,n,128):
             body_probes[first:first+128],body_level[first:first+128]=geometry.body_sample(roots[first:first+128],quats[first:first+128])
+    from .stationary import apply as stay_in_place
+    stationary=stay_in_place(options,fps,roots,probes,body_probes if geometry.body_layout else None)
+    if geometry.body_layout:
         plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'],
                           ranges=body_overrides(body_ranges))
     # Mark before publishing any payload; interrupted generations cannot export.
@@ -146,6 +151,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
         preset=options['preset'],contact_ranges=ranges,pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],emit=emit,body=plan)
     from .hand_lock import apply as apply_hands
     report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_root,out_quat,geometry.palm_offsets,fps,options['mode'],report['floor'],options['preset'],hand_ranges,options['hand_lock'],emit)
+    if stationary is not None:report['stationary']=stationary
     report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
     arms=bool(report['hand_lock']['contacts'])
     if plan is not None:arms=finish(plan,out_root,out_quat,report,sample_body=geometry.body_sample) or arms
@@ -170,7 +176,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     if n>1:
         for joint in ((1,2,4,5,7,8) if legs else ()) + ((13,14,16,17,18,19,20,21) if arms else ()):
             output['rot6d'][0,:,joint]=torch.from_numpy(matrices[:,joint,:,:2].reshape(n,6).astype(np.float32))
-        if legs or (plan is not None and plan.stats.get('upper_lift_frames', 0)):
+        if legs or stationary is not None or (plan is not None and plan.stats.get('upper_lift_frames', 0)):
             # Publish the corrected root in native space. The export stage applies
             # the alignment once to both corrected and uncorrected previews.
             native_root=(out_root-offset)@rotation if placement is not None else out_root

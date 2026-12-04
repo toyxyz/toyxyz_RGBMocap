@@ -757,6 +757,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         flat=self.correction_mode.currentData()=='flat'
         self.auto_floor.setEnabled(not self.busy and flat)
         self.floor_height.setEnabled(not self.busy and flat and not self.auto_floor.isChecked())
+        for pin in (self.pin_left_foot,self.pin_right_foot):pin.setEnabled(not self.busy and self.foot_lock.isChecked())
         self.correction_button.setEnabled(not self.busy and not self.contact_saving and self.project is not None and
             (result_is_current(self.project, 'initial') if tool.key=='gemx' else
              (self.project/RESULTS[base_result(self.active_result)][0]).exists()))
@@ -1469,6 +1470,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         from .correction_settings import correction_options
         return correction_options({'auto_floor':self.auto_floor.isChecked(),'floor':self.floor_height.value(),
                                    'mode':self.correction_mode.currentData(),'foot_lock':self.foot_lock.isChecked(),'hand_lock':self.hand_lock.isChecked(),'body_contact':self.body_contact.isChecked(),
+                                   'stationary':self.stay_in_place.isChecked(),'pin_left_foot':self.pin_left_foot.isChecked(),'pin_right_foot':self.pin_right_foot.isChecked(),
                                    'preset':self.correction_preset.currentData(),'pelvis_offset':self.pelvis_offset.value()})
 
     def update_correction_description(self):
@@ -1486,12 +1488,15 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     def restore_correction_options(self, options):
         from .correction_settings import correction_options
         options=correction_options(options)
-        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.body_contact)
+        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.body_contact,
+                  self.stay_in_place,self.pin_left_foot,self.pin_right_foot)
         for control in controls:control.blockSignals(True)
         try:
             self.correction_preset.setCurrentIndex(self.correction_preset.findData(options['preset']))
             self.correction_mode.setCurrentIndex(self.correction_mode.findData(options['mode']))
             self.foot_lock.setChecked(options['foot_lock']);self.hand_lock.setChecked(options['hand_lock']);self.body_contact.setChecked(options['body_contact'])
+            self.stay_in_place.setChecked(options['stationary'])
+            self.pin_left_foot.setChecked(options['pin_left_foot']);self.pin_right_foot.setChecked(options['pin_right_foot'])
             self.auto_floor.setChecked(options['auto_floor']);self.floor_height.setValue(options['floor'])
             self.pelvis_offset.setValue(options['pelvis_offset'])
         finally:

@@ -10,7 +10,7 @@ import uuid
 from . import project_workspace as workspace
 from .cli_runner import WorkerError, run_process, run_worker
 from .compute_policy import MODES as COMPUTE_MODES
-from .correction_settings import MODES, PRESETS, correction_options, effective_options
+from .correction_settings import LOCK_KEYS, MODES, PRESETS, correction_options, effective_options
 from .exmr_options import options as exmr_options
 from .local_choices import saved
 from .motion_tools import MOTION_TOOLS, RESULTS, base_result, has_handflow, result_is_current, result_kind, result_options, selected_export
@@ -143,9 +143,9 @@ def chosen_settings(args, state=None, base_correction=None):
     for key, choices in [('preset', PRESETS), ('mode', MODES)]:
         if fallback.get(key) in choices:
             correction[key] = fallback[key]
-    correction.update({key: fallback[key] for key in ('foot_lock', 'hand_lock', 'body_contact') if type(fallback.get(key)) is bool})
+    correction.update({key: fallback[key] for key in LOCK_KEYS if type(fallback.get(key)) is bool})
     correction.update(state.get('correction', {}) if base_correction is None else base_correction)
-    for key in ('preset', 'mode', 'foot_lock', 'hand_lock', 'body_contact', 'pelvis_offset'):
+    for key in ('preset', 'mode', *LOCK_KEYS, 'pelvis_offset'):
         if getattr(args, key, None) is not None:
             correction[key] = getattr(args, key)
     if args.floor is not None:
