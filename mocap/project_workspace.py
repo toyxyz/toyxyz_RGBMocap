@@ -106,7 +106,7 @@ def create(root,source,info,model):
     return root
 
 
-def set_active(root,model,project=None,view=None,*,fps_mode=None):
+def set_active(root,model,project=None,view=None,*,fps_mode=None,settings=None):
     state=read(root);require_supported_tool(model)
     state['active_model']=model
     entry=state.setdefault('models',{}).setdefault(model,{})
@@ -125,6 +125,9 @@ def set_active(root,model,project=None,view=None,*,fps_mode=None):
     if view is not None:
         entry['view']=view
         state['view']=view
+    if settings is not None:
+        previous=entry.get('settings')
+        entry['settings']={**(previous if isinstance(previous,dict) else {}),**settings}
     atomic_json(Path(root)/'project.json',state)
     return state
 

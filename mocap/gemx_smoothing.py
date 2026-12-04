@@ -84,10 +84,16 @@ def _one_euro_vector_pass(values, fps, min_cutoff, beta):
 
 
 def one_euro_vector(values, fps, min_cutoff, beta):
-    """Zero-phase One Euro of [frames, k] with one shared speed per frame."""
-    forward = _one_euro_vector_pass(values, fps, min_cutoff, beta)
-    backward = _one_euro_vector_pass(values[::-1], fps, min_cutoff, beta)[::-1]
-    return .5 * (forward + backward)
+    """Filter horizontal travel without shortening the clip's net displacement."""
+    time = np.linspace(0., 1., len(values))[:, None]
+    travel = values[0] + time * (values[-1] - values[0])
+    deviation = values - travel
+    forward = _one_euro_vector_pass(deviation, fps, min_cutoff, beta)
+    backward = _one_euro_vector_pass(deviation[::-1], fps, min_cutoff, beta)[::-1]
+    filtered = .5 * (forward + backward)
+    # Anchor the smoothed deviation at both trim edges as well.
+    edge_drift = filtered[0] + time * (filtered[-1] - filtered[0])
+    return travel + (filtered - edge_drift)
 
 
 def smooth_parameters(parameters, names, level, fps):

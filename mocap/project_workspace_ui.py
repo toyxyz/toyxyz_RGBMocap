@@ -407,6 +407,10 @@ class ModelWorkspace:
                 if (target/'project.json').is_file():
                     if not self.load_project(target):
                         return False
+                    # The take records what was applied. The workspace can have a different next choice.
+                    settings = entry.get('settings', {})
+                    if model == 'gemx' and isinstance(settings, dict) and 'gemx_options' in settings:
+                        self.restore_gemx_options(settings['gemx_options'])
                 else:
                     self.clear_preview();self.reset_people();self.project=None
                     self.video_view.set_observations({})

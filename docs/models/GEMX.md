@@ -80,8 +80,10 @@ Rotations are filtered per joint. The legs, pelvis orientation and horizontal
 root travel follow slow or still motion closely and fast motion lightly, in
 both time directions so nothing lags. The spine, arms, hands and head get a
 light filter so quick arm accents remain. Root height is not filtered. Body
-proportions are kept. Smoothing applies the next time you run
-**Reconstruct 3D**; the CLI option is `--gemx-smoothing`.
+proportions are kept. Horizontal root smoothing preserves the start and end
+positions, including on short trims. The workspace keeps your GEM-X smoothing
+choice when you switch models. It applies the next time you run
+**Reconstruct 3D**. The CLI option is `--gemx-smoothing`.
 
 Smoothing changes which contacts the correction detects. Contacts usually
 become longer and steadier. In our tests, **Strong** sometimes turned a short

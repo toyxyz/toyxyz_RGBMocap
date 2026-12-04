@@ -48,8 +48,9 @@ class GemXSmoothingTest(unittest.TestCase):
         self.assertEqual(options(DEFAULTS), DEFAULTS)
         self.assertEqual(options({'smoothing': 'strong', 'other': 1}), {'smoothing': 'strong'})
         self.assertEqual(set(LEVELS), {'weak', 'normal', 'strong'})
-        with self.assertRaises(ValueError):
-            options({'smoothing': 'global'})
+        for malformed in ({'smoothing': 'global'}, {'smoothing': []}, []):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                options(malformed)
 
     def test_constant_pose_is_unchanged(self):
         value = motion()
@@ -82,6 +83,7 @@ class GemXSmoothingTest(unittest.TestCase):
             self.assertLess(jitter(out['global_orient'][:, None]), .5 * jitter(value['global_orient'][:, None]))
             # Root height stays as inferred; horizontal travel is filtered.
             np.testing.assert_array_equal(out['transl'][:, 1], value['transl'][:, 1])
+            np.testing.assert_array_equal(out['transl'][[0, -1]], value['transl'][[0, -1]])
             self.assertLess(np.abs(np.diff(out['transl'][:, [0, 2]], 2, axis=0)).mean(),
                             np.abs(np.diff(value['transl'][:, [0, 2]], 2, axis=0)).mean())
             # The underlying slow motion is kept.
@@ -90,6 +92,16 @@ class GemXSmoothingTest(unittest.TestCase):
             if previous is not None:
                 self.assertLess(leg, previous)
             previous = leg
+
+    def test_constant_root_velocity_survives_short_and_long_trims(self):
+        for frames in (4, 8, 90):
+            value = motion(frames)
+            t = np.arange(frames) / 30.
+            value['transl'][:, [0, 2]] = np.c_[.5 * t, -.25 * t]
+            for level in LEVELS:
+                with self.subTest(frames=frames, level=level):
+                    out = smooth_parameters(value, NAMES, level, 30.)
+                    np.testing.assert_allclose(out['transl'], value['transl'], atol=1e-7)
 
     def test_rejects_other_hierarchies_and_shapes(self):
         value = motion()
