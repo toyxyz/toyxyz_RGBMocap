@@ -384,7 +384,7 @@ class CharacterWorkspace:
                 path=self.character_path(c['animation']+'/'+take['folder']);frame=int((time_-take['start'])*take['fps']+1e-6);transform=take.get('transform')
                 scene=self.motion_view.people_scene
                 if scene is not None and take.get('source'):
-                    source=Path(take['source'])
+                    source=Path(take['source']).resolve()
                     if source in scene.by_project:
                         if scene.alignment is not None:
                             transform=scene.by_project[source].transform

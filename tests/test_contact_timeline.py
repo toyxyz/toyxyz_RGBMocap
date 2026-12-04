@@ -18,6 +18,36 @@ APP = QApplication.instance() or QApplication([])
 
 
 class ContactTimelineTests(unittest.TestCase):
+    def test_object_hands_use_direct_manipulation_and_keep_body_expansion(self):
+        timeline = TimelineSlider()
+        self.addCleanup(timeline.close)
+        timeline.resize(900, 280)
+        timeline.setRange(0, 99)
+        timeline.contacts_toggle.setChecked(True)
+        timeline.set_object_contact_bounds((10, 50))
+        hands = [[], [], [], [(22, 27)]]
+        timeline.set_contacts(hands, hands, editable=True, identity='object')
+        timeline.show()
+        APP.processEvents()
+        self.assertFalse(timeline.contacts_toggle.isVisible())
+        self.assertFalse(timeline.contact_scroll.isVisible())
+        row = timeline._row_y(2) + 8
+        for frame in (5, 44):
+            QTest.mouseDClick(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(frame)), row))
+        self.assertEqual(timeline.contacts[2], [(44, 50)])
+        self.assertEqual(timeline.active_object_contacts(46), (True, False))
+        self.assertEqual(timeline.active_hand_contacts(46), (False, False))
+        QTest.keyClick(timeline, Qt.Key_Delete)
+        self.assertEqual(timeline.contacts[2], [])
+        QTest.keyClick(timeline, Qt.Key_Z, Qt.ControlModifier)
+        self.assertEqual(timeline.contacts[2], [(44, 50)])
+        QTest.keyClick(timeline, Qt.Key_Y, Qt.ControlModifier)
+        self.assertEqual(timeline.contacts[2], [])
+        self.assertEqual(timeline.contacts[3], [(22, 27)])
+        timeline.set_object_contact_bounds(None)
+        self.assertTrue(timeline.contacts_toggle.isVisible())
+        self.assertTrue(timeline.contacts_toggle.isChecked())
+
     def test_fixed_limb_tracks_and_collapsible_body_tracks_edit_independently(self):
         timeline = TimelineSlider()
         self.addCleanup(timeline.close)
