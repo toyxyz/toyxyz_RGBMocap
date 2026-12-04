@@ -57,7 +57,7 @@ class SourceExportDialog(QDialog):
         self.fbx_profile.addItem('UE5 Mannequin (Manny/Quinn)', 'ue5_mannequin')
         self.fbx_profile.addItem('Cascadeur (Quick Rigging)', 'cascadeur')
         self.fbx_profile.setToolTip('Cascadeur writes the FBX through the included Blender runtime with Mixamo bone names, '
-                                    'elbows and knees that bend on one axis, slightly bent rest limbs and a matching .qrigcasc '
+                                    'elbows, knees and neck that bend on one axis, slightly bent rest limbs and a matching .qrigcasc '
                                     'template beside the file for the Quick Rigging Tool.')
         self.fbx_profile_label = QLabel('FBX profile')
         form.addRow(self.fbx_profile_label, self.fbx_profile)

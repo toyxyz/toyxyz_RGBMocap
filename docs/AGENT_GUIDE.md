@@ -832,10 +832,10 @@ the Blender compatibility pass.
 
 The `cascadeur` FBX profile writes the selected take with the existing writer, then
 runs `fbx_cascadeur_scene.py` in the included Blender runtime, as the compatibility pass
-does. It renames Native77 bones to Mixamo names, makes each elbow and knee a pure hinge about
+does. It renames Native77 bones to Mixamo names, makes each elbow, knee and `Neck1` a pure hinge about
 the mean bend axis measured in the upper bone (upper arm or thigh rolled about its own axis,
 forearm or shin turned about that axis, hand or foot world transform kept), bends the rest
-elbows and knees 20° on that axis (`LIMBS`), and
+joints on that axis (`LIMBS` at 20°, `NECK` at 15°), and
 exports without leaf bones. Blender writes bone defaults from the pose shown at export
 time, so the pass shows the rest pose on a frame before the baked range. `fbx_export.py`
 publishes `cascadeur.qrigcasc` beside the FBX with the target's stem. The profile refuses

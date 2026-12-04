@@ -1,7 +1,7 @@
 """Blender background pass: rewrite a source FBX for Cascadeur's Quick Rigging.
 
 - Native77 (GEM-X SOMA) bones get Mixamo names (LeftUpLeg is the thigh, LeftLeg the shin).
-- Each elbow and knee becomes a pure hinge: the upper bone rolls about its own axis and
+- Each elbow, knee and the middle neck joint becomes a pure hinge: the upper bone rolls about its own axis and
   the lower bone turns about one fixed axis. Joint and end bone keep their world transforms.
 - The rest pose bends each joint on that axis, so Quick Rigging finds the hinge.
 - No leaf bones. A .qrigcasc template that maps the skeleton is written beside the FBX.
@@ -16,7 +16,10 @@ import bpy
 import numpy as np
 
 # (upper, lower, end, rest bend in degrees) per hinge joint, Mixamo names without the side.
-LIMBS = (('Arm', 'ForeArm', 'Hand', 20.0), ('UpLeg', 'Leg', 'Foot', 20.0))  # knees: 0° gave 19°, 10° gave 7°, 20° under 1.1° (GEM-X take)
+# Error after Quick Rigging on the GEM-X take: knees 19° with a straight rest, 7° at 10°, under 1° at 20°.
+# Toes stay as recorded: a toe hinge needs the foot rolled up to 24° off the take.
+LIMBS = (('Arm', 'ForeArm', 'Hand', 20.0), ('UpLeg', 'Leg', 'Foot', 20.0))
+NECK = ('Neck', 'Neck1', 'Head', 15.0)  # the template leaves Neck1 unmapped; the rig holds its rest bend (11.8° -> 4.7°)
 MIN_SIN = 0.2  # bends below asin(0.2) do not define a hinge
 
 NATIVE77 = {
@@ -267,6 +270,8 @@ def export(work):
     joints = {side + lower: (side + u, side + lower, side + e, deg)
               for side in ('Left', 'Right') for u, lower, e, deg in LIMBS
               if all(side + n in names for n in (u, lower, e))}
+    if all(n in names for n in NECK[:3]):
+        joints[NECK[1]] = NECK
     hinges = limb_hinges(names, pose, joints)
     bend_rest(arm, joints, hinges)
     rest = np.array([np.array(arm.data.bones[n].matrix_local) for n in names])
