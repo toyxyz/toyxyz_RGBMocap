@@ -58,7 +58,8 @@ class VideoStreamEndTests(unittest.TestCase):
                                  video_path=path, workspace_root=self.root,
                                  selected_interpolation=lambda: '', ready_for_interpolation=lambda _: True,
                                  processing_range=lambda: clip, motion_correction=Mock(),
-                                 selected_correction_options=lambda: {}, start_jobs=Mock(),
+                                 selected_correction_options=lambda: {}, gemx_options=lambda: {'smoothing': 'strong'},
+                                 start_jobs=Mock(),
                                  show_gemx_start_error=Mock())
         with patch('mocap.gemx_ui.configuration'), patch('mocap.models.missing', return_value=[]), \
                 patch('mocap.offline_jobs.write_jobs', return_value=(None, ['worker'])) as write:
@@ -66,6 +67,7 @@ class VideoStreamEndTests(unittest.TestCase):
         window.show_gemx_start_error.assert_not_called()
         window.start_jobs.assert_called_once_with(['worker'])
         self.assertEqual(write.call_args.args[1]['end'], clip[1])
+        self.assertEqual(write.call_args.args[1]['gemx_options'], {'smoothing': 'strong'})
 
     def test_full_prompthmr_clip_prepares_at_default_rate(self):
         path, clip = self.preview(26.96, 27.062)

@@ -187,6 +187,29 @@ class DefaultSettingsTest(unittest.TestCase):
         second.restore_gemx_options({'smoothing': 'unknown'})
         self.assertEqual(second.gemx_options(), {'smoothing': 'off'})
 
+    def test_gemx_keeps_pending_smoothing_when_switching_to_an_existing_take(self):
+        root = self.project()
+        take = root / 'gemx' / 'results' / 'first'
+        take.mkdir(parents=True)
+        applied = {'smoothing': 'off'}
+        manifest = dict(source={'path': str(self.video), 'fps': 30.}, start=0., end=5.,
+                        fps=30., frames=150, width=128, height=72, workspace_root='../../..',
+                        pipeline={'model': 'gemx', 'result': 'initial'}, gemx_options=applied)
+        (take / 'project.json').write_text(json.dumps(manifest), encoding='utf-8')
+        project_workspace.set_active(root, 'gemx', take)
+        window = self.window()
+        self.assertTrue(window.open_workspace(root), window.status.text())
+        self.assertEqual(window.gemx_options(), applied)
+        self.choose(window, window.gemx_smoothing, 'strong')
+        self.switch(window, 'exmr')
+        self.switch(window, 'gemx')
+        self.assertEqual(window.gemx_options(), {'smoothing': 'strong'})
+        self.assertIn('Reconstruct 3D', window.gemx_notice.text())
+        self.assertEqual(json.loads((take / 'project.json').read_text())['gemx_options'], applied)
+        reopened = self.window()
+        self.assertTrue(reopened.open_workspace(root), reopened.status.text())
+        self.assertEqual(reopened.gemx_options(), {'smoothing': 'strong'})
+
     def test_vggt_opt_controls_preserve_selection_when_camera_mode_bypasses_vggt(self):
         window = self.window()
         window.restore_workflow_options({'flow_options': {'vggt_opt': False}})

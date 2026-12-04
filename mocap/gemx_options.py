@@ -8,7 +8,11 @@ SMOOTHING_HELP = ('Reduce frame-to-frame jitter in GEM-X body motion, mainly sha
 
 
 def options(value=None):
-    value = {**DEFAULTS, **(value or {})}
-    if value['smoothing'] not in SMOOTHING:
+    if value is None:
+        return dict(DEFAULTS)
+    if not isinstance(value, dict):
         raise ValueError('Invalid GEM-X settings')
-    return {key: value[key] for key in DEFAULTS}
+    smoothing = value.get('smoothing', DEFAULTS['smoothing'])
+    if not isinstance(smoothing, str) or smoothing not in SMOOTHING:
+        raise ValueError('Invalid GEM-X settings')
+    return {'smoothing': smoothing}

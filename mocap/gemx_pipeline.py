@@ -259,7 +259,7 @@ def reconstruct(request, cfg):
                     vertical_offset_m=vertical_offset,
                     runtime=cfg['identity'], models={key: BY_KEY[key].expected_sha256 for key in model_keys},
                     outputs={name: file_stat(project / name) for name in FILES}))
-        set_active(root, 'gemx', project)
+        set_active(root, 'gemx', project, settings={'gemx_options': options})
         finished = True
         result = 'initial'
         if job.get('correct'):
