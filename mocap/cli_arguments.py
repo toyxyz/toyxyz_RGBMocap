@@ -3,6 +3,7 @@ from argparse import BooleanOptionalAction
 from pathlib import Path
 
 from .motion_tools import MOTION_TOOLS
+from .option_tracks import OPTION_TRACKS
 
 
 def camera_refinement_flag(parser, help_text):
@@ -71,7 +72,10 @@ def option_parsers(commands, models, take_flags):
         project_arg(item)
         take_flags(item)
         if action == 'set':
-            item.add_argument('ranges', type=Path, help='JSON array of two or four contact tracks.')
+            item.add_argument('ranges', type=Path, help='JSON array of two or four contact tracks, or of ranges with --track.')
+        if action != 'list':
+            item.add_argument('--track', choices=tuple(track.command for track in OPTION_TRACKS),
+                              help='Set or reset the frames this correction option works on instead.')
         json_option(item)
 
     reference = commands.add_parser('reference-fbx', help='Export the selected Live Link reference rig.')

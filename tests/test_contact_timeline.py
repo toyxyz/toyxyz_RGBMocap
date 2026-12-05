@@ -301,3 +301,66 @@ class ContactTimelineTests(unittest.TestCase):
                 save_edit(project, 'initial', None, context, body={'knee_pin': [(0, 5)]})
         np.testing.assert_array_equal(range_mask([(5, 7), (2, 4)], 8), [0, 0, 1, 1, 0, 1, 1, 0])
         np.testing.assert_array_equal(range_mask([], 3), [0, 0, 0])
+
+
+class OptionTrackCommandLineTests(unittest.TestCase):
+    """`contacts set/reset --track`: one option track changes, every other saved track stays; plain refusals."""
+
+    def contacts(self, project, action, track, text=None):
+        from types import SimpleNamespace
+        from unittest import mock
+        from mocap.cli_tools import contacts
+        ranges = None
+        if text is not None:
+            ranges = project / 'ranges.json'
+            ranges.write_text(text, encoding='utf-8')
+        with mock.patch('mocap.cli_workflows.select_takes', lambda args: (None, None, [(None, project, None)])), \
+                mock.patch('mocap.cli_workflows.selected_kind', lambda path, result: 'corrected_initial'), \
+                mock.patch('mocap.cli_workflows.manifest', lambda path: {'frames': 40, 'fps': 30}), \
+                mock.patch('mocap.motion_tools.result_is_current', lambda path, base: True), \
+                mock.patch('mocap.result_artifacts.file_stat', lambda path: None):
+            return contacts(SimpleNamespace(model='exmr', result=None, action=action, track=track, ranges=ranges), None)
+
+    def test_track_choice(self):
+        from mocap.cli import parser
+        args = parser().parse_args(['contacts', 'set', 'project', 'ranges.json', '--track', 'stay-in-place'])
+        self.assertEqual(args.track, 'stay-in-place')
+        self.assertEqual(parser().parse_args(['contacts', 'reset', 'project', '--track', 'hand-floor-guard']).track,
+                         'hand-floor-guard')
+        self.assertIsNone(parser().parse_args(['contacts', 'reset', 'project']).track)
+        with self.assertRaises(SystemExit):
+            parser().parse_args(['contacts', 'set', 'project', 'ranges.json', '--track', 'knee'])
+
+    def test_one_option_track_changes_and_the_others_stay(self):
+        from mocap.motion_tools import RESULTS
+        receipt = dict(frames=40, fps=30, sources={name: None for name in (RESULTS['initial'][0], 'hmr4d_results.pt')})
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder)
+            save_edit(project, 'initial', [[(0, 5)], [], None, None], receipt,
+                      body={'knee_0': [(1, 4)], 'stay_in_place': [(2, 9)], 'hand_floor_guard': [(10, 20)]})
+            self.contacts(project, 'set', 'stay-in-place', '[[3, 8]]')
+            feet, body, _, _ = read_contact_edits(project, 'initial', receipt)
+            self.assertEqual(feet, [[(0, 5)], [], None, None])
+            self.assertEqual(body, {'knee_0': [(1, 4)], 'stay_in_place': [(3, 8)], 'hand_floor_guard': [(10, 20)]})
+            self.contacts(project, 'reset', 'hand-floor-guard')
+            self.assertEqual(read_contact_edits(project, 'initial', receipt)[1], {'knee_0': [(1, 4)], 'stay_in_place': [(3, 8)]})
+            self.contacts(project, 'set', 'hand-floor-guard', '[]')
+            self.assertEqual(read_contact_edits(project, 'initial', receipt)[1]['hand_floor_guard'], [])
+            shape = (r'^Frame ranges for stay-in-place must be pairs of whole numbers \[start, end\], with start before '
+                     r'end \(the first frame is 0; the end frame is not included\)\.$')
+            for text in ('[[1.5, 3]]', '[[3.0, 5]]', '[[5, 3]]', '[[10, 10]]', '[[-5, 10]]', '[[1, 2, 3]]', '[1, 2]',
+                         '[[[0, 5]], [[0, 6]]]', '{"a": 1}', '[[true, 3]]'):
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, shape):
+                    self.contacts(project, 'set', 'stay-in-place', text)
+            with self.assertRaisesRegex(ValueError, r'^Frame ranges for hand-floor-guard must stay within the clip: '
+                                                    r'it has 40 frames, so an end can be at most 40\.$'):
+                self.contacts(project, 'set', 'hand-floor-guard', '[[30, 41]]')
+            with self.assertRaisesRegex(ValueError, r'^The file for stay-in-place is not JSON\. '):
+                self.contacts(project, 'set', 'stay-in-place', 'hello')
+            self.assertEqual(read_contact_edits(project, 'initial', receipt)[1],
+                             {'knee_0': [(1, 4)], 'stay_in_place': [(3, 8)], 'hand_floor_guard': []})
+            listed = self.contacts(project, 'list', None)
+            self.assertEqual((listed['stay_in_place'], listed['hand_floor_guard']), ([(3, 8)], []))
+            self.contacts(project, 'reset', None)                              # feet and hands only, as before
+            feet, body, _, _ = read_contact_edits(project, 'initial', receipt)
+            self.assertEqual((feet, body['stay_in_place']), (None, [(3, 8)]))
