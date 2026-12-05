@@ -206,3 +206,27 @@ class OptionTracksReachThePipelines(unittest.TestCase):
             'smplx.SMPLX': mock.MagicMock(),
             'torch.load': lambda path, **k: files[path.name]})
         self.assertEqual(seen, {'stay in place': [(2, 5)], 'hand floor guard': [(1, 3)]})
+
+    def test_gemx(self):
+        # On a stand-in SOMA result: the twin has no GEM-X runtime, and no real GEM-X clip was corrected.
+        from mocap import gemx_contact_solver
+        from mocap.gemx_result import POSE
+        from mocap.gemx_retarget import BODY
+        n = self.FRAMES
+        neutral = np.tile(np.eye(4), (len(BODY), 1, 1))
+        neutral[:, :3, 3] = np.arange(len(BODY) * 3).reshape(-1, 3) * .01
+        options = {'stay_in_place': True, 'body_contact': True, 'hand_floor_guard': True}
+
+        def run(project):
+            np.save(project / POSE, np.broadcast_to(neutral, (n, *neutral.shape)).copy())
+            np.savez(project / 'plan.npz', probes=np.zeros((n, 4, 3)), palms=np.zeros((n, 2, 3)),
+                     body_probes=np.zeros((n, 1, 3)), body_level=np.zeros((n, 1)), body_layout=np.array([[0, 0]]),
+                     hand_points=np.zeros((2, 1, 3)))
+            gemx_contact_solver.solve(project, project / 'plan.npz', project / 'out', project / 'report.json',
+                                      lambda *a, **k: None)
+        seen = self.run_pipeline(run, {
+            'mocap.compute_policy.configure_worker_cpu': lambda *a: None,
+            'mocap.gemx_result.manifest': lambda project: {'correction': options},
+            'mocap.gemx_result.load_rig': lambda project: {'names': list(BODY), 'rest': neutral},
+            'mocap.gemx_correct.context': lambda *a: None})
+        self.assertEqual(seen, {'stay in place': [(2, 5)], 'hand floor guard': [(1, 3)]})

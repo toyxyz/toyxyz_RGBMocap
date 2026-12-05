@@ -343,7 +343,9 @@ class OptionTrackCommandLineTests(unittest.TestCase):
             self.assertEqual(feet, [[(0, 5)], [], None, None])
             self.assertEqual(body, {'knee_0': [(1, 4)], 'stay_in_place': [(3, 8)], 'hand_floor_guard': [(10, 20)]})
             self.contacts(project, 'reset', 'hand-floor-guard')
-            self.assertEqual(read_contact_edits(project, 'initial', receipt)[1], {'knee_0': [(1, 4)], 'stay_in_place': [(3, 8)]})
+            feet, body, _, _ = read_contact_edits(project, 'initial', receipt)
+            self.assertEqual(feet, [[(0, 5)], [], None, None])                 # the feet and hands stay as saved
+            self.assertEqual(body, {'knee_0': [(1, 4)], 'stay_in_place': [(3, 8)]})
             self.contacts(project, 'set', 'hand-floor-guard', '[]')
             self.assertEqual(read_contact_edits(project, 'initial', receipt)[1]['hand_floor_guard'], [])
             shape = (r'^Frame ranges for stay-in-place must be pairs of whole numbers \[start, end\], with start before '
@@ -375,8 +377,9 @@ class OptionTrackCommandLineTests(unittest.TestCase):
 class OptionsGroupTests(unittest.TestCase):
     """The timeline's Options group above Body: one row per entry of option_tracks.OPTION_TRACKS."""
 
-    def menu_words(self, timeline, point):
-        """The words of the menu a right-click at ``point`` opens; a submenu as (its title, its words)."""
+    def menu_words(self, timeline, point, press=None):
+        """The words of the menu a right-click at ``point`` opens; a submenu as (its title, its words). ``press``: the
+        words of an action to choose from it."""
         words = []
 
         def read():
@@ -387,7 +390,10 @@ class OptionsGroupTests(unittest.TestCase):
                         words.append((action.text(), [item.text() for item in action.menu().actions() if item.text()]))
                     elif action.text():
                         words.append(action.text())
+                chosen = [action for action in popup.actions() if press is not None and action.text() == press]
                 popup.close()
+                for action in chosen:
+                    action.trigger()
 
         QTimer.singleShot(0, read)
         APP.sendEvent(timeline, QContextMenuEvent(QContextMenuEvent.Mouse, point, timeline.mapToGlobal(point)))
@@ -449,6 +455,9 @@ class OptionsGroupTests(unittest.TestCase):
         self.assertEqual(self.menu_words(timeline, QPoint(8, timeline._row_y(OPTION_ROW + 1) + 8)), [])  # off: no menu
         timeline._set_full_contact_track(OPTION_ROW, False)                      # Clear Entire Track: Off
         self.assertEqual(timeline.overrides[OPTION_ROW], [])
+        self.menu_words(timeline, QPoint(round(timeline.frame_x(50)), row_y), press='Reset This Track to Whole Clip')
+        self.assertIsNone(timeline.overrides[OPTION_ROW])                      # no track: the whole clip
+        self.assertEqual(timeline.contacts[OPTION_ROW], [(0, 100)])
         timeline._set_full_contact_track(OPTION_ROW, True)                       # Apply Range to Entire Track
         self.assertEqual(timeline.overrides[OPTION_ROW], [(0, 100)])
         # A drag, Delete, Ctrl+Z and Ctrl+Y on an option row; an option that is off takes no edit.
@@ -477,6 +486,35 @@ class OptionsGroupTests(unittest.TestCase):
         timeline.set_object_contact_bounds((0, 50))
         self.assertFalse(timeline.options_toggle.isVisible())
         self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y())
+
+    def test_options_open_by_themselves_with_a_project_where_an_option_is_on(self):
+        from unittest import mock
+        from mocap import paths
+        from mocap.gui import MainWindow
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name).resolve()
+        home = mock.patch.object(paths, 'HOME', root)                       # settings and recent list: here
+        home.start()
+        self.addCleanup(home.stop)
+        window = MainWindow()
+
+        def close():
+            window.close()
+            window.deleteLater()
+            APP.processEvents()
+        self.addCleanup(close)
+        for name, correction, opened in (('stay in place', {'stay_in_place': True}, True), ('nothing', {}, False),
+                                         ('guard', {'body_contact': True, 'hand_floor_guard': True}, True),
+                                         ('guard without Body', {'hand_floor_guard': True}, False)):
+            project = root / name
+            project.mkdir()
+            manifest = dict(source={'path': str(root / 'missing clip.mp4')}, fps=30.0, frames=150, start=0.0, end=5.0,
+                            width=640, height=480, pipeline={'model': 'exmr'}, correction=correction)
+            (project / 'project.json').write_text(json.dumps(manifest), encoding='utf-8')
+            with self.subTest(name):
+                self.assertTrue(window.load_project(project))
+                self.assertEqual(window.slider.options_toggle.isChecked(), opened)
 
     def test_body_rows_are_exactly_upstreams(self):
         from mocap.footlock_editor import CONTACT_LABELS, FIXED_CONTACT_ROWS, OPTION_ROW
