@@ -74,8 +74,9 @@ the marker time and repeat `--sam31-point X Y` for normalized image points.
   start before the end, or that ends past the clip, is refused with a message
   that names the track. `contacts reset PROJECT --track ...` returns that
   option to the whole clip. `contacts reset` without `--track` resets the foot
-  and hand tracks and keeps both option tracks (the desktop **Reset Locks**
-  sets them back to the whole clip). `contacts list` shows both as
+  and hand tracks and keeps both option tracks, as the desktop **Reset Locks**
+  does. A file of ranges given without `--track` is refused with the names of
+  the `--track` values. `contacts list` shows both as
   `stay_in_place` and `hand_floor_guard`; `null` means the whole clip. The
   option itself is still turned on with `correct --stay-in-place` or
   `--hand-floor-guard`.

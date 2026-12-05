@@ -1189,9 +1189,8 @@ then works on no frame. Right-click a row for **Add Range Here**, **Delete
 Selected Range** and **Reset This Track to Whole Clip**, or its name for
 **Apply Range to Entire Track** and **Clear Entire Track**. From the **Options**
 name you can choose the row directly. These rows are not part of the red
-**Body** row. **Reset Locks** sets them back to the whole clip, along with every
-lock and region. The command line's `contacts reset` without `--track` keeps
-them.
+**Body** row. **Reset Locks** leaves them as they are, like the command line's
+`contacts reset`: use **Reset This Track to Whole Clip** on a row instead.
 
 The two rows are saved with the contact timing. A version of RGB MoCap without
 them opens the project and uses each option on the whole clip. If that version
@@ -1264,10 +1263,12 @@ changing them. With both off, the result is the same as Body Contact alone.
   to avoid sudden elbow movement. Some penetration can remain. Hand Lock
   contacts keep priority. To use it on some frames only, edit its row under
   **Options** in the timeline. Outside the intervals it does not lift the
-  arms. At each edge the lift eases in or out inside the interval, as it does
-  next to a Hand Lock contact. Put the edges where the hands are up. At an edge
-  placed while a hand rests on the floor, the lift has eased out, so that hand
-  can stay below the floor there (up to 3.5 cm on a push-up clip).
+  arms. At each edge the lift eases in or out inside the interval over at least
+  0.2 seconds, and longer when the hand is deep in the floor there. Put the edges
+  where the hands are off the floor. At an edge placed while a hand rests on the
+  floor, you see that hand rise onto the floor or sink back into it over those
+  frames, and it stays partly below the floor while it does (up to 4 cm on a
+  push-up clip).
 - **Knee Pin (Experimental)** holds each resting knee or shin on one floor point
   for the length of its contact, to reduce knee sliding in kneeling and
   crawling. Only the hip and knee rotate. The foot keeps its orientation, and

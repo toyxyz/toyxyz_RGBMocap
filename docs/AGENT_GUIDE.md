@@ -579,14 +579,18 @@ with the body tracks (stored after the 12 body rows, from
 `footlock_editor.OPTION_ROW`) and drawn in the timeline's Options group above
 Body, which leaves Body as it was. The group's rows come from one list,
 `option_tracks.OPTION_TRACKS`: each entry gives the option's key (its track's
-key under `options`), the row's label, the settings it needs to act (the row is
-enabled only with them) and the row's tooltip. A further option limited to
-frame ranges is one entry there plus its own correction code reading its track
-with `body_ranges.get(key)`; the row, its enabling, saving and reading under
-`options`, and `contacts set --track <label in lower case with dashes>` follow
-from the entry. Unlike a contact lane, a missing option track means the whole
-clip and `[]` means no frame, so an option without a track must stay
-bit-identical to the unlimited option.
+key under `options`), its `--track` name, the row's label, the settings it
+needs to act (the row is enabled only with them) and the row's tooltip. A
+further option limited to frame ranges is one entry there plus its own
+correction code reading its track with `body_ranges.get(key)`; the row, its
+enabling, saving and reading under `options`, and `contacts set --track <its
+name>` follow from the entry. `option_tracks.py` is part of the correction's
+code identity (worker.py's correction sources, `flow_correction.code_identity`),
+so editing the list marks corrections stale. **Reset Locks** and `contacts
+reset` without `--track` reset contact timing only and keep the option tracks.
+Unlike a contact lane, a missing option track means the whole clip and `[]`
+means no frame, so an option without a track must stay bit-identical to the
+unlimited option.
 
 - Stay in Place: `stay_in_place.horizontal_offset(..., track)` counts only the
   drift edges with both frames inside an interval, so the offset is zero
@@ -597,9 +601,12 @@ bit-identical to the unlimited option.
   frames before the interval can move (up to 1.1 cm measured; see
   [VALIDATION](VALIDATION.md#stay-in-place-and-hand-floor-guard-over-frame-ranges-2026-12-05)).
 - Hand Floor Guard: `hand_floor()` drops the need outside the intervals before
-  spreading it at `hand_step`, and treats the frames outside like Hand Lock
-  frames, so each arm eases out toward an edge with the same taper and keeps
-  its input arm outside. `hand_floor_residual_max_m` counts only frames inside.
+  spreading it at `hand_step`, keeps the input arm outside, and limits each
+  arm's weight by `edge_ease()`: a cosine ease inside each interval edge over
+  at least `ramp` (0.2 s), longer where the raise there would otherwise change
+  by more than `hand_edge_step` a frame (5 mm at 30 fps), at most 8 x `ramp`.
+  None of this runs without a track. `hand_floor_residual_max_m` counts only
+  frames inside.
 
 ### Treadmill and walking-pad root motion
 
