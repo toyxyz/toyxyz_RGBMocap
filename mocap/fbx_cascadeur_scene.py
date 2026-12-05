@@ -244,7 +244,9 @@ def set_rest(arm, matrices):
         b.matrix = Matrix(matrices[b.name].tolist())
         b.length = lengths[b.name]
     for b in bones:
-        b.use_connect = connected[b.name]
+        # Only a moved chain's first bone reconnects; reconnecting its children would snap them onto their parents.
+        if b.parent is None or b.parent.name not in matrices:
+            b.use_connect = connected[b.name]
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
