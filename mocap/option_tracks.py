@@ -10,20 +10,16 @@ from typing import NamedTuple
 
 class OptionTrack(NamedTuple):
     key: str      # the correction option the row limits, and its track's key in the edit file's 'options'
+    command: str  # the track's name on the command line: contacts set --track <command>
     label: str    # the row's name in the timeline
     needs: tuple  # other settings the option only acts with, as (setting, value) pairs
     tip: str      # the row's tooltip in the timeline
 
-    @property
-    def command(self):
-        """The track's name on the command line: contacts set --track stay-in-place."""
-        return self.label.lower().replace(' ', '-')
-
 
 OPTION_TRACKS = (
-    OptionTrack('stay_in_place', 'Stay in Place', (('foot_lock', True),),
+    OptionTrack('stay_in_place', 'stay-in-place', 'Stay in Place', (('foot_lock', True),),
                 'Frames Stay in Place works on. Enabled while Stay in Place and Foot are on.'),
-    OptionTrack('hand_floor_guard', 'Hand Floor Guard', (('body_contact', True), ('mode', 'flat')),
+    OptionTrack('hand_floor_guard', 'hand-floor-guard', 'Hand Floor Guard', (('body_contact', True), ('mode', 'flat')),
                 'Frames Hand Floor Guard works on. Enabled while Hand Floor Guard, Body and Flat Ground are on.'),
 )
 

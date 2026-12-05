@@ -359,6 +359,12 @@ class OptionTrackCommandLineTests(unittest.TestCase):
                 self.contacts(project, 'set', 'stay-in-place', 'hello')
             self.assertEqual(read_contact_edits(project, 'initial', receipt)[1],
                              {'knee_0': [(1, 4)], 'stay_in_place': [(3, 8)], 'hand_floor_guard': []})
+            with self.assertRaisesRegex(ValueError, r'^Use two or four arrays of zero-based \[start,end\) ranges\. For the '
+                                                    r'frames of a correction option, add --track stay-in-place or '
+                                                    r'--track hand-floor-guard\.$'):
+                self.contacts(project, 'set', None, '[[3, 8]]')
+            with self.assertRaisesRegex(ValueError, r'^Use two or four arrays of zero-based \[start,end\) ranges\.$'):
+                self.contacts(project, 'set', None, '[1, 2]')                  # upstream's words alone otherwise
             listed = self.contacts(project, 'list', None)
             self.assertEqual((listed['stay_in_place'], listed['hand_floor_guard']), ([(3, 8)], []))
             self.contacts(project, 'reset', None)                              # feet and hands only, as before
@@ -519,7 +525,7 @@ sys.path[:0] = json.loads(sys.argv[1])
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 import mocap.option_tracks as option_tracks
 option_tracks.OPTION_TRACKS = (*option_tracks.OPTION_TRACKS, option_tracks.OptionTrack(
-    'knee_pin', 'Knee Pin', (('body_contact', True),), 'Frames Knee Pin works on.'))
+    'knee_pin', 'knee-pin', 'Knee Pin', (('body_contact', True),), 'Frames Knee Pin works on.'))
 from types import SimpleNamespace
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtTest import QTest

@@ -16,7 +16,7 @@ def code_identity():
     from .paths import ROOT
     from .resource_cache import code_hash
     return {name:(code_hash if name=='flow_correction.py' else sha256)(ROOT/'mocap'/name) for name in
-        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','stay_in_place.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py')}
+        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','stay_in_place.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','option_tracks.py','scene_floor.py','body_contacts.py')}
 
 
 def contact_probabilities(params,n):

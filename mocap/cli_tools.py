@@ -258,7 +258,12 @@ def contacts(args, report):
             ranges = edit
             if not isinstance(ranges,list) or any(not isinstance(track,list) or
                     any(not isinstance(pair,list) for pair in track) for track in ranges):
-                raise ValueError('Use two or four arrays of zero-based [start,end) ranges.')
+                # Frame ranges of one track without --track: name the option tracks they may be meant for.
+                one_track = isinstance(ranges, list) and bool(ranges) and all(
+                    isinstance(pair, list) and len(pair) == 2 and all(type(v) is int for v in pair) for pair in ranges)
+                hint = ' For the frames of a correction option, add ' + ' or '.join(
+                    f'--track {track.command}' for track in OPTION_TRACKS) + '.'
+                raise ValueError('Use two or four arrays of zero-based [start,end) ranges.' + (hint if one_track else ''))
     record = save_edit(path, base, ranges, receipt, body=body)
     return {'project': str(path), 'revision': record['revision'], 'apply_correction': True}
 
