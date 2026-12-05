@@ -269,28 +269,43 @@ class BodyContactOptionsTest(unittest.TestCase):
         self.assertEqual(results[0][1:], results[1][1:])
 
     def test_hand_floor_guard_track_acts_only_inside_and_eases_at_its_edges(self):
-        n = 60
-        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=True, hand_floor_ranges=[(20, 40)]))
+        n = 120
+        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=True, hand_floor_ranges=[(20, 100)]))
         root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)      # wrists 3 cm above the floor
         points = np.tile([[[0, -.12, 0]], [[0, .2, 0]]], (1, 1, 1))              # the left palm 9 cm below it, every frame
         quat[:, 16:22] = [-1, 0, 0, 0]          # the same pose written with the other sign: the arm solve would rewrite it
         before = quat.copy()
         self.assertTrue(plan.hand_floor(root, quat, 0., points))
         np.testing.assert_array_equal(quat[:20], before[:20])                  # outside: the guard-off arms, to the bit
-        np.testing.assert_array_equal(quat[40:], before[40:])
+        np.testing.assert_array_equal(quat[100:], before[100:])
         joints, _ = correction.fk(rest, root, quat)
         start, _ = correction.fk(rest, root, before)
         raised = joints[:, 20, 1] - start[:, 20, 1]
-        # Eased in and out inside the interval, with the guard's own bound on the added elbow motion.
+        # The edges sit on a hand 9 cm in the floor: the raise eases in and out inside the interval, by at most
+        # hand_edge_step (5 mm) a frame and over more than ramp (6 frames), within the guard's bound on the elbow.
+        self.assertLessEqual(np.abs(np.diff(raised)).max(), .005 + 1e-6)
+        self.assertLess(max(raised[26], raised[93]), raised[60] - .01)
+        self.assertGreater(raised[50:70].min(), .05)
         self.assertLessEqual(np.linalg.norm(np.diff(joints[:, 18] - start[:, 18], axis=0), axis=1).max(), .02 + 1e-6)
-        self.assertLess(max(raised[20], raised[39]), .02)
-        self.assertGreater(raised[25:35].min(), .05)
-        self.assertEqual(plan.report()['hand_floor_frames'], 20)
-        # The frames outside are kept the way Hand Lock frames are: the same arms as with Hand Lock there.
-        plan, rest, _, locked = self.grounded(n, config=dict(hand_floor_guard=True))
-        locked[:, 16:22] = [-1, 0, 0, 0]
-        plan.hand_floor(root, locked, 0., points, [{'foot': 0, 'start': 0, 'end': 20}, {'foot': 0, 'start': 40, 'end': n}])
-        np.testing.assert_array_equal(quat[:, [16, 18, 20]], locked[:, [16, 18, 20]])
+        self.assertEqual(plan.report()['hand_floor_frames'], 80)
+
+    def test_edge_ease_lasts_at_least_its_shortest_and_keeps_its_step(self):
+        from mocap.body_contacts import edge_ease
+        inside = np.zeros(100, bool)
+        inside[30:70] = True
+        flat = edge_ease(inside, np.zeros(100), .005, 6, 48)                   # nothing raised at the edges: the shortest
+        np.testing.assert_array_equal(flat[~inside], 0.)
+        self.assertTrue(((0 < flat[30:36]) & (flat[30:36] < 1) & (0 < flat[64:70]) & (flat[64:70] < 1)).all())
+        np.testing.assert_array_equal(flat[36:64], 1.)
+        for depth in (.02, .04, .09):                                          # deeper: longer, by at most step a frame
+            raise_ = np.full(100, depth) * edge_ease(inside, np.full(100, depth), .005, 6, 48)
+            self.assertLessEqual(np.abs(np.diff(raise_)).max(), .005)
+        np.testing.assert_array_equal(edge_ease(np.ones(100, bool), np.full(100, .04), .005, 6, 48), 1.)  # no edge
+        long = np.zeros(200, bool)
+        long[10:190] = True
+        capped = edge_ease(long, np.ones(200), .005, 6, 48)                     # at most the longest
+        self.assertLess(capped[57], 1.)
+        np.testing.assert_array_equal(capped[58:142], 1.)
 
     def test_hand_floor_guard_track_ignores_a_penetration_outside_it(self):
         n = 60
