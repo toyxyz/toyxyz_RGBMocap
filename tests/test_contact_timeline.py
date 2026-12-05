@@ -403,7 +403,6 @@ class OptionsGroupTests(unittest.TestCase):
         return timeline
 
     def test_options_group_sits_above_body_and_holds_its_rows_in_order(self):
-        from unittest import mock
         from PySide6.QtCore import QPointF
         from mocap.footlock_editor import CONTACT_LABELS, FIXED_CONTACT_ROWS, OPTION_ROW, OPTIONS_TIP
         from mocap.option_tracks import OPTION_TRACKS
@@ -417,7 +416,6 @@ class OptionsGroupTests(unittest.TestCase):
         self.assertEqual(timeline.options_summary_y(), fixed_bottom)
         self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y() + track)
         self.assertEqual(timeline.options_toggle.geometry().top(), timeline.options_summary_y())
-        self.assertFalse(timeline.options_scroll.isVisible())
         # Opened: Stay in Place, then Hand Floor Guard, then Body.
         QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
         APP.processEvents()
@@ -426,7 +424,6 @@ class OptionsGroupTests(unittest.TestCase):
         self.assertEqual(timeline._row_y(OPTION_ROW + 1), timeline._row_y(OPTION_ROW) + track)
         self.assertEqual(timeline.contact_summary_y(), timeline._row_y(OPTION_ROW + 1) + track)
         self.assertEqual(timeline.contacts_toggle.geometry().top(), timeline.contact_summary_y())
-        self.assertFalse(timeline.options_scroll.isVisible())                    # two rows need no scroll
         self.assertFalse(timeline.contacts_toggle.isChecked())                   # Body stays as it was
         self.assertEqual(timeline._summary_intervals()[0], [])                   # options stay out of Body's summary
         label = lambda row: QPointF(8, timeline._row_y(row) + 8)                # on a row's name
@@ -470,17 +467,6 @@ class OptionsGroupTests(unittest.TestCase):
         QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
         self.assertIsNone(timeline._selected_contact)
         self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y() + track)
-        # Its scroll, should the list ever hold more rows than it shows.
-        with mock.patch('mocap.footlock_editor.OPTION_ROWS_SHOWN', 1):
-            QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
-            timeline.resize(900, timeline.minimumHeight())
-            APP.processEvents()
-            self.assertTrue(timeline.options_scroll.isVisible())
-            self.assertEqual(timeline.options_scroll.maximum(), track)
-            self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y() + 2 * track)
-            timeline.options_scroll.setValue(track)
-            self.assertEqual(timeline._row_y(OPTION_ROW + 1), timeline.options_summary_y() + track)
-            QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
         # No Options group without body rows: object contacts and first-person clips.
         timeline.set_object_contact_bounds((0, 50))
         self.assertFalse(timeline.options_toggle.isVisible())

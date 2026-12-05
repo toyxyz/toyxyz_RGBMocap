@@ -14,7 +14,6 @@ BODY_SUMMARY_LABEL='Body'
 OPTIONS_SUMMARY_LABEL='Options'
 OPTIONS_TIP='Frame ranges of correction options. A row is enabled while its option is on.'
 OPTION_ROW=FIXED_CONTACT_ROWS+len(BODY_TRACKS)
-OPTION_ROWS_SHOWN=4  # more rows than this scroll inside the group
 OPTION_COLOR='#c9b458'
 CONTACT_LABELS=("L foot","R foot","L hand","R hand",*(label for _,_,label in BODY_TRACKS),*(track.label for track in OPTION_TRACKS))
 
@@ -42,9 +41,6 @@ class FootLockEditor:
         self.options_toggle.setCheckable(True)
         self.options_toggle.setAutoRaise(True)
         self.options_toggle.toggled.connect(self._toggle_options)
-        self.options_scroll=QScrollBar(Qt.Vertical,self)
-        self.options_scroll.setAccessibleName('Scroll option tracks')
-        self.options_scroll.valueChanged.connect(self.update)
         self.contacts_toggle=QToolButton(self)
         self.contacts_toggle.setAccessibleName('Body contact tracks')
         self.contacts_toggle.setCheckable(True)
@@ -97,13 +93,6 @@ class FootLockEditor:
         self.options_toggle.setToolTip('Collapse option tracks' if expanded else 'Expand option tracks')
         toggle_x=ui_px(12)+self.fontMetrics().horizontalAdvance(OPTIONS_SUMMARY_LABEL)
         self.options_toggle.setGeometry(toggle_x,self.options_summary_y(),ui_px(22),self.TRACK_HEIGHT)
-        height=self._options_rows_shown()*self.TRACK_HEIGHT
-        self.options_scroll.setGeometry(self.width()-self.RIGHT,self.options_detail_y(),self.RIGHT,height)
-        self.options_scroll.setSingleStep(self.TRACK_HEIGHT)
-        self.options_scroll.setPageStep(max(1,height))
-        maximum=max(0,len(OPTION_TRACKS)*self.TRACK_HEIGHT-height)
-        self.options_scroll.setRange(0,maximum)
-        self.options_scroll.setVisible(height > 0 and maximum > 0)
 
     def set_object_contact_bounds(self,bounds):
         if self.object_contact_bounds==bounds:return
@@ -118,7 +107,7 @@ class FootLockEditor:
         return getattr(self,'contacts_supported',True) and self.object_contact_bounds is None
 
     def _options_rows_shown(self):
-        return min(len(OPTION_TRACKS),OPTION_ROWS_SHOWN) if self._options_supported() and self.options_toggle.isChecked() else 0
+        return len(OPTION_TRACKS) if self._options_supported() and self.options_toggle.isChecked() else 0
 
     def options_summary_y(self):
         return self._fixed_contact_y()+FIXED_CONTACT_ROWS*self.TRACK_HEIGHT
@@ -149,7 +138,7 @@ class FootLockEditor:
             if self.object_contact_bounds is not None:row-=2
             return self._fixed_contact_y()+row*self.TRACK_HEIGHT
         if row>=OPTION_ROW:
-            return self.options_detail_y()+(row-OPTION_ROW)*self.TRACK_HEIGHT-self.options_scroll.value()
+            return self.options_detail_y()+(row-OPTION_ROW)*self.TRACK_HEIGHT
         return self.contact_detail_y()+(row-FIXED_CONTACT_ROWS)*self.TRACK_HEIGHT-self.contact_scroll.value()
 
     def _row_shown(self, row):

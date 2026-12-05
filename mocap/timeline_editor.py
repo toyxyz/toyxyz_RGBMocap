@@ -222,12 +222,6 @@ class TimelineSlider(FootLockEditor,QSlider):
         return super().event(event)
 
     def wheelEvent(self, event):
-        if (self.options_scroll.isVisible() and self._options_clip().contains(event.position())
-                and not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)):
-            delta=event.pixelDelta().y() or round(event.angleDelta().y()*self.TRACK_HEIGHT/120)
-            self.options_scroll.setValue(self.options_scroll.value()-delta)
-            event.accept()
-            return
         if (self.contact_scroll.isVisible() and event.position().y()>=self.contact_detail_y()
                 and not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)):
             delta=event.pixelDelta().y() or round(event.angleDelta().y()*self.TRACK_HEIGHT/120)
@@ -251,7 +245,7 @@ class TimelineSlider(FootLockEditor,QSlider):
         key = (current_appearance(), self.size(), self.devicePixelRatioF(), self.minimum(), self.maximum(), self.view_start,
                self.span(), self.fps, self.has_motion, self.clip_in, self.clip_out,self.contact_revision,self.contact_edit_enabled,self.contact_track_enabled,
                self.person_color,self.person_name,self.video_track_label,self.contacts_toggle.isChecked(),self.contact_scroll.value(),self.object_contact_bounds,
-               self.options_toggle.isChecked(),self.options_scroll.value(),
+               self.options_toggle.isChecked(),
                (self._foot_drag['foot'],self._foot_drag['index']) if self._foot_drag else None,self._selected_contact,
                self._contact_menu_row)
         if key != self._cache_key:
