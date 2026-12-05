@@ -2,6 +2,72 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Stay in Place and Hand Floor Guard over frame ranges (2026-12-05)
+
+- Clips: a deadlift, 511 frames at 30 fps (the performer kneels behind the bar
+  until about frame 110, lifts on one spot from 130 to 480, then walks off),
+  and a push-up, 349 frames. ExMR and FlowHMR, static camera, Flat Ground,
+  Auto Floor, Normal, Foot on, Hand off.
+- Without a track, every stored file (motion, joints, contacts, correction
+  report, BVH) matched the parent commit bit for bit on both clips and both
+  models, with no option, Stay in Place, Body Contact, Body Contact with Hand
+  Floor Guard (the guard acts on 108 FlowHMR frames and 3 ExMR frames of the
+  push-up), and all three. The same comparison told each option on from off.
+  Stay in Place on with an empty track matched Stay in Place off in every
+  stored file except the saved option itself.
+- Whole-clip Stay in Place on the deadlift moved the kneel by up to 8.1 cm
+  (ExMR) and 9.0 cm (FlowHMR), and the walk-off, nearly as a whole, by up to
+  8.9 / 11.0 cm. Cutting the foot tracks to 130-480 instead kept the option
+  off the kneel, but losing those foot locks changed the kneel by up to
+  9.8 / 6.5 cm and the walk-off by up to 13.0 / 6.3 cm.
+- Stay in Place over 130-480: frames after 480 kept one constant offset
+  (1.2 cm ExMR, 2.2 cm FlowHMR; largest leftover 0.08 cm and 0.47 cm).
+  Inside, the removed travel matched the whole-clip option within 0.015 cm and
+  0.067 cm. Before 130, a foot lock that crosses the interval's start (from
+  frame 111) moves as one piece: frames 101-129 moved up to 0.15 / 1.08 cm.
+  Frames 0-100 moved at most 0.007 / 0.008 cm.
+- Hand Floor Guard over 37-200 on the push-up (FlowHMR, Body Contact on):
+  outside the interval the joints matched the whole-clip guard bit for bit on
+  the frames it leaves alone, and stayed within 0.00003 cm of the guard-off
+  result elsewhere. Inside, the wrist rose by up to 4.9 cm, as with the guard
+  on the whole clip. The lift eased in over frames 37-40 and out over 196-199,
+  as next to a Hand Lock contact; the largest frame-to-frame wrist step was
+  1.34 cm at 37 and 1.52 cm at 200, under the guard's 2 cm bound (guard-off
+  motion 1.15 cm, whole-clip guard 1.04 cm). Next to frame 200, where the left
+  hand rests on the floor, the hand stayed up to 3.5 cm below it. On ExMR the
+  guard acts only on frames 194-196 of this clip, inside the interval, and the
+  result matched the whole-clip guard bit for bit.
+- With Hand Lock off, the parent commit's export refuses this push-up on ExMR
+  once the guard has acted ("Source correction changed inferred upper-body
+  rotations"), with or without a track.
+- A project with a Stay in Place track over 130-480, listed and corrected by
+  the parent commit, ignored the track and matched its whole-clip Stay in
+  Place bit for bit.
+- Desktop window, by presses (the push-up on FlowHMR with both options on):
+  the project opened with Options open; its arrow closed and opened it; the
+  rows read Stay in Place then Hand Floor Guard, both On. A row's right-click
+  menu read Add Range Here, Delete Selected Range and Reset This Track to Whole
+  Clip, its name's menu Apply Range to Entire Track and Clear Entire Track,
+  and the Options name offered both rows. Stay in Place dragged to 40-180 said
+  "Frame range saved.", and Ctrl+Z and Ctrl+Y took it back and forth. Hand
+  Floor Guard's range deleted left the row saying Off; Apply Range to Entire
+  Track from its name's menu gave the whole clip back, and Ctrl+Z removed it
+  again. A body row's menu and the Body name's menu were the parent's.
+  Unticking Stay in Place disabled its row and kept its interval. Started
+  again, the program showed 40-180 and Off; with both options off, Options
+  stayed closed.
+- Body against the parent commit, each drawn by its own code on the same tracks
+  and label column: Body's pixels were identical at the top, middle and bottom
+  of its scroll and with an interval selected, presses hit the same rows, and
+  the summary, the scroll range and the height Body asks for were the same, one
+  row lower.
+- Command line: every malformed `--track` file was refused with a message that
+  names the track; feet edits and `contacts reset` kept both option tracks.
+- The regression suite passed (231 tests, 1 skipped; the parent commit has
+  213), with 18 new tests. Each new check failed on a deliberately broken copy
+  of the code (25 breaks). One test adds a stand-in third entry to the Options
+  list and finds its row, its saving and its `--track` name.
+
 ## Timeline trim shortcuts on Windows (2026-12-03)
 
 - Qt keyboard checks covered all four shortcuts, per-edge reset, inclusive
