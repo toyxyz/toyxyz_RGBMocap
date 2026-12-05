@@ -247,19 +247,57 @@ def main(args):
                 if obj.parent is None:obj.matrix_world=M@obj.matrix_world
         bpy.ops.object.select_all(action='DESELECT')
         include_mesh = options.get('include_mesh', True)
+        cascadeur = options.get('fbx_profile', 'generic') == 'cascadeur'
         types={'ARMATURE','MESH'} if include_mesh else {'ARMATURE'}
         for obj in bpy.context.scene.objects:
             if obj.type in types:obj.select_set(True)
         bpy.context.view_layer.objects.active=arm
         temp=target.with_name('.'+target.stem+'-'+uuid.uuid4().hex+'.partial.fbx')
+        template=partial_template=None
         try:
-            allowed = set(info['keyed_bones']) | body_dependencies(kind, arm)
-            with body_only_sampler(arm, allowed), preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
-                # Explicit terminal markers keep Blender's Ignore Leaf Bones
-                # option from removing real terminal finger bones.
-                bpy.ops.export_scene.fbx(filepath=io_path(temp),use_selection=True,object_types=types,add_leaf_bones=True,
-                    bake_anim=True,bake_anim_use_all_bones=False,bake_anim_use_all_actions=False,bake_anim_use_nla_strips=False,
-                    bake_anim_simplify_factor=0.,use_mesh_modifiers=True,path_mode='COPY',embed_textures=True)
+            if cascadeur:
+                # Cascadeur profile (fbx_cascadeur_scene.py): hinge elbows, knees and neck, the bent rest shown
+                # at export, all bones keyed, no leaf bones, and a Quick Rigging template beside the FBX.
+                from ..fbx_cascadeur_scene import fcurves_of, prepare, write_template
+                from ..export_options import companion_paths
+                from .mapping import character_roles
+                rig=json.loads(Path(io_path(folder/f'{kind}-rig.json')).read_text(encoding='utf8'))
+                parents={b.name:(b.parent.name if b.parent else None) for b in arm.data.bones}
+                roles=character_roles(kind,list(parents),rig.get('semantic',{}),parents)
+                scene=bpy.context.scene
+                # Blender writes FBX key times from scene frames. Start the motion on frame 0, as the
+                # generic export and the SOMA profile do, so Cascadeur pastes it from frame 0.
+                shift=scene.frame_start
+                if shift:
+                    for action in bpy.data.actions:
+                        for curve in fcurves_of(action):
+                            for key in curve.keyframe_points:
+                                key.co.x-=shift;key.handle_left.x-=shift;key.handle_right.x-=shift
+                            curve.update()
+                    scene.frame_start,scene.frame_end=0,scene.frame_end-shift
+                frames=list(range(scene.frame_start,scene.frame_end+1))
+                report('Making elbows and knees pure hinges for Cascadeur')
+                prepare(arm,frames,roles,keep_bind=include_mesh)
+                scene.frame_set(frames[0]-1)
+                template=companion_paths(target,dict(format='fbx',fbx_profile='cascadeur'))[0]
+                partial_template=template.with_name('.'+template.stem+'-'+uuid.uuid4().hex+'.partial'+template.suffix)
+                write_template(arm,Path(io_path(partial_template)),roles)
+                with preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
+                    bpy.ops.export_scene.fbx(filepath=io_path(temp),use_selection=True,object_types=types,add_leaf_bones=False,
+                        bake_anim=True,bake_anim_use_all_bones=True,bake_anim_use_all_actions=False,bake_anim_use_nla_strips=False,
+                        bake_anim_step=1.0,bake_anim_simplify_factor=0.,use_mesh_modifiers=True,path_mode='COPY',embed_textures=True)
+            else:
+                allowed = set(info['keyed_bones']) | body_dependencies(kind, arm)
+                with body_only_sampler(arm, allowed), preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
+                    # Explicit terminal markers keep Blender's Ignore Leaf Bones
+                    # option from removing real terminal finger bones.
+                    bpy.ops.export_scene.fbx(filepath=io_path(temp),use_selection=True,object_types=types,add_leaf_bones=True,
+                        bake_anim=True,bake_anim_use_all_bones=False,bake_anim_use_all_actions=False,bake_anim_use_nla_strips=False,
+                        bake_anim_simplify_factor=0.,use_mesh_modifiers=True,path_mode='COPY',embed_textures=True)
+            # The FBX first: if it cannot be published, an existing template is left untouched.
             Path(io_path(temp)).replace(io_path(target))
-        finally:Path(io_path(temp)).unlink(missing_ok=True)
+            if template is not None:Path(io_path(partial_template)).replace(io_path(template))
+        finally:
+            Path(io_path(temp)).unlink(missing_ok=True)
+            if partial_template is not None:Path(io_path(partial_template)).unlink(missing_ok=True)
     else:raise ValueError('Unknown character operation')

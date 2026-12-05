@@ -23,12 +23,17 @@ def export_stem(name):
     return stem
 
 
-def export_path(folder,stem,used,suffix='.fbx'):
-    """Reserve names across both this batch and existing files on Windows."""
+def export_path(folder,stem,used,suffix='.fbx',companions=()):
+    """Reserve names across both this batch and existing files on Windows.
+
+    companions: suffixes of files written beside the export (a Cascadeur .qrigcasc); they must be free too.
+    """
     if suffix not in {'.fbx', '.bvh', '.blend'}:
         raise ValueError('Unsupported source export format')
+    def taken(path):
+        return any(p.name.casefold() in used or p.exists() for p in (path,*(path.with_suffix(s) for s in companions)))
     candidate=Path(folder)/(stem+suffix);number=2
-    while candidate.name.casefold() in used or candidate.exists():
+    while taken(candidate):
         candidate=Path(folder)/(stem+f'_{number}'+suffix);number+=1
-    used.add(candidate.name.casefold())
+    used.update(p.name.casefold() for p in (candidate,*(candidate.with_suffix(s) for s in companions)))
     return candidate
