@@ -49,6 +49,7 @@ the marker time and repeat `--sam31-point X Y` for normalized image points.
 .\RGBMoCapCLI.cmd correct "D:\projects\walk" --model flowhmr --preset strong
 .\RGBMoCapCLI.cmd correct "D:\projects\roll" --model flowhmr --mode flat --auto-floor --foot-lock --hand-lock --body-contact
 .\RGBMoCapCLI.cmd contacts list "D:\projects\walk" --model flowhmr --json
+.\RGBMoCapCLI.cmd contacts set "D:\projects\lift" "D:\lift_frames.json" --track stay-in-place --model flowhmr
 .\RGBMoCapCLI.cmd export "D:\projects\duet" --all-takes --output-dir "D:\out" --dry-run
 .\RGBMoCapCLI.cmd export "D:\projects\duet" --all-takes --format blend --combined --output "D:\out\duet"
 .\RGBMoCapCLI.cmd export "D:\projects\walk" --model flowhmr --fbx-profile ue5_mannequin --ue5-target quinn --output "D:\out\walk.fbx"
@@ -65,6 +66,19 @@ the marker time and repeat `--sam31-point X Y` for normalized image points.
   CLI contact edits and reset affect the foot and hand tracks. Use the
   desktop **Body** tracks to edit body timing. Run `correct` after setting
   or resetting manual contacts.
+- `contacts set PROJECT RANGES.json --track stay-in-place` sets the frames
+  **Stay in Place** works on, from one array of `[start, end)` pairs such as
+  `[[130, 480]]`. `[]` turns the option off on every frame. `--track
+  hand-floor-guard` does the same for **Hand Floor Guard**. Every other saved
+  track is kept. A file that is not one array of whole-number pairs with the
+  start before the end, or that ends past the clip, is refused with a message
+  that names the track. `contacts reset PROJECT --track ...` returns that
+  option to the whole clip. `contacts reset` without `--track` resets the foot
+  and hand tracks and keeps both option tracks (the desktop **Reset Locks**
+  sets them back to the whole clip). `contacts list` shows both as
+  `stay_in_place` and `hand_floor_guard`; `null` means the whole clip. The
+  option itself is still turned on with `correct --stay-in-place` or
+  `--hand-floor-guard`.
 - `export` uses the saved motion result unless you specify `--result`.
   `--output` names one output and `--output-dir` generates filenames for
   individual takes. `--format blend --output D:\out\walk.blend` creates a
