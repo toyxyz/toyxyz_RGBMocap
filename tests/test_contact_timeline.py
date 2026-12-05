@@ -434,16 +434,15 @@ class OptionsGroupTests(unittest.TestCase):
         self.assertEqual(timeline.contact_tooltip(label(OPTION_ROW + 1)), OPTION_TRACKS[1].tip)
         self.assertEqual(timeline.contact_tooltip(QPointF(8, timeline.options_summary_y() + 8)), OPTIONS_TIP)
         self.assertEqual(timeline.contact_tooltip(label(0)), '')                 # other rows keep no tooltip
-        # Their menus: the app's words, with Range for a contact and the whole clip for automatic timing.
+        # Their menus: the app's words, with Range for a contact and the whole clip for automatic timing; no Reset All
+        # Locks to Automatic, which leaves the option rows as they are.
         row_y = timeline._row_y(OPTION_ROW) + 8
         self.assertEqual(self.menu_words(timeline, QPoint(round(timeline.frame_x(50)), row_y)),
-                         ['Add Range Here', 'Delete Selected Range', 'Undo', 'Redo', 'Reset This Track to Whole Clip',
-                          'Reset All Locks to Automatic'])
+                         ['Add Range Here', 'Delete Selected Range', 'Undo', 'Redo', 'Reset This Track to Whole Clip'])
         self.assertEqual(self.menu_words(timeline, QPoint(8, row_y)),
-                         ['Apply Range to Entire Track', 'Clear Entire Track', 'Undo', 'Redo', 'Reset All Locks to Automatic'])
+                         ['Apply Range to Entire Track', 'Clear Entire Track', 'Undo', 'Redo'])
         self.assertEqual(self.menu_words(timeline, QPoint(8, timeline.options_summary_y() + 8)),   # enabled rows only
-                         [('Stay in Place', ['Apply Range to Entire Track', 'Clear Entire Track']), 'Undo', 'Redo',
-                          'Reset All Locks to Automatic'])
+                         [('Stay in Place', ['Apply Range to Entire Track', 'Clear Entire Track']), 'Undo', 'Redo'])
         self.assertEqual(self.menu_words(timeline, QPoint(8, timeline._row_y(OPTION_ROW + 1) + 8)), [])  # off: no menu
         timeline._set_full_contact_track(OPTION_ROW, False)                      # Clear Entire Track: Off
         self.assertEqual(timeline.overrides[OPTION_ROW], [])
@@ -642,10 +641,16 @@ print(json.dumps(out))
             window.status.setText.assert_called_with(done + ' Apply Correction to update the motion and FBX.')
         # Both option rows reach the contact writer (an empty row too: off on every frame), and a body row as before.
         self.assertEqual(requests, [{'stay_in_place': [(3, 9)], 'hand_floor_guard': []}, {list(BODY_KEYS)[1]: [(3, 9)]}])
-        # Reset Locks: every track back to automatic, so no option track is saved and both rows are the whole clip.
+        # Reset Locks: every contact track back to automatic; the option rows keep their frames, as the command line's
+        # `contacts reset` does.
         window.contact_saving = False
-        window.contact_tracks = {'initial': dict(ranges=[[]] * len(empty), automatic=[[]] * len(empty),
-                                                 overrides=option_rows, context={})}
+        saved_rows = list(option_rows)
+        saved_rows[0], saved_rows[FIXED_CONTACT_ROWS + 1] = [(0, 5)], [(3, 9)]
+        window.contact_tracks = {'initial': dict(ranges=[[(1, 2)]] * len(empty), automatic=[[]] * len(empty),
+                                                 overrides=saved_rows, context={})}
         MainWindow.save_foot_contacts(window, None)
         window.status.setText.assert_called_with('Saving contact-lock timing...')
-        self.assertEqual(requests[-1], {})
+        self.assertEqual(requests[-1], {'stay_in_place': [(3, 9)], 'hand_floor_guard': []})
+        tracks = window.contact_tracks['initial']
+        self.assertEqual(tracks['overrides'], [None] * OPTION_ROW + [[(3, 9)], []])
+        self.assertEqual(tracks['ranges'], [[]] * OPTION_ROW + [[(1, 2)]] * 2)

@@ -447,7 +447,8 @@ class FootLockEditor:
             menu.addAction('Reset This Track to Automatic',lambda:self.reset_contact_foot(foot))
         elif foot is not None and not on_label:  # on its name, Apply Range to Entire Track does this already
             menu.addAction('Reset This Track to Whole Clip',lambda:self.reset_contact_foot(foot))
-        menu.addAction(f'Reset All {noun}s to Automatic',self.contacts_reset.emit)
+        if not options_label and (foot is None or foot < OPTION_ROW):  # Reset Locks leaves the option rows as they are
+            menu.addAction(f'Reset All {noun}s to Automatic',self.contacts_reset.emit)
         self._contact_menu_row = (OPTIONS_SUMMARY_LABEL if options_label else BODY_SUMMARY_LABEL) if group_rows else foot
         self.update()
         try:

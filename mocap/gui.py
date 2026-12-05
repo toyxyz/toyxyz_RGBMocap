@@ -1583,9 +1583,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         changed=[] if overrides is None else [row for row,(new,old) in
                  enumerate(zip(overrides,info.get('overrides') or [None]*len(overrides))) if new!=old]
         self.contact_save_words=CONTACT_SAVE_WORDS[bool(changed) and min(changed or [0])>=OPTION_ROW]
-        if overrides is None:
-            overrides=[None]*len(info['ranges'])
-            ranges=info['automatic']
+        if overrides is None:  # Reset Locks: contact timing back to automatic; the Options rows keep their frames
+            kept=info.get('overrides') or [None]*len(info['ranges'])
+            overrides=[None]*OPTION_ROW+list(kept[OPTION_ROW:])
+            ranges=[*info['automatic'][:OPTION_ROW],*info['ranges'][OPTION_ROW:]]
         body={key:track for key,track in zip(TRACK_KEYS,overrides[4:]) if track is not None}
         self.stop_playback();self.contact_saving=True
         try:self.contact_save_token=self.contact_writer.request(self.project,base,overrides[:4],info['context'],body=body)
