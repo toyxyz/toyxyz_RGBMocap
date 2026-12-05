@@ -21,6 +21,7 @@ class VideoView(QWidget):
     frame_painted = Signal(int)
     decode_error = Signal(str)
     metadata_ready = Signal(object)
+    open_requested = Signal()
 
     def __init__(self):
         super().__init__()
@@ -118,7 +119,10 @@ class VideoView(QWidget):
         event.accept()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MiddleButton and self.frame is not None:
+        if event.button() == Qt.LeftButton and self.frame is None and not self.external_mode:
+            self.open_requested.emit()
+            event.accept()
+        elif event.button() == Qt.MiddleButton and self.frame is not None:
             self._pan_position = event.position()
             self.setCursor(Qt.ClosedHandCursor)
             event.accept()
@@ -267,7 +271,7 @@ class VideoView(QWidget):
         painter.fillRect(self.rect(), QColor(theme_color("#202020", "#f1f3f6") if self.frame is None else "#202020"))
         if self.frame is None:
             painter.setPen(QColor(theme_color("#afbdd2")))
-            painter.drawText(self.rect(), Qt.AlignCenter, "Open a video to begin\nMP4 · MOV · AVI")
+            painter.drawText(self.rect(), Qt.AlignCenter, "Click to open a video (Ctrl+O)\nor drop it into the workspace\nMP4 · MOV · AVI")
             return
         if self.hide_video:
             painter.setPen(QColor(theme_color("#afbdd2")))
