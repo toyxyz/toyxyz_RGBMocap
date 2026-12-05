@@ -7,42 +7,63 @@ Historical PEAR results below describe earlier versions. For current real-time t
 - Clips: a deadlift, 511 frames at 30 fps (the performer kneels behind the bar
   until about frame 110, lifts on one spot from 130 to 480, then walks off),
   and a push-up, 349 frames. ExMR and FlowHMR, static camera, Flat Ground,
-  Auto Floor, Normal, Foot on, Hand off.
-- Without a track, every stored file (motion, joints, contacts, correction
-  report, BVH) matched the parent commit bit for bit on both clips and both
-  models, with no option, Stay in Place, Body Contact, Body Contact with Hand
-  Floor Guard (the guard acts on 108 FlowHMR frames and 3 ExMR frames of the
-  push-up), and all three. The same comparison told each option on from off.
-  Stay in Place on with an empty track matched Stay in Place off in every
-  stored file except the saved option itself.
-- Whole-clip Stay in Place on the deadlift moved the kneel by up to 8.1 cm
-  (ExMR) and 9.0 cm (FlowHMR), and the walk-off, nearly as a whole, by up to
-  8.9 / 11.0 cm. Cutting the foot tracks to 130-480 instead kept the option
-  off the kneel, but losing those foot locks changed the kneel by up to
-  9.8 / 6.5 cm and the walk-off by up to 13.0 / 6.3 cm.
+  Auto Floor, Normal, Foot on, Hand off, unless a line says otherwise.
+- Comparisons with upstream main (90f5a4f): the same base project corrected by
+  each, then the two project folders compared file by file, byte for byte, and
+  by content where the bytes differ. Distances are between the stored joints
+  of two results, in cm.
+- Without a track, every motion file (joints, contacts, BVH, mesh and rig
+  arrays) matched upstream main bit for bit, on both clips and both models,
+  with: no option; Stay in Place; Body Contact; those two with Hand Floor
+  Guard; every option on the Strong preset with Hand Lock and Knee Pin; Stay
+  in Place with Hand Lock (deadlift); Body Contact with Hand Floor Guard
+  (push-up). The guard acts in these on up to 108 FlowHMR frames and 11 ExMR
+  frames of the push-up. FlowHMR's `.pt` matched in content; its container
+  bytes differ between any two runs, as do the correction reports (timings,
+  code fingerprints) and the file names that carry a code hash. The same
+  comparison told each option on from off. Stay in Place on with an empty
+  track matched Stay in Place off in every motion file.
+- Whole-clip Stay in Place on the deadlift moved the kneel (frames 0-125) by
+  up to 8.1 cm (ExMR) and 9.0 cm (FlowHMR), and the walk-off by up to
+  8.9 / 11.0 cm (any joint, against the option off). Cutting the foot tracks
+  to 130-480 instead kept the option off the kneel, but losing those foot
+  locks changed the kneel by up to 9.8 / 6.5 cm and the walk-off by up to
+  13.0 / 6.3 cm.
 - Stay in Place over 130-480: frames after 480 kept one constant offset
-  (1.2 cm ExMR, 2.2 cm FlowHMR; largest leftover 0.08 cm and 0.47 cm).
-  Inside, the removed travel matched the whole-clip option within 0.015 cm and
-  0.067 cm. Before 130, a foot lock that crosses the interval's start (from
-  frame 111) moves as one piece: frames 101-129 moved up to 0.15 / 1.08 cm.
-  Frames 0-100 moved at most 0.007 / 0.008 cm.
-- Hand Floor Guard over 37-200 on the push-up (FlowHMR, Body Contact on):
-  outside the interval the joints matched the whole-clip guard bit for bit on
-  the frames it leaves alone, and stayed within 0.00003 cm of the guard-off
-  result elsewhere. Inside, the wrist rose by up to 4.9 cm, as with the guard
-  on the whole clip. The lift eased in over frames 37-40 and out over 196-199,
-  as next to a Hand Lock contact; the largest frame-to-frame wrist step was
-  1.34 cm at 37 and 1.52 cm at 200, under the guard's 2 cm bound (guard-off
-  motion 1.15 cm, whole-clip guard 1.04 cm). Next to frame 200, where the left
-  hand rests on the floor, the hand stayed up to 3.5 cm below it. On ExMR the
-  guard acts only on frames 194-196 of this clip, inside the interval, and the
-  result matched the whole-clip guard bit for bit.
-- With Hand Lock off, the parent commit's export refuses this push-up on ExMR
-  once the guard has acted ("Source correction changed inferred upper-body
-  rotations"), with or without a track.
+  (horizontal 1.2 cm ExMR, 2.2 cm FlowHMR; any joint at most 0.08 / 0.47 cm
+  away from it). Inside, the pelvis's horizontal travel removed by the range,
+  counted from frame 130, matched the whole-clip option's within 0.018 cm
+  (ExMR) and 0.086 cm (FlowHMR). Before 130, a foot lock that crosses the
+  interval's start (from frame 111) moves as one piece: on frames 101-129 any
+  joint moved up to 0.15 / 1.08 cm, on frames 0-100 at most 0.007 / 0.008 cm.
+- Hand Floor Guard over 37-200 on the push-up (FlowHMR, Body Contact on). Both
+  edges were put on purpose on frames where the hands rest in the floor, the
+  worst case; the guide advises edges where the hands are off the floor.
+  - Outside the interval the joints stayed within 0.00003 cm of the guard-off
+    result. Inside, the wrist rose by up to 4.9 cm, as with the guard on the
+    whole clip.
+  - At 37 the hands, 3.0 and 3.8 cm under the floor, rose over frames 37-46
+    to 0.2 and 0.5 cm under it. Toward 200 they sank back over frames 193-199
+    to their guard-off depth, up to 4.0 cm under the floor at 199. (Depth: the
+    lowest mesh vertex of each hand against the floor.)
+  - Wrist motion, 3-D, per frame: over frames 37-46 and 193-199 the ranged
+    guard added at most 0.28 cm and 0.39 cm to the guard-off motion; the
+    whole-clip guard's own ease-in adds up to 1.08 cm. The wrist's largest
+    step on those frames was 1.12 cm, at frame 193, where the guard-off motion
+    steps 1.25 cm.
+  - Close-up filmstrips of the mesh from the side, frames 35-52 and 184-201,
+    guard off, whole clip and ranged side by side: the ranged hands rise and
+    sink over those frames, with no jump at either edge.
+  - On ExMR the guard acts only on frames 194-196 of this clip, inside the
+    ease before 200: the wrist rose by up to 0.38 cm where the whole-clip
+    guard raises it 0.47 cm, leaving the palm up to 0.09 cm under the floor.
+- On ExMR, with Hand Lock off, this push-up cannot be exported once the guard
+  has acted: the export stops with "Source correction changed inferred
+  upper-body rotations". Upstream main does the same with the whole-clip
+  guard, and so does this branch with or without a track.
 - A project with a Stay in Place track over 130-480, listed and corrected by
-  the parent commit, ignored the track and matched its whole-clip Stay in
-  Place bit for bit.
+  upstream main, ignored the track and matched its whole-clip Stay in Place
+  in every motion file.
 - Desktop window, by presses (the push-up on FlowHMR with both options on):
   the project opened with Options open; its arrow closed and opened it; the
   rows read Stay in Place then Hand Floor Guard, both On. A row's right-click
@@ -52,21 +73,29 @@ Historical PEAR results below describe earlier versions. For current real-time t
   "Frame range saved.", and Ctrl+Z and Ctrl+Y took it back and forth. Hand
   Floor Guard's range deleted left the row saying Off; Apply Range to Entire
   Track from its name's menu gave the whole clip back, and Ctrl+Z removed it
-  again. A body row's menu and the Body name's menu were the parent's.
-  Unticking Stay in Place disabled its row and kept its interval. Started
-  again, the program showed 40-180 and Off; with both options off, Options
-  stayed closed.
+  again. After a foot lock was deleted, Reset Locks made the foot automatic
+  again and left both option rows as they were. A body row's menu and the Body
+  name's menu were the parent's. Unticking Stay in Place disabled its row and
+  kept its interval. Started again, the program showed 40-180 and Off; with
+  both options off, Options stayed closed.
+- The timeline's minimum height went from 210 px to 236 px with Options
+  closed, and 288 px with it open (Body closed).
 - Body against the parent commit, each drawn by its own code on the same tracks
   and label column: Body's pixels were identical at the top, middle and bottom
   of its scroll and with an interval selected, presses hit the same rows, and
   the summary, the scroll range and the height Body asks for were the same, one
   row lower.
 - Command line: every malformed `--track` file was refused with a message that
-  names the track; feet edits and `contacts reset` kept both option tracks.
-- The regression suite passed (231 tests, 1 skipped; the parent commit has
-  213), with 18 new tests. Each new check failed on a deliberately broken copy
-  of the code (25 breaks). One test adds a stand-in third entry to the Options
-  list and finds its row, its saving and its `--track` name.
+  names the track, and a one-array file without `--track` with the names of
+  the `--track` values; feet edits and `contacts reset` kept both option
+  tracks.
+- GEM-X was tested by a unit test only (a stand-in result through
+  `gemx_contact_solver.solve`, which must pass the Stay in Place track on),
+  not on a real clip.
+- The regression suite passed (234 tests, 1 skipped; the parent commit has
+  213), with 21 new tests. Each new check failed on a deliberately broken copy
+  of the code. One test adds a stand-in third entry to the Options list and
+  finds its row, its saving and its `--track` name.
 
 ## Timeline trim shortcuts on Windows (2026-12-03)
 
