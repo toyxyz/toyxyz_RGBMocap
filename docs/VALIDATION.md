@@ -3145,3 +3145,17 @@ executed both the surface and 77-bone shaders at three frames. See the
   that overlap the selected inputs. A mixed GEM-X and ExMR BVH batch rejected
   an overwrite of a different row's source. ExMR's 52-bone FBX and BVH exports
   passed with the T-pose, origin and symmetrical rest options enabled.
+
+### Unreal Mannequin FBX characters
+
+- The 152-frame GEM-X take retargeted through `cli_boot.py character` onto two
+  Unreal-named FBX rigs: a 52-bone A-pose worker with two spine bones and
+  fingers, and a 23-bone character with three spine bones and no fingers.
+- Before the rest-direction alignment, the A-pose worker kept constant segment
+  errors against the Native77 joints: 67 degrees at the upper arm, 61 at the
+  forearm, 10 at the thigh and 14 at the foot. After it, arm, leg and foot
+  segments stayed within 0.2 degrees on both rigs in every frame. The
+  pelvis-to-chest and neck-to-head segments stayed within 6.3 to 9.5 and 11.3
+  degrees, because the native torso and neck have more joints than these rigs.
+- Renders of frames 1, 60, 101, 131 and 152 matched the video poses, with the
+  soles on the floor and the scythe in the right hand.

@@ -115,7 +115,7 @@ $env:RGBMOCAP_BLENDER = 'C:\Tools\Blender-4.5\blender.exe'
 ```
 
 Character UI and processing live in `mocap/character_ui.py`, `character_data.py`
-and `mocap/retarget/`. Standard Mixamo, VRM and PMX mappings are automatic.
+and `mocap/retarget/`. Standard Mixamo, Unreal Mannequin, VRM and PMX mappings are automatic.
 Custom bone mapping and hair/clothing simulation are not implemented.
 
 ## Required model and auxiliary data

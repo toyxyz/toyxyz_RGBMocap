@@ -24,7 +24,7 @@ runtime. It offers optional arm IK and native skeleton FBX. [ViDiHand2 guide](FI
 ## Character retargeting
 
 Transfer a reconstructed person's motion to a character without running AI
-inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** humanoids. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files.
+inference again. Supported targets are **Mixamo FBX**, **Unreal Mannequin FBX** (UE4 or UE5 bone names such as `pelvis`, `spine_01` and `upperarm_l`), **VRM** and **PMX** humanoids. Mixamo FBX can be binary or ASCII, including older FBX 6.1 files.
 
 1. Prepare the source person's motion and apply any contact edits.
 2. Choose **File > Import Character...** and select the character file. It appears
@@ -59,7 +59,10 @@ aligns the clavicle reference using the upper-arm and clavicle angles of
 both rigs. Targets closer to a T-pose receive less or no adjustment. After
 updating, run **Retarget** again to apply the change to a saved character.
 GEM-X Native77 follows the tracked shoulder segment on either rest pose
-and uses the character's original clavicle length.
+and uses the character's original clavicle length. It also turns each limb,
+spine, neck and finger segment to its Native77 rest direction, so A-pose and
+T-pose characters follow the same captured directions. An Unreal rig with
+only two spine bones needs a GEM-X source; other sources need three to five.
 
 Retargeting uses the selected source motion and its applied contact timings.
 **Apply Correction** also refreshes characters linked to the corrected source,
