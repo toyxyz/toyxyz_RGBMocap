@@ -570,6 +570,44 @@ after the upper-body clearance.
   turn the local ankle more than 25 degrees keep their incoming pose. The
   report adds `pin_segments` and `pin_*` statistics.
 
+Stay in Place and Hand Floor Guard can be limited to frame ranges. Their
+tracks, `stay_in_place` and `hand_floor_guard`, are saved in the same contact
+revision under `options`, so older versions, which read only `body`, ignore
+them; an older version that saves a contact edit writes the revision without
+`options`, and the tracks fall back to the whole clip. They are read and edited
+with the body tracks (stored after the 12 body rows, from
+`footlock_editor.OPTION_ROW`) and drawn in the timeline's Options group above
+Body, which leaves Body as it was. The group's rows come from one list,
+`option_tracks.OPTION_TRACKS`: each entry gives the option's key (its track's
+key under `options`), its `--track` name, the row's label, the settings it
+needs to act (the row is enabled only with them) and the row's tooltip. A
+further option limited to frame ranges is one entry there plus its own
+correction code reading its track with `body_ranges.get(key)`; the row, its
+enabling, saving and reading under `options`, and `contacts set --track <its
+name>` follow from the entry. `option_tracks.py` is part of the correction's
+code identity (worker.py's correction sources, `flow_correction.code_identity`),
+so editing the list marks corrections stale. **Reset Locks** and `contacts
+reset` without `--track` reset contact timing only and keep the option tracks.
+Unlike a contact lane, a missing option track means the whole clip and `[]`
+means no frame, so an option without a track must stay bit-identical to the
+unlimited option.
+
+- Stay in Place: `stay_in_place.horizontal_offset(..., track)` counts only the
+  drift edges with both frames inside an interval, so the offset is zero
+  before the first interval and held after each one. An empty track returns
+  no plan, as with the option off. The report adds the intervals as `ranges`.
+  The foot-lock anchors and the rest of the correction still see the whole
+  clip, so a stance that crosses an interval's start moves as one piece and
+  frames before the interval can move (up to 1.1 cm measured; see
+  [VALIDATION](VALIDATION.md#stay-in-place-and-hand-floor-guard-over-frame-ranges-2026-12-05)).
+- Hand Floor Guard: `hand_floor()` drops the need outside the intervals before
+  spreading it at `hand_step`, keeps the input arm outside, and limits each
+  arm's weight by `edge_ease()`: a cosine ease inside each interval edge over
+  at least `ramp` (0.2 s), longer where the raise there would otherwise change
+  by more than `hand_edge_step` a frame (5 mm at 30 fps), at most 8 x `ramp`.
+  None of this runs without a track. `hand_floor_residual_max_m` counts only
+  frames inside.
+
 ### Treadmill and walking-pad root motion
 
 FlowHMR and ExMR use the sequence of body observations to estimate root
@@ -1169,7 +1207,7 @@ The app uses separate runtime profiles to maintain compatibility, with bounded b
 - MAMMA inputs/UI: `mocap/mamma_inputs.py`, `mamma_ui.py`; processing: `mamma_pipeline.py`, `mamma_camera.py`, `mamma_publish.py`, `mamma_body.py`; runtime/assets: `mamma_runtime.py`, `mamma_manager.py`, `mamma_models.py`, `installer/mamma-runtime-lock.json`, `tools/setup_mamma.py`. Follow [the native-build runbook](MAMMA_AGENT_SETUP.md) instead of guessing module build commands.
 - PromptHMR UI/pipeline: `mocap/prompthmr_ui.py`, `prompthmr_pipeline.py`, `prompthmr_cache.py`, `prompthmr_publish.py`, `prompthmr_scene.py`; runtime/assets: `prompthmr_runtime.py`, `prompthmr_manager.py`, `prompthmr_models.py`, `prompthmr_worker_boot.py`, `installer/prompthmr-runtime-lock.json`, `installer/prompthmr_adapters.py`, `installer/verify_prompthmr.py`, `tools/setup_prompthmr.py`. Follow the separate setup/verification steps above.
 - ViDiHand2: `mocap/first_person/` owns runtime configuration, tracking, arm IK, camera alignment and the saved rig. Check the regular workspace, Model Manager and native FBX when changing the take format. [ViDiHand2 verification guidance](#vidihand2-first-person-capture)
-- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`, `body_contacts.py`.
+- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`, `body_contacts.py`, `stay_in_place.py`; manual timing and option tracks: `foot_contacts.py`, `option_tracks.py`, `footlock_editor.py`.
 - Source mesh / bone fit and preview: `source_animation.py`, `source_surface.py`, `surface_roll.py`, `preview_data.py`, `viewer.py`, `viewport.py`; source export: `fbx_export.py`, `fbx_writer.py`, `scene_export.py`.
 - Character pipeline: `mocap/retarget/` plus `character_data.py` and `character_ui.py`; Blender backend and model-specific constraints must be considered separately from source-person export.
 - Installation/update: `install.cmd`, `update.cmd`, `tools/git_bootstrap.ps1`, `tools/git_managed_install.py`, `tools/git_update.py`, `installer/runtime-lock.json`. Native correction source/build instructions: [developer-build/motion-correction](../developer-build/motion-correction/README.md).

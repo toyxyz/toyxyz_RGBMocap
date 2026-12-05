@@ -55,13 +55,14 @@ def solve(project, plan, output, report_path, emit):
     # from low/slow sole motion, keeping flight and manual timing precedence.
     scores = np.ones((n, 4), dtype=np.float32)
     ranges = timing_pair(edited, 0)
-    stay_plan = prepare_stay_in_place(options, root, probes, scores, FPS, floor, ranges, body.get('body_probes'))
+    stay_plan = prepare_stay_in_place(options, root, probes, scores, FPS, floor, ranges, body.get('body_probes'),
+                                      track=body_ranges.get('stay_in_place'))
     from .body_contacts import WARNING, BodyContacts, enabled, finish, layout_from_codes, options_config
     contacts = None
     if enabled(options) and body and len(body['body_layout']):
         contacts = BodyContacts(body['body_probes'], layout_from_codes(body['body_layout']), FPS,
                                 level=body['body_level'], preset=options['preset'], ranges=body_overrides(body_ranges),
-                                config=options_config(options))
+                                config=options_config(options, body_ranges))
     corrected_root, corrected_quat, report = correction.correct_arrays(rest, root, quat, probes, scores,
         fps=FPS, floor=floor, preset=options['preset'], mode=options['mode'], pelvis_offset=options['pelvis_offset'],
         foot_enabled=options['foot_lock'], contact_ranges=ranges, emit=emit, body=contacts, stay_plan=stay_plan)

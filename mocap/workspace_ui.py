@@ -631,10 +631,10 @@ def build_workspace(w):
     for checkbox in (w.hand_floor_guard,w.knee_pin):
         contact_options.addWidget(checkbox);checkbox.setEnabled(False);checkbox.toggled.connect(w.correction_settings_changed)
         w.body_contact.toggled.connect(checkbox.setEnabled)
-    w.hand_floor_guard.setToolTip(tooltip_text('Body Contact option: keep free hands (palm and fingers) from sinking below the floor by bending the elbow. Hand Lock contacts are unchanged. The elbow correction is limited, so a deep penetration can leave a small residual. Click Apply Correction to update.'))
+    w.hand_floor_guard.setToolTip(tooltip_text('Body Contact option: keep free hands (palm and fingers) from sinking below the floor by bending the elbow. Hand Lock contacts are unchanged. The elbow correction is limited, so a deep penetration can leave a small residual. To use it on some frames only, edit its track under Options in the timeline. Click Apply Correction to update.'))
     w.knee_pin.setToolTip(tooltip_text('Experimental Body Contact option: hold each grounded knee or shin on one floor point while it rests, to reduce knee sliding. Only the hip and knee rotate; frames where the ankle would turn too far keep the Body Contact result. Can look stiff when the knee really slides. Click Apply Correction to update.'))
     w.stay_in_place=QCheckBox('Stay in Place (Experimental)')
-    w.stay_in_place.setToolTip(tooltip_text('Shift the whole body horizontally to counter foot drift during timeline foot contacts. Intended for standing motion. Review or edit the contacts, then click Apply Correction.'))
+    w.stay_in_place.setToolTip(tooltip_text('Shift the whole body horizontally to counter foot drift during timeline foot contacts. Intended for standing motion. To use it on some frames only, edit its track under Options in the timeline. Review or edit the contacts, then click Apply Correction.'))
     contact_options.addWidget(w.stay_in_place)
     w.foot_lock.toggled.connect(w.stay_in_place.setEnabled)
     w.stay_in_place.toggled.connect(w.correction_settings_changed)

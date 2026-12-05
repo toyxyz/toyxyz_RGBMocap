@@ -16,7 +16,7 @@ def code_identity():
     from .paths import ROOT
     from .resource_cache import code_hash
     return {name:(code_hash if name=='flow_correction.py' else sha256)(ROOT/'mocap'/name) for name in
-        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','stay_in_place.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py')}
+        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','stay_in_place.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','option_tracks.py','scene_floor.py','body_contacts.py')}
 
 
 def contact_probabilities(params,n):
@@ -146,10 +146,11 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
         body_probes=np.empty((n,len(geometry.body_layout),3));body_level=np.empty((n,len(geometry.body_layout)))
         for first in range(0,n,128):
             body_probes[first:first+128],body_level[first:first+128]=geometry.body_sample(roots[first:first+128],quats[first:first+128])
-    stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,ranges,body_probes)
+    stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,ranges,body_probes,
+                                    track=body_ranges.get('stay_in_place'))
     if geometry.body_layout:
         plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'],
-                          ranges=body_overrides(body_ranges),config=options_config(options))
+                          ranges=body_overrides(body_ranges),config=options_config(options,body_ranges))
     # Mark before publishing any payload; interrupted generations cannot export.
     begin_update(project,kind,'correct')
     out_root,out_quat,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
