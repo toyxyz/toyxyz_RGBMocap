@@ -5,10 +5,18 @@ from PySide6.QtGui import QColor,QPen
 from PySide6.QtWidgets import QMenu, QScrollBar, QToolButton
 from .theme import is_light_theme, theme_color, ui_px
 from .foot_contacts import BODY_COLORS, BODY_TRACKS, FOOT_COLORS, normalize_track
+from .option_tracks import OPTION_TRACKS
 CONTACT_COLORS=(*FOOT_COLORS,"#79a9db","#bf8dcf")
 FIXED_CONTACT_ROWS=len(CONTACT_COLORS)
 BODY_SUMMARY_LABEL='Body'
-CONTACT_LABELS=("L foot","R foot","L hand","R hand",*(label for _,_,label in BODY_TRACKS))
+# The Options group, above Body: one row per entry of option_tracks.OPTION_TRACKS, each limiting a correction option
+# to its intervals. Stored after the body rows; not part of the Body summary.
+OPTIONS_SUMMARY_LABEL='Options'
+OPTIONS_TIP='Frame ranges of correction options. A row is enabled while its option is on.'
+OPTION_ROW=FIXED_CONTACT_ROWS+len(BODY_TRACKS)
+OPTION_ROWS_SHOWN=4  # more rows than this scroll inside the group
+OPTION_COLOR='#c9b458'
+CONTACT_LABELS=("L foot","R foot","L hand","R hand",*(label for _,_,label in BODY_TRACKS),*(track.label for track in OPTION_TRACKS))
 
 
 class FootLockEditor:
@@ -27,8 +35,16 @@ class FootLockEditor:
         self._contact_ends=[[] for _ in CONTACT_LABELS]
         self._overview_key=None
         self.contact_draw_queries=0
-        self.contact_track_enabled=(True,)*4+(False,)*len(BODY_TRACKS)
+        self.contact_track_enabled=(True,)*4+(False,)*(len(CONTACT_LABELS)-4)
         self.object_contact_bounds=None
+        self.options_toggle=QToolButton(self)
+        self.options_toggle.setAccessibleName('Option tracks')
+        self.options_toggle.setCheckable(True)
+        self.options_toggle.setAutoRaise(True)
+        self.options_toggle.toggled.connect(self._toggle_options)
+        self.options_scroll=QScrollBar(Qt.Vertical,self)
+        self.options_scroll.setAccessibleName('Scroll option tracks')
+        self.options_scroll.valueChanged.connect(self.update)
         self.contacts_toggle=QToolButton(self)
         self.contacts_toggle.setAccessibleName('Body contact tracks')
         self.contacts_toggle.setCheckable(True)
@@ -40,13 +56,21 @@ class FootLockEditor:
 
     def _toggle_contacts(self, expanded):
         self._foot_drag=None;self._foot_draft=None
-        if not expanded and self._selected_contact and self._selected_contact[0]>=FIXED_CONTACT_ROWS:
+        if not expanded and self._selected_contact and FIXED_CONTACT_ROWS<=self._selected_contact[0]<OPTION_ROW:
             self._selected_contact=None
         self._layout_contacts()
         self.contacts_preview_changed.emit()
         self.update()
 
+    def _toggle_options(self, expanded):
+        self._foot_drag=None;self._foot_draft=None
+        if not expanded and self._selected_contact and self._selected_contact[0]>=OPTION_ROW:
+            self._selected_contact=None
+        self._layout_contacts()
+        self.update()
+
     def _layout_contacts(self):
+        self._layout_options()
         expanded=self.contacts_toggle.isChecked()
         supported=getattr(self,'contacts_supported',True) and self.object_contact_bounds is None
         self.contacts_toggle.setVisible(supported)
@@ -66,6 +90,21 @@ class FootLockEditor:
         self.contact_scroll.setRange(0,maximum)
         self.contact_scroll.setVisible(supported and expanded and height > 0 and maximum > 0)
 
+    def _layout_options(self):
+        expanded=self.options_toggle.isChecked()
+        self.options_toggle.setVisible(self._options_supported())
+        self.options_toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+        self.options_toggle.setToolTip('Collapse option tracks' if expanded else 'Expand option tracks')
+        toggle_x=ui_px(12)+self.fontMetrics().horizontalAdvance(OPTIONS_SUMMARY_LABEL)
+        self.options_toggle.setGeometry(toggle_x,self.options_summary_y(),ui_px(22),self.TRACK_HEIGHT)
+        height=self._options_rows_shown()*self.TRACK_HEIGHT
+        self.options_scroll.setGeometry(self.width()-self.RIGHT,self.options_detail_y(),self.RIGHT,height)
+        self.options_scroll.setSingleStep(self.TRACK_HEIGHT)
+        self.options_scroll.setPageStep(max(1,height))
+        maximum=max(0,len(OPTION_TRACKS)*self.TRACK_HEIGHT-height)
+        self.options_scroll.setRange(0,maximum)
+        self.options_scroll.setVisible(height > 0 and maximum > 0)
+
     def set_object_contact_bounds(self,bounds):
         if self.object_contact_bounds==bounds:return
         self.object_contact_bounds=bounds
@@ -75,8 +114,24 @@ class FootLockEditor:
     def _fixed_contact_y(self):
         return self.TRACK_TOP+2*self.TRACK_HEIGHT
 
-    def contact_summary_y(self):
+    def _options_supported(self):
+        return getattr(self,'contacts_supported',True) and self.object_contact_bounds is None
+
+    def _options_rows_shown(self):
+        return min(len(OPTION_TRACKS),OPTION_ROWS_SHOWN) if self._options_supported() and self.options_toggle.isChecked() else 0
+
+    def options_summary_y(self):
         return self._fixed_contact_y()+FIXED_CONTACT_ROWS*self.TRACK_HEIGHT
+
+    def options_detail_y(self):
+        return self.options_summary_y()+self.TRACK_HEIGHT
+
+    def _options_clip(self):
+        return QRectF(0,self.options_detail_y(),max(1,self.width()-self.RIGHT),self._options_rows_shown()*self.TRACK_HEIGHT)
+
+    def contact_summary_y(self):
+        if not self._options_supported():return self.options_summary_y()
+        return self.options_detail_y()+self._options_rows_shown()*self.TRACK_HEIGHT
 
     def contact_detail_y(self):
         return self.contact_summary_y()+self.TRACK_HEIGHT
@@ -93,7 +148,13 @@ class FootLockEditor:
         if row<FIXED_CONTACT_ROWS:
             if self.object_contact_bounds is not None:row-=2
             return self._fixed_contact_y()+row*self.TRACK_HEIGHT
+        if row>=OPTION_ROW:
+            return self.options_detail_y()+(row-OPTION_ROW)*self.TRACK_HEIGHT-self.options_scroll.value()
         return self.contact_detail_y()+(row-FIXED_CONTACT_ROWS)*self.TRACK_HEIGHT-self.contact_scroll.value()
+
+    def _row_shown(self, row):
+        if row<FIXED_CONTACT_ROWS:return True
+        return bool(self._options_rows_shown()) if row>=OPTION_ROW else self.contacts_toggle.isChecked()
 
     def set_contacts(self,ranges=None,automatic=None,editable=False,identity=None,token=None,overrides=None):
         self.contact_edit_enabled=editable and ranges is not None
@@ -122,7 +183,7 @@ class FootLockEditor:
     def _summary_intervals(self):
         key=(self.contact_revision,self.contact_track_enabled)
         if key!=self._overview_key:
-            intervals=(span for row in range(FIXED_CONTACT_ROWS,len(CONTACT_LABELS))
+            intervals=(span for row in range(FIXED_CONTACT_ROWS,OPTION_ROW)
                        if self.contact_track_enabled[row] for span in self.contacts[row])
             self._overview=normalize_track(intervals,join_adjacent=True)
             self._overview_starts=[start for start,_ in self._overview]
@@ -169,11 +230,23 @@ class FootLockEditor:
             return None
         if self._contact_clip(body=False).contains(position) and position.y()<self.contact_summary_y():
             row=int((position.y()-self._row_y(0))//self.TRACK_HEIGHT)
+        elif self._options_rows_shown() and self._options_clip().contains(position):
+            row=OPTION_ROW+int((position.y()-self._row_y(OPTION_ROW))//self.TRACK_HEIGHT)
         elif self.contacts_toggle.isChecked() and self._contact_clip(body=True).contains(position):
             row=FIXED_CONTACT_ROWS+int((position.y()-self._row_y(FIXED_CONTACT_ROWS))//self.TRACK_HEIGHT)
+            if row>=OPTION_ROW:return None  # below the last body region
         else:
             return None
         return row if self._row_enabled(row) else None
+
+    def contact_tooltip(self,position):
+        """Words for the Options group under the mouse: the group on its name, each row's tip on the row's name."""
+        if not self._options_supported() or position.x()>=self.LEFT:return ''
+        if self.options_summary_y()<=position.y()<self.options_detail_y():return OPTIONS_TIP
+        if self._options_rows_shown() and self._options_clip().contains(position):
+            index=int((position.y()-self._row_y(OPTION_ROW))//self.TRACK_HEIGHT)
+            if 0<=index<len(OPTION_TRACKS):return OPTION_TRACKS[index].tip
+        return ''
 
     def _edge_position(self,event):
         position=event.position() if hasattr(event,'position') else event.pos()
@@ -278,7 +351,7 @@ class FootLockEditor:
     def delete_contact(self):
         if not self.contact_edit_enabled or self._selected_contact is None:return
         foot,index=self._selected_contact
-        if (foot>=FIXED_CONTACT_ROWS and not self.contacts_toggle.isChecked()) or not self._row_enabled(foot):return
+        if not self._row_shown(foot) or not self._row_enabled(foot):return
         self._contact_command(foot,index,self.contacts[foot][index],None)
 
     def add_contact(self,foot,frame):
@@ -307,7 +380,8 @@ class FootLockEditor:
         self._record_change(row, track, track, 0 if apply else None)
 
     def _add_full_contact_actions(self, menu, row):
-        menu.addAction('Apply Contact to Entire Track', lambda: self._set_full_contact_track(row, True))
+        noun = 'Range' if row >= OPTION_ROW else 'Contact'
+        menu.addAction(f'Apply {noun} to Entire Track', lambda: self._set_full_contact_track(row, True))
         menu.addAction('Clear Entire Track', lambda: self._set_full_contact_track(row, False))
 
     def mouseDoubleClickEvent(self,event):
@@ -339,14 +413,18 @@ class FootLockEditor:
         on_label = 0 <= pos.x() < self.LEFT
         body_label = (on_label and self.object_contact_bounds is None and
                       self.contact_summary_y() <= pos.y() < self.contact_detail_y())
-        body_rows = [row for row in range(FIXED_CONTACT_ROWS, len(CONTACT_LABELS))
-                     if body_label and self._row_enabled(row)]
-        if foot is None and not body_rows:return
+        options_label = (on_label and self._options_supported() and
+                         self.options_summary_y() <= pos.y() < self.options_detail_y())
+        # A right-click on the Body or Options name offers that group's enabled rows.
+        group_rows = [row for row in (range(FIXED_CONTACT_ROWS, OPTION_ROW) if body_label else
+                                      range(OPTION_ROW, len(CONTACT_LABELS)) if options_label else ())
+                      if self._row_enabled(row)]
+        if foot is None and not group_rows:return
         event.accept()
         menu=QMenu(self)
         noun='Contact' if self.object_contact_bounds is not None else 'Lock'
-        if body_rows:
-            for row in body_rows:
+        if group_rows:
+            for row in group_rows:
                 submenu = QMenu(CONTACT_LABELS[row], menu)
                 self._add_full_contact_actions(submenu, row)
                 menu.addMenu(submenu)
@@ -356,17 +434,21 @@ class FootLockEditor:
             index,_=self._contact_hit(foot,event)
             self._selected_contact=(foot,index) if index is not None else None
             self.update()
-            menu.addAction('Add Contact Here',lambda:self.add_contact(foot,min(self.maximum(),self._edge_position(event))))
-            remove=menu.addAction(f'Delete Selected {noun}',self.delete_contact)
+            option = foot >= OPTION_ROW
+            menu.addAction('Add Range Here' if option else 'Add Contact Here',
+                           lambda:self.add_contact(foot,min(self.maximum(),self._edge_position(event))))
+            remove=menu.addAction('Delete Selected Range' if option else f'Delete Selected {noun}',self.delete_contact)
             remove.setEnabled(self._selected_contact is not None)
         menu.addSeparator()
         undo=menu.addAction('Undo',self.undo_contact);undo.setEnabled(bool(self._undo_contacts))
         redo=menu.addAction('Redo',self.redo_contact);redo.setEnabled(bool(self._redo_contacts))
         menu.addSeparator()
-        if foot is not None:
+        if foot is not None and foot < OPTION_ROW:
             menu.addAction('Reset This Track to Automatic',lambda:self.reset_contact_foot(foot))
+        elif foot is not None and not on_label:  # on its name, Apply Range to Entire Track does this already
+            menu.addAction('Reset This Track to Whole Clip',lambda:self.reset_contact_foot(foot))
         menu.addAction(f'Reset All {noun}s to Automatic',self.contacts_reset.emit)
-        self._contact_menu_row = BODY_SUMMARY_LABEL if body_rows else foot
+        self._contact_menu_row = (OPTIONS_SUMMARY_LABEL if options_label else BODY_SUMMARY_LABEL) if group_rows else foot
         self.update()
         try:
             menu.exec(event.globalPos())
@@ -405,7 +487,7 @@ class FootLockEditor:
                     start,end=track[index]
                     if is_light_theme():p.setPen(QColor('#333e48'))
                     p.drawText(rect,Qt.AlignCenter,f'{start+1}–{end}' if self._selected_contact==(foot,index) else
-                               ('Contact' if self.object_contact_bounds is not None else 'Lock'))
+                               ('Contact' if self.object_contact_bounds is not None else 'On' if foot>=OPTION_ROW else 'Lock'))
         p.restore()
 
     def paint_contact_tracks(self,p):
@@ -414,6 +496,7 @@ class FootLockEditor:
         if self.object_contact_bounds is not None:
             self._paint_contact_rows(p,(2,3),self._contact_clip(body=False))
             return
+        self._paint_options(p)
         red=theme_color(*BODY_COLORS)
         y=self.contact_summary_y()
         self._paint_contact_label(p, y, BODY_SUMMARY_LABEL, BODY_SUMMARY_LABEL)
@@ -422,8 +505,16 @@ class FootLockEditor:
         self._paint_contact_rows(p,range(FIXED_CONTACT_ROWS),self._contact_clip(body=False))
         if self.contacts_toggle.isChecked():
             body_clip=self._contact_clip(body=True)
-            self._paint_contact_rows(p,range(FIXED_CONTACT_ROWS,len(CONTACT_LABELS)),body_clip)
+            self._paint_contact_rows(p,range(FIXED_CONTACT_ROWS,OPTION_ROW),body_clip)
             p.fillRect(QRectF(0,body_clip.top()-1,body_clip.width(),1),QColor(theme_color('#454545','#c5cbd1')))
+
+    def _paint_options(self,p):
+        self._paint_contact_label(p,self.options_summary_y(),OPTIONS_SUMMARY_LABEL,OPTIONS_SUMMARY_LABEL)
+        if self._options_rows_shown():
+            clip=self._options_clip()
+            self._paint_contact_rows(p,range(OPTION_ROW,len(CONTACT_LABELS)),clip)
+            p.fillRect(QRectF(0,clip.top()-1,clip.width(),1),QColor(theme_color('#454545','#c5cbd1')))
+            p.fillRect(QRectF(0,clip.bottom(),clip.width(),1),QColor(theme_color('#454545','#c5cbd1')))
 
     def _paint_contact_label(self, p, y, row, label):
         if row == self._contact_menu_row:
@@ -447,8 +538,12 @@ class FootLockEditor:
                     self.object_contact_bounds is not None else 'Apply Correction to generate locks')
                 p.drawText(QRectF(self.LEFT+8,y,max(0,self.width()-self.LEFT-25),self.TRACK_HEIGHT),Qt.AlignVCenter,message)
                 continue
-            color=CONTACT_COLORS[foot] if foot<FIXED_CONTACT_ROWS else theme_color(*BODY_COLORS)
+            color=CONTACT_COLORS[foot] if foot<FIXED_CONTACT_ROWS else OPTION_COLOR if foot>=OPTION_ROW else theme_color(*BODY_COLORS)
             self._paint_intervals(p,y,color,self.contacts[foot],self._contact_starts[foot],self._contact_ends[foot],foot)
+            if foot>=OPTION_ROW and not self.contacts[foot] and not (self._foot_drag and self._foot_drag['foot']==foot):
+                # A ticked option with no range acts on no frame: say Off rather than leave the row blank.
+                p.setPen(QColor(theme_color('#777777')))
+                p.drawText(QRectF(self.LEFT+8,y,max(0,self.width()-self.LEFT-25),self.TRACK_HEIGHT),Qt.AlignVCenter,'Off')
         p.restore()
 
     def paint_contact_selection(self,p):
@@ -459,9 +554,10 @@ class FootLockEditor:
             if index<len(self.contacts[foot]):target=(foot,self.contacts[foot][index])
         if target:
             foot,interval=target
+            if not self._row_shown(foot):return
             body=foot>=FIXED_CONTACT_ROWS
-            if body and not self.contacts_toggle.isChecked():return
-            p.save();p.setClipRect(self._contact_clip(body=body).adjusted(self.LEFT,0,0,0))
+            clip=self._options_clip() if foot>=OPTION_ROW else self._contact_clip(body=body)
+            p.save();p.setClipRect(clip.adjusted(self.LEFT,0,0,0))
             rect=self._interval_rect(self._row_y(foot),interval)
             if self._foot_drag:p.fillRect(rect,QColor(126,165,208,80))
             p.setPen(QPen(QColor(theme_color('#d9e8fa')),1.5));p.setBrush(Qt.NoBrush);p.drawRect(rect)

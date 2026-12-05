@@ -364,3 +364,281 @@ class OptionTrackCommandLineTests(unittest.TestCase):
             self.contacts(project, 'reset', None)                              # feet and hands only, as before
             feet, body, _, _ = read_contact_edits(project, 'initial', receipt)
             self.assertEqual((feet, body['stay_in_place']), (None, [(3, 8)]))
+
+
+class OptionsGroupTests(unittest.TestCase):
+    """The timeline's Options group above Body: one row per entry of option_tracks.OPTION_TRACKS."""
+
+    def menu_words(self, timeline, point):
+        """The words of the menu a right-click at ``point`` opens; a submenu as (its title, its words)."""
+        words = []
+
+        def read():
+            popup = QApplication.activePopupWidget()
+            if isinstance(popup, QMenu):
+                for action in popup.actions():
+                    if action.menu() is not None:
+                        words.append((action.text(), [item.text() for item in action.menu().actions() if item.text()]))
+                    elif action.text():
+                        words.append(action.text())
+                popup.close()
+
+        QTimer.singleShot(0, read)
+        APP.sendEvent(timeline, QContextMenuEvent(QContextMenuEvent.Mouse, point, timeline.mapToGlobal(point)))
+        APP.processEvents()
+        return words
+
+    def option_timeline(self, enabled_options=(True, False)):
+        from mocap.footlock_editor import CONTACT_LABELS, OPTION_ROW
+        timeline = TimelineSlider()
+        self.addCleanup(timeline.close)
+        timeline.resize(900, timeline.minimumHeight())
+        timeline.setRange(0, 99)
+        timeline.contact_track_enabled = (True,) * 16 + enabled_options
+        tracks = [[] for _ in CONTACT_LABELS]
+        tracks[OPTION_ROW] = tracks[OPTION_ROW + 1] = [(0, 100)]
+        timeline.set_contacts(tracks, tracks, editable=True)
+        timeline.show()
+        APP.processEvents()
+        return timeline
+
+    def test_options_group_sits_above_body_and_holds_its_rows_in_order(self):
+        from unittest import mock
+        from PySide6.QtCore import QPointF
+        from mocap.footlock_editor import CONTACT_LABELS, FIXED_CONTACT_ROWS, OPTION_ROW, OPTIONS_TIP
+        from mocap.option_tracks import OPTION_TRACKS
+        self.assertEqual(CONTACT_LABELS[OPTION_ROW:], ('Stay in Place', 'Hand Floor Guard'))
+        self.assertEqual(CONTACT_LABELS[OPTION_ROW:], tuple(track.label for track in OPTION_TRACKS))
+        timeline = self.option_timeline()
+        track = timeline.TRACK_HEIGHT
+        fixed_bottom = timeline._row_y(FIXED_CONTACT_ROWS - 1) + track
+        # Closed (the default): one Options row, then Body right under it.
+        self.assertFalse(timeline.options_toggle.isChecked())
+        self.assertEqual(timeline.options_summary_y(), fixed_bottom)
+        self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y() + track)
+        self.assertEqual(timeline.options_toggle.geometry().top(), timeline.options_summary_y())
+        self.assertFalse(timeline.options_scroll.isVisible())
+        # Opened: Stay in Place, then Hand Floor Guard, then Body.
+        QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
+        APP.processEvents()
+        self.assertEqual(timeline.options_toggle.arrowType(), Qt.DownArrow)
+        self.assertEqual(timeline._row_y(OPTION_ROW), timeline.options_summary_y() + track)
+        self.assertEqual(timeline._row_y(OPTION_ROW + 1), timeline._row_y(OPTION_ROW) + track)
+        self.assertEqual(timeline.contact_summary_y(), timeline._row_y(OPTION_ROW + 1) + track)
+        self.assertEqual(timeline.contacts_toggle.geometry().top(), timeline.contact_summary_y())
+        self.assertFalse(timeline.options_scroll.isVisible())                    # two rows need no scroll
+        self.assertFalse(timeline.contacts_toggle.isChecked())                   # Body stays as it was
+        self.assertEqual(timeline._summary_intervals()[0], [])                   # options stay out of Body's summary
+        label = lambda row: QPointF(8, timeline._row_y(row) + 8)                # on a row's name
+        self.assertEqual(timeline.contact_tooltip(label(OPTION_ROW)), OPTION_TRACKS[0].tip)
+        self.assertEqual(timeline.contact_tooltip(label(OPTION_ROW + 1)), OPTION_TRACKS[1].tip)
+        self.assertEqual(timeline.contact_tooltip(QPointF(8, timeline.options_summary_y() + 8)), OPTIONS_TIP)
+        self.assertEqual(timeline.contact_tooltip(label(0)), '')                 # other rows keep no tooltip
+        # Their menus: the app's words, with Range for a contact and the whole clip for automatic timing.
+        row_y = timeline._row_y(OPTION_ROW) + 8
+        self.assertEqual(self.menu_words(timeline, QPoint(round(timeline.frame_x(50)), row_y)),
+                         ['Add Range Here', 'Delete Selected Range', 'Undo', 'Redo', 'Reset This Track to Whole Clip',
+                          'Reset All Locks to Automatic'])
+        self.assertEqual(self.menu_words(timeline, QPoint(8, row_y)),
+                         ['Apply Range to Entire Track', 'Clear Entire Track', 'Undo', 'Redo', 'Reset All Locks to Automatic'])
+        self.assertEqual(self.menu_words(timeline, QPoint(8, timeline.options_summary_y() + 8)),   # enabled rows only
+                         [('Stay in Place', ['Apply Range to Entire Track', 'Clear Entire Track']), 'Undo', 'Redo',
+                          'Reset All Locks to Automatic'])
+        self.assertEqual(self.menu_words(timeline, QPoint(8, timeline._row_y(OPTION_ROW + 1) + 8)), [])  # off: no menu
+        timeline._set_full_contact_track(OPTION_ROW, False)                      # Clear Entire Track: Off
+        self.assertEqual(timeline.overrides[OPTION_ROW], [])
+        timeline._set_full_contact_track(OPTION_ROW, True)                       # Apply Range to Entire Track
+        self.assertEqual(timeline.overrides[OPTION_ROW], [(0, 100)])
+        # A drag, Delete, Ctrl+Z and Ctrl+Y on an option row; an option that is off takes no edit.
+        QTest.mousePress(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(0)), row_y))
+        QTest.mouseMove(timeline, QPoint(round(timeline.frame_x(30)), row_y))
+        QTest.mouseRelease(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(30)), row_y))
+        self.assertEqual(timeline.overrides[OPTION_ROW], [(30, 100)])
+        QTest.keyClick(timeline, Qt.Key_Delete)
+        self.assertEqual(timeline.overrides[OPTION_ROW], [])
+        QTest.keyClick(timeline, Qt.Key_Z, Qt.ControlModifier)
+        self.assertEqual(timeline.overrides[OPTION_ROW], [(30, 100)])
+        QTest.keyClick(timeline, Qt.Key_Y, Qt.ControlModifier)
+        self.assertEqual(timeline.overrides[OPTION_ROW], [])
+        QTest.keyClick(timeline, Qt.Key_Z, Qt.ControlModifier)
+        disabled = QPoint(round(timeline.frame_x(50)), timeline._row_y(OPTION_ROW + 1) + 8)
+        QTest.mouseDClick(timeline, Qt.LeftButton, pos=disabled)
+        self.assertIsNone(timeline.overrides[OPTION_ROW + 1])
+        # Closing the group drops its selection, so Delete cannot reach a row out of sight.
+        QTest.mousePress(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(60)), row_y))
+        QTest.mouseRelease(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(60)), row_y))
+        self.assertEqual(timeline._selected_contact, (OPTION_ROW, 0))
+        QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
+        self.assertIsNone(timeline._selected_contact)
+        self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y() + track)
+        # Its scroll, should the list ever hold more rows than it shows.
+        with mock.patch('mocap.footlock_editor.OPTION_ROWS_SHOWN', 1):
+            QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
+            timeline.resize(900, timeline.minimumHeight())
+            APP.processEvents()
+            self.assertTrue(timeline.options_scroll.isVisible())
+            self.assertEqual(timeline.options_scroll.maximum(), track)
+            self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y() + 2 * track)
+            timeline.options_scroll.setValue(track)
+            self.assertEqual(timeline._row_y(OPTION_ROW + 1), timeline.options_summary_y() + track)
+            QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
+        # No Options group without body rows: object contacts and first-person clips.
+        timeline.set_object_contact_bounds((0, 50))
+        self.assertFalse(timeline.options_toggle.isVisible())
+        self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y())
+
+    def test_body_rows_are_exactly_upstreams(self):
+        from mocap.footlock_editor import CONTACT_LABELS, FIXED_CONTACT_ROWS, OPTION_ROW
+        body = ('L knee', 'R knee', 'L shin', 'R shin', 'L thigh / seat', 'R thigh / seat',
+                'L elbow', 'R elbow', 'L shoulder', 'R shoulder', 'Pelvis', 'Head')
+        self.assertEqual(CONTACT_LABELS[FIXED_CONTACT_ROWS:OPTION_ROW], body)
+        timeline = self.option_timeline(enabled_options=(True, True))
+        tracks = [list(track) for track in timeline.contacts]
+        tracks[FIXED_CONTACT_ROWS + 3], tracks[OPTION_ROW - 1] = [(5, 9)], [(20, 30)]
+        timeline.set_contacts(tracks, tracks, editable=True, token=object())
+        self.assertEqual(timeline._summary_intervals()[0], [(5, 9), (20, 30)])   # the 12 body rows only
+        # The Body name offers the 12 regions, never an option row.
+        self.assertEqual(self.menu_words(timeline, QPoint(8, timeline.contact_summary_y() + 8)),
+                         [*((label, ['Apply Contact to Entire Track', 'Clear Entire Track']) for label in body),
+                          'Undo', 'Redo', 'Reset All Locks to Automatic'])
+        for options_open in (False, True):
+            timeline.options_toggle.setChecked(options_open)
+            timeline.contacts_toggle.setChecked(True)
+            timeline.resize(900, timeline.contact_detail_y() + 5 * timeline.TRACK_HEIGHT)
+            APP.processEvents()
+            detail, track = timeline.contact_detail_y(), timeline.TRACK_HEIGHT
+            self.assertEqual([timeline._row_y(row) for row in range(FIXED_CONTACT_ROWS, OPTION_ROW)],
+                             [detail + index * track for index in range(len(body))])
+            self.assertEqual(timeline.contact_scroll.maximum(), len(body) * track - (timeline.height() - detail))
+            self.assertEqual(timeline.minimumHeight(), detail + 2 * track)
+            timeline.contact_scroll.setValue(timeline.contact_scroll.maximum())   # Head is the last row
+            self.assertEqual(timeline._row_y(OPTION_ROW - 1) + track, timeline.height())
+            timeline.contact_scroll.setValue(0)
+            self.assertEqual(self.menu_words(timeline, QPoint(round(timeline.frame_x(50)), detail + 8)),
+                             ['Add Contact Here', 'Delete Selected Lock', 'Undo', 'Redo',
+                              'Reset This Track to Automatic', 'Reset All Locks to Automatic'])
+            self.assertEqual(self.menu_words(timeline, QPoint(8, detail + 8)),
+                             ['Apply Contact to Entire Track', 'Clear Entire Track', 'Undo', 'Redo',
+                              'Reset This Track to Automatic', 'Reset All Locks to Automatic'])
+            timeline.contacts_toggle.setChecked(False)
+            self.assertEqual(timeline.minimumHeight(), timeline.contact_detail_y())
+
+    def test_one_more_entry_in_the_list_is_one_more_row(self):
+        """A stand-in third option, added to option_tracks.OPTION_TRACKS only, gets its row, storage and command."""
+        import subprocess
+        import sys
+        payload = r'''
+import json, os, sys, tempfile
+from pathlib import Path
+sys.path[:0] = json.loads(sys.argv[1])
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+import mocap.option_tracks as option_tracks
+option_tracks.OPTION_TRACKS = (*option_tracks.OPTION_TRACKS, option_tracks.OptionTrack(
+    'knee_pin', 'Knee Pin', (('body_contact', True),), 'Frames Knee Pin works on.'))
+from types import SimpleNamespace
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+app = QApplication([])
+from mocap.cli import parser
+from mocap.foot_contacts import TRACK_KEYS, read_contact_edits, save_edit, timeline_timing
+from mocap.footlock_editor import CONTACT_LABELS, OPTION_ROW
+from mocap.gui import MainWindow
+from mocap.timeline_editor import TimelineSlider
+out = dict(labels=CONTACT_LABELS[OPTION_ROW:], keys=TRACK_KEYS[-3:])
+timeline = TimelineSlider(); timeline.resize(900, 300); timeline.setRange(0, 99)
+timeline.contact_track_enabled = (True,) * len(CONTACT_LABELS)
+tracks = [[] for _ in CONTACT_LABELS]
+timeline.set_contacts(tracks, tracks, editable=True); timeline.show(); app.processEvents()
+timeline.options_toggle.setChecked(True); timeline.resize(900, timeline.minimumHeight()); app.processEvents()
+out['row_below_options'] = timeline._row_y(OPTION_ROW + 2) == timeline.options_summary_y() + 3 * timeline.TRACK_HEIGHT
+out['body_below_it'] = timeline.contact_summary_y() == timeline._row_y(OPTION_ROW + 2) + timeline.TRACK_HEIGHT
+y = timeline._row_y(OPTION_ROW + 2) + 8
+QTest.mousePress(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(10)), y))
+QTest.mouseMove(timeline, QPoint(round(timeline.frame_x(20)), y))
+QTest.mouseRelease(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(20)), y))
+out['dragged'] = timeline.overrides[OPTION_ROW + 2]
+out['tip'] = timeline.contact_tooltip(QPointF(8, y))
+with tempfile.TemporaryDirectory() as directory:
+    context = dict(frames=100, fps=30, sources={})
+    record = save_edit(Path(directory), 'initial', None, context, body={'knee_pin': [(10, 21)]})
+    out['stored'] = json.loads((Path(directory) / record['file']).read_text(encoding='utf-8'))['options']
+    feet, body, revision, _ = read_contact_edits(Path(directory), 'initial', context)
+    out['read'] = body
+    out['timing'] = timeline_timing({}, 100, [[]] * 4, [[]] * 4, feet, body, revision, revision)['ranges'][OPTION_ROW:]
+out['enabled'] = MainWindow.option_rows_enabled(SimpleNamespace(selected_correction_options=lambda: dict(
+    stay_in_place=True, foot_lock=True, hand_floor_guard=False, knee_pin=True, body_contact=True, mode='flat')))
+requests = []
+window = SimpleNamespace(project=Path('p').resolve(), busy=False, contact_saving=False, active_result='corrected_initial',
+    status=SimpleNamespace(setText=lambda text: None), stop_playback=lambda: None, update_readiness=lambda: None,
+    contact_writer=SimpleNamespace(request=lambda *args, body: requests.append(body) or 1),
+    contact_tracks={'initial': dict(ranges=[[]] * len(CONTACT_LABELS), automatic=[[]] * len(CONTACT_LABELS),
+                                    overrides=[None] * len(CONTACT_LABELS), context={})})
+MainWindow.save_foot_contacts(window, [None] * (OPTION_ROW + 2) + [[(10, 21)]])
+out['window_saves'] = requests
+out['saving_words'] = window.contact_save_words[0]
+out['command'] = parser().parse_args(['contacts', 'set', 'p', 'r.json', '--track', 'knee-pin']).track
+print(json.dumps(out))
+'''
+        root = Path(__file__).resolve().parents[1]
+        run = subprocess.run([sys.executable, '-I', '-X', 'utf8', '-B', '-c', payload, json.dumps(sys.path)],
+                             cwd=root, capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+        out = json.loads(run.stdout.strip().splitlines()[-1])
+        self.assertEqual(out['labels'], ['Stay in Place', 'Hand Floor Guard', 'Knee Pin'])
+        self.assertEqual(out['keys'], ['stay_in_place', 'hand_floor_guard', 'knee_pin'])
+        self.assertTrue(out['row_below_options'])
+        self.assertTrue(out['body_below_it'])
+        self.assertEqual(out['dragged'], [[10, 21]])
+        self.assertEqual(out['tip'], 'Frames Knee Pin works on.')
+        self.assertEqual(out['stored'], {'knee_pin': [[10, 21]]})
+        self.assertEqual(out['read'], {'knee_pin': [[10, 21]]})
+        self.assertEqual(out['timing'], [[[0, 100]], [[0, 100]], [[10, 21]]])
+        self.assertEqual(out['enabled'], [True, False, True])
+        self.assertEqual(out['window_saves'], [{'knee_pin': [[10, 21]]}])
+        self.assertEqual(out['saving_words'], 'Saving the frame range...')
+        self.assertEqual(out['command'], 'knee-pin')
+
+    def test_window_enables_each_row_with_what_its_option_needs(self):
+        from types import SimpleNamespace
+        from mocap.correction_settings import correction_options
+        from mocap.gui import MainWindow
+        enabled = lambda **options: MainWindow.option_rows_enabled(
+            SimpleNamespace(selected_correction_options=lambda: correction_options(options)))
+        self.assertEqual(enabled(), (False, False))
+        self.assertEqual(enabled(stay_in_place=True), (True, False))                   # Foot is on by default
+        self.assertEqual(enabled(stay_in_place=True, foot_lock=False), (False, False))
+        self.assertEqual(enabled(hand_floor_guard=True), (False, False))               # needs Body
+        self.assertEqual(enabled(hand_floor_guard=True, body_contact=True), (False, True))
+        self.assertEqual(enabled(hand_floor_guard=True, body_contact=True, mode='multi_level'), (False, False))
+
+    def test_window_saves_the_option_rows_and_names_a_frame_range(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from mocap.foot_contacts import BODY_KEYS
+        from mocap.footlock_editor import CONTACT_LABELS, FIXED_CONTACT_ROWS, OPTION_ROW
+        from mocap.gui import MainWindow
+        requests = []
+        window = SimpleNamespace(
+            project=Path('project').resolve(), busy=False, active_result='corrected_initial', status=mock.Mock(),
+            contact_writer=SimpleNamespace(request=lambda *args, body: requests.append(body) or len(requests)),
+            stop_playback=lambda: None, update_readiness=lambda: None, update_foot_contacts=lambda: None,
+            scene_cache={}, preview_data=None)
+        empty = [None] * len(CONTACT_LABELS)
+        saved = {'project': str(window.project), 'base': 'initial', 'state': {'revision': 'r'}}
+        option_rows = list(empty)
+        option_rows[OPTION_ROW], option_rows[OPTION_ROW + 1] = [(3, 9)], []
+        body_row = list(empty)
+        body_row[FIXED_CONTACT_ROWS + 1] = [(3, 9)]
+        for overrides, saving, done in ((option_rows, 'Saving the frame range...', 'Frame range saved.'),
+                                        (body_row, 'Saving contact-lock timing...', 'Contact-lock timing saved.')):
+            window.contact_saving = False
+            window.contact_tracks = {'initial': dict(ranges=[[]] * len(empty), automatic=[[]] * len(empty),
+                                                     overrides=empty, context={})}
+            MainWindow.save_foot_contacts(window, overrides)
+            window.status.setText.assert_called_with(saving)
+            window.contact_save_token = len(requests)
+            MainWindow.foot_contacts_saved(window, len(requests), saved)
+            window.status.setText.assert_called_with(done + ' Apply Correction to update the motion and FBX.')
+        # Both option rows reach the contact writer (an empty row too: off on every frame), and a body row as before.
+        self.assertEqual(requests, [{'stay_in_place': [(3, 9)], 'hand_floor_guard': []}, {list(BODY_KEYS)[1]: [(3, 9)]}])
