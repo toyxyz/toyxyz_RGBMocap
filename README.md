@@ -79,10 +79,12 @@ its supported workflows, follow the [macOS support branch guide](https://github.
 3. Start the app:
 
    ```cmd
-   RGBMoCap.cmd
+   RGBMoCap.exe
    ```
 
-   Keep the console open while the app runs. Prepare the AI model files separately
+   Setup builds `RGBMoCap.exe`, a console-free launcher with the app icon, which you can pin to
+   the taskbar. `RGBMoCap.cmd` starts the same app with a console; keep that console
+   open while the app runs. Prepare the AI model files separately
    using **Model Manager**; some require account registration and manual download.
 
 If setup fails with `WinError 3` or `WinError 206` and the error shows a long
