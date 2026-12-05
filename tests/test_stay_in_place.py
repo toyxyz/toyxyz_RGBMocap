@@ -157,7 +157,8 @@ class OptionTracksReachThePipelines(unittest.TestCase):
         def stay_in_place(*args, track=None, **kwargs):
             seen['stay in place'] = track
 
-        def body_contacts(*args, **kwargs):
+        def body_contacts(*args, config=None, **kwargs):
+            seen['hand floor guard'] = config.get('hand_floor_ranges')
             raise Stop
 
         options = correction_options({'stay_in_place': True, 'body_contact': True, 'hand_floor_guard': True})
@@ -185,7 +186,7 @@ class OptionTracksReachThePipelines(unittest.TestCase):
             'mocap.motion_tools.result_is_current': lambda *a: True,
             'mocap.flow_correction.file_stat': lambda *a: None,
             'mocap.flow_correction.motion_geometry': lambda *a, **k: motion})
-        self.assertEqual(seen, {'stay in place': [(2, 5)]})
+        self.assertEqual(seen, {'stay in place': [(2, 5)], 'hand floor guard': [(1, 3)]})
 
     def test_exmr(self):
         import torch
@@ -204,4 +205,4 @@ class OptionTracksReachThePipelines(unittest.TestCase):
             'mocap.correction.SoleGeometry': lambda *a, **k: Geometry(),
             'smplx.SMPLX': mock.MagicMock(),
             'torch.load': lambda path, **k: files[path.name]})
-        self.assertEqual(seen, {'stay in place': [(2, 5)]})
+        self.assertEqual(seen, {'stay in place': [(2, 5)], 'hand floor guard': [(1, 3)]})

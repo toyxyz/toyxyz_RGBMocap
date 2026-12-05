@@ -62,7 +62,7 @@ def solve(project, plan, output, report_path, emit):
     if enabled(options) and body and len(body['body_layout']):
         contacts = BodyContacts(body['body_probes'], layout_from_codes(body['body_layout']), FPS,
                                 level=body['body_level'], preset=options['preset'], ranges=body_overrides(body_ranges),
-                                config=options_config(options))
+                                config=options_config(options, body_ranges))
     corrected_root, corrected_quat, report = correction.correct_arrays(rest, root, quat, probes, scores,
         fps=FPS, floor=floor, preset=options['preset'], mode=options['mode'], pelvis_offset=options['pelvis_offset'],
         foot_enabled=options['foot_lock'], contact_ranges=ranges, emit=emit, body=contacts, stay_plan=stay_plan)

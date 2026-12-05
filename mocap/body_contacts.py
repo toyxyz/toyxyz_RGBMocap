@@ -33,7 +33,7 @@ LEG_KINDS = ('knee', 'shin')
 CONFIG = dict(speed=.30, seat_speed=.60, leverage=2., wrist_move=.10, rate=.03, minimum=.15, gap=2, travel=.05, ramp=.2, iterations=4, clearance=.01, cap_raise=False,
               tolerance=1.,
               knee_pin=False, pin_move=.15, pin_swivel=45., pin_twist=15., pin_step=.02, pin_bridge=.6, pin_travel=.05, pin_ankle=25.,
-              hand_floor_guard=False, hand_step=.02)
+              hand_floor_guard=False, hand_step=.02, hand_floor_ranges=None)
 # Lock Preset -> contact timing. Normal is CONFIG. Weak accepts fewer, clearer contacts (lower, slower, longer);
 # Strong accepts faster-moving patches and bridges short dropouts (a higher contact height let a knee that is still
 # coming down start a contact early). Root, leg and arm goals are the same for all presets.
@@ -74,9 +74,13 @@ def layout_from_codes(codes):
     return [(names[int(k)], int(s)) for k, s in np.asarray(codes).reshape(-1, 2)]
 
 
-def options_config(options):
-    """Body Contact sub-options of the correction options -> BodyContacts config (both off = unchanged)."""
-    return dict(hand_floor_guard=bool(options.get('hand_floor_guard')), knee_pin=bool(options.get('knee_pin')))
+def options_config(options, tracks=None):
+    """Body Contact sub-options of the correction options -> BodyContacts config (both off = unchanged).
+    ``tracks``: the saved contact edits; a Hand Floor Guard track limits the guard to its frames."""
+    config = dict(hand_floor_guard=bool(options.get('hand_floor_guard')), knee_pin=bool(options.get('knee_pin')))
+    if (tracks or {}).get('hand_floor_guard') is not None:
+        config['hand_floor_ranges'] = tracks['hand_floor_guard']
+    return config
 
 
 def hand_vertices(weights, limit=96):
@@ -791,8 +795,11 @@ class BodyContacts:
         floor get a wrist goal raised by the penetration; the raise changes by <= ``hand_step`` per frame (a bound on the
         correction, not a filter).  The fixed-length arm solve (hand_lock.solve) bends the elbow, its branch continuous
         in time; the +-30 degree elbow limit keeps a residual.  Hand Lock (``palm_segments``) and elbow contact frames keep
-        their arm, the guard eases out towards them.  Arm only, in place on ``quat``."""
+        their arm, the guard eases out towards them.  ``hand_floor_ranges`` (None: the whole clip) limits the guard to
+        [start, end) intervals: only a penetration inside them counts, and the frames outside keep their arm like Hand
+        Lock frames.  Arm only, in place on ``quat``."""
         from .correction import PARENTS, fk
+        from .foot_contacts import range_mask
         from .hand_lock import solve
         cfg = self.cfg
         if not cfg['hand_floor_guard'] or getattr(self, 'rest', None) is None or hand_points is None:
@@ -808,6 +815,8 @@ class BodyContacts:
 
         low, j, g = lowest(quat)
         need = np.maximum(floor - low, 0.)
+        outside = np.zeros(n, bool) if cfg['hand_floor_ranges'] is None else ~range_mask(cfg['hand_floor_ranges'], n)
+        need[outside] = 0.
         rate = cfg['hand_step'] * 30. / self.fps
         for t in range(1, n):
             need[t] = np.maximum(need[t], need[t - 1] - rate)
@@ -820,7 +829,7 @@ class BodyContacts:
             solved = solve(self.rest, root, quat, targets, active, continuous=True)
             moved, _ = fk(self.rest, root, solved)
             for h in (0, 1):
-                locked = self.active[:, (self.kind == 'elbow') & (self.side == h)].any(1)
+                locked = self.active[:, (self.kind == 'elbow') & (self.side == h)].any(1) | outside
                 for segment in palm_segments or ():
                     if segment['foot'] == h:
                         locked[segment['start']:segment['end']] = True
@@ -842,7 +851,7 @@ class BodyContacts:
                                                   j[frames, elbow] - j[frames, shoulder], rate, start > 0, end < n)
         low, _, _ = lowest(quat)
         self.stats['hand_floor_frames'] = int(active.any(1).sum())
-        self.stats['hand_floor_residual_max_m'] = float(np.maximum(floor - low, 0.).max())
+        self.stats['hand_floor_residual_max_m'] = float(np.maximum(floor - low, 0.)[~outside].max(initial=0.))
         return bool(active.any())
 
     def report(self):

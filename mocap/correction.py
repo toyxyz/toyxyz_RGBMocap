@@ -695,7 +695,7 @@ def run(project,emit,result):
                 stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,contact_ranges,
                                                 body_probes if body_layout else None,track=body_ranges.get('stay_in_place'))
                 plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset,ranges=body_overrides(body_ranges),
-                                  config=options_config(options)) if body_layout else None
+                                  config=options_config(options,body_ranges)) if body_layout else None
                 _,_,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
                     output=(out_roots,out_quats),emit=emit,preset=preset,contact_ranges=contact_ranges,
                     pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],body=plan,stay_plan=stay_plan)

@@ -254,6 +254,77 @@ class BodyContactOptionsTest(unittest.TestCase):
                 self.assertGreater(added[fps, 20, 1], .03)
                 np.testing.assert_array_equal(quat[lock['start']:lock['end']], original_pose[lock['start']:lock['end']])
 
+    def test_hand_floor_guard_whole_clip_track_is_the_whole_clip_option(self):
+        n = 40
+        points = np.zeros((2, 3, 3))
+        points[0] = [[0, -.06, 0], [.04, -.05, 0], [.02, 0, 0]]
+        points[1] = [[0, .05, 0], [.04, .06, 0], [.02, .1, 0]]
+        results = []
+        for config in (dict(hand_floor_guard=True), dict(hand_floor_guard=True, hand_floor_ranges=[(0, n)])):
+            plan, rest, _, quat = self.grounded(n, config=config)
+            root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)
+            self.assertTrue(plan.hand_floor(root, quat, 0., points))
+            results.append((quat, plan.report()['hand_floor_frames'], plan.report()['hand_floor_residual_max_m']))
+        np.testing.assert_array_equal(results[0][0], results[1][0])
+        self.assertEqual(results[0][1:], results[1][1:])
+
+    def test_hand_floor_guard_track_acts_only_inside_and_eases_at_its_edges(self):
+        n = 60
+        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=True, hand_floor_ranges=[(20, 40)]))
+        root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)      # wrists 3 cm above the floor
+        points = np.tile([[[0, -.12, 0]], [[0, .2, 0]]], (1, 1, 1))              # the left palm 9 cm below it, every frame
+        quat[:, 16:22] = [-1, 0, 0, 0]          # the same pose written with the other sign: the arm solve would rewrite it
+        before = quat.copy()
+        self.assertTrue(plan.hand_floor(root, quat, 0., points))
+        np.testing.assert_array_equal(quat[:20], before[:20])                  # outside: the guard-off arms, to the bit
+        np.testing.assert_array_equal(quat[40:], before[40:])
+        joints, _ = correction.fk(rest, root, quat)
+        start, _ = correction.fk(rest, root, before)
+        raised = joints[:, 20, 1] - start[:, 20, 1]
+        # Eased in and out inside the interval, with the guard's own bound on the added elbow motion.
+        self.assertLessEqual(np.linalg.norm(np.diff(joints[:, 18] - start[:, 18], axis=0), axis=1).max(), .02 + 1e-6)
+        self.assertLess(max(raised[20], raised[39]), .02)
+        self.assertGreater(raised[25:35].min(), .05)
+        self.assertEqual(plan.report()['hand_floor_frames'], 20)
+        # The frames outside are kept the way Hand Lock frames are: the same arms as with Hand Lock there.
+        plan, rest, _, locked = self.grounded(n, config=dict(hand_floor_guard=True))
+        locked[:, 16:22] = [-1, 0, 0, 0]
+        plan.hand_floor(root, locked, 0., points, [{'foot': 0, 'start': 0, 'end': 20}, {'foot': 0, 'start': 40, 'end': n}])
+        np.testing.assert_array_equal(quat[:, [16, 18, 20]], locked[:, [16, 18, 20]])
+
+    def test_hand_floor_guard_track_ignores_a_penetration_outside_it(self):
+        n = 60
+        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=True, hand_floor_ranges=[(20, 40)]))
+        root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)
+        points = np.tile([[[0, .2, 0]]], (n, 2, 1, 1))
+        points[14:20, 0, 0, 1] = -.12                                          # a dip just before the interval
+        points[40:46, 0, 0, 1] = -.12                                          # and just after it
+        before = quat.copy()
+        self.assertFalse(plan.hand_floor(root, quat, 0., points))
+        np.testing.assert_array_equal(quat, before)
+        self.assertEqual(plan.report()['hand_floor_residual_max_m'], 0.)       # only the frames inside are reported
+
+    def test_empty_hand_floor_guard_track_acts_on_no_frame(self):
+        config = options_config(correction_options({'body_contact': True, 'hand_floor_guard': True}), {'hand_floor_guard': []})
+        self.assertEqual(config['hand_floor_ranges'], [])
+        plan, rest, _, quat = self.grounded(30, config=config)
+        root = np.tile(rest[0] - [0, 1.37, 0], (30, 1)).astype(np.float32)
+        before = quat.copy()
+        self.assertFalse(plan.hand_floor(root, quat, 0., np.tile([[[0, -.12, 0]]], (2, 1, 1))))
+        np.testing.assert_array_equal(quat, before)
+
+    def test_hand_floor_guard_track_needs_the_guard(self):
+        n = 30
+        plan, rest, _, quat = self.grounded(n, config=dict(hand_floor_guard=False, hand_floor_ranges=[(0, 10)]))
+        root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)
+        before = quat.copy()
+        self.assertFalse(plan.hand_floor(root, quat, 0., np.tile([[[0, -.12, 0]]], (2, 1, 1))))
+        np.testing.assert_array_equal(quat, before)
+        tracks = {'hand_floor_guard': [(3, 9)], 'knee_0': [(0, 2)]}
+        self.assertEqual(options_config(correction_options({'hand_floor_guard': True}), tracks),
+                         dict(hand_floor_guard=True, knee_pin=False, hand_floor_ranges=[(3, 9)]))
+        self.assertEqual(options_config(correction_options(), {'knee_0': [(0, 2)]}), dict(hand_floor_guard=False, knee_pin=False))
+
     def test_knee_pin_holds_the_knee_and_splits_at_a_lifted_knee(self):
         n = 60
         rest, root, quat, soles, active, knees = kneel(n)

@@ -150,7 +150,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
                                     track=body_ranges.get('stay_in_place'))
     if geometry.body_layout:
         plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'],
-                          ranges=body_overrides(body_ranges),config=options_config(options))
+                          ranges=body_overrides(body_ranges),config=options_config(options,body_ranges))
     # Mark before publishing any payload; interrupted generations cannot export.
     begin_update(project,kind,'correct')
     out_root,out_quat,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
