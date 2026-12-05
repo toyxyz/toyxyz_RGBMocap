@@ -642,3 +642,10 @@ print(json.dumps(out))
             window.status.setText.assert_called_with(done + ' Apply Correction to update the motion and FBX.')
         # Both option rows reach the contact writer (an empty row too: off on every frame), and a body row as before.
         self.assertEqual(requests, [{'stay_in_place': [(3, 9)], 'hand_floor_guard': []}, {list(BODY_KEYS)[1]: [(3, 9)]}])
+        # Reset Locks: every track back to automatic, so no option track is saved and both rows are the whole clip.
+        window.contact_saving = False
+        window.contact_tracks = {'initial': dict(ranges=[[]] * len(empty), automatic=[[]] * len(empty),
+                                                 overrides=option_rows, context={})}
+        MainWindow.save_foot_contacts(window, None)
+        window.status.setText.assert_called_with('Saving contact-lock timing...')
+        self.assertEqual(requests[-1], {})
