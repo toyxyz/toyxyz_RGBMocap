@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import bpy
 import addon_utils
-from .mapping import A, PARENTS, body_mapping, body_trajectory_root
+from .mapping import A, PARENTS, body_mapping, body_trajectory_root, humanoid_alias_rename
 from .file_paths import io_path, save_blend
 
 
@@ -38,13 +38,29 @@ def report(message):
     print('CHARACTER: '+message, flush=True)
 
 
-def import_character(filename, out):
+def _purge_orphans():
+    """Remove datablocks left unreferenced after object cleanup, in dependency order."""
+    node_coll=bpy.data.node_groups if hasattr(bpy.data,'node_groups') else bpy.data.node_trees
+    for _ in range(4):
+        removed=False
+        for collection in (bpy.data.meshes,bpy.data.curves,bpy.data.armatures,bpy.data.materials,
+                           node_coll,bpy.data.images,bpy.data.actions,bpy.data.texts,
+                           bpy.data.cameras,bpy.data.lights,bpy.data.lattices):
+            for block in list(collection):
+                # .users counts a fake user as one; such a block with no real users reads 1.
+                if block.users==0 or (getattr(block,'use_fake_user',False) and block.users<=1):
+                    collection.remove(block);removed=True
+        if not removed:break
+
+
+def import_character(filename, out, armature=None):
     Path(io_path(out)).mkdir(parents=True,exist_ok=True)
-    kind={'.fbx':'mixamo','.vrm':'vrm','.pmx':'pmx'}[filename.suffix.lower()]
+    kind={'.fbx':'mixamo','.vrm':'vrm','.pmx':'pmx','.blend':'blend'}[filename.suffix.lower()]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     addons=Path(__file__).resolve().parents[2]/'third_party/character_import'
     sys.path.insert(0,str(addons))
     semantic={}
+    rename={}
     report('Importing '+filename.name)
     if kind=='mixamo':
         bpy.ops.wm.fbx_import(filepath=str(filename))
@@ -67,12 +83,57 @@ def import_character(filename, out):
                 thumb=[semantic.get(side+'Thumb'+part) for part in ('Metacarpal','Proximal','Distal')]
                 for part,name in zip(('Proximal','Intermediate','Distal'),thumb):
                     if name:semantic[side+'Thumb'+part]=name
+    elif kind=='blend':
+        # Open the file as-is and keep only what is visible: the character's rig
+        # and its meshes. FBX/VRM/PMX imports cannot carry pose constraints or drivers,
+        # so drop those too to match the clean skeleton those paths produce.
+        bpy.ops.wm.open_mainfile(filepath=io_path(filename),load_ui=False)
+        arms=[];seen=set()
+        for s in bpy.data.scenes:
+            for o in s.objects:
+                if o.type=='ARMATURE' and o.visible_get() and o.name not in seen:
+                    seen.add(o.name);arms.append(o)
+        if not arms:raise ValueError('The file has no visible armature. Show the character rig, save the .blend and import it again.')
+        multi=len(arms)>1
+        if multi:
+            names=', '.join(o.name for o in arms)
+            if armature is None:
+                raise ValueError('The file contains %d visible armatures (%s). Choose one to import.'%(len(arms),names))
+            arms=[o for o in arms if o.name==armature]
+            if not arms:raise ValueError('Armature "%s" was not found. Visible armatures: %s'%(armature,names))
+        scene=next(s for s in bpy.data.scenes if any(o is arms[0] for o in s.objects))
+        # With several rigs in one file, keep only the meshes skinned to the chosen rig;
+        # a single-rig file keeps every visible mesh exactly as before.
+        keep={o for o in scene.objects if o is arms[0] or (o.type=='MESH' and o.visible_get()
+            and (not multi or any(m.type=='ARMATURE' and m.object is arms[0] for m in o.modifiers)))}
+        for s in list(bpy.data.scenes):
+            for o in list(s.objects):
+                if o not in keep:bpy.data.objects.remove(o,do_unlink=True)
+            if s is not scene:bpy.data.scenes.remove(s)
+        bpy.context.window.scene=scene
+        for pb in arms[0].pose.bones:
+            for c in list(pb.constraints):pb.constraints.remove(c)
+        for o in keep:
+            ad=o.animation_data
+            if ad is not None:
+                for fc in list(ad.drivers):o.driver_remove(fc.data_path)
+        _purge_orphans()
     else:
         addon_utils.enable('mmd_tools',default_set=True,persistent=False)
         bpy.ops.mmd_tools.import_model(filepath=str(filename),types={'MESH','ARMATURE'},scale=.08,log_level='ERROR')
     arms=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
-    if len(arms)!=1:raise ValueError('Import one humanoid armature per character file.')
+    if not arms:raise ValueError('The file contains no armature. Export the character with its skeleton and skin weights.')
+    if len(arms)!=1:raise ValueError('Import one humanoid armature per character file (found %d).'%len(arms))
     arm=arms[0]
+    if kind=='blend':
+        rename=humanoid_alias_rename(b.name for b in arm.data.bones)
+        if rename:
+            report('Renaming %d bones to the Mixamo convention'%len(rename))
+            for old,new in rename.items():
+                arm.data.bones[old].name=new
+                for obj in bpy.context.scene.objects:
+                    if obj.type=='MESH' and old in obj.vertex_groups and new not in obj.vertex_groups:
+                        obj.vertex_groups[old].name=new
     parents={bone.name:bone.parent.name if bone.parent else None for bone in arm.data.bones}
     mapping=body_mapping(kind,parents,semantic,parents=parents)
     trajectory_root=body_trajectory_root(parents,mapping)
@@ -99,12 +160,14 @@ def import_character(filename, out):
     meshes=[o for o in bpy.context.scene.objects if o.type=='MESH']
     count=sum(len(o.data.vertices) for o in meshes)
     if not 0<count<=1_000_000:raise ValueError('Character preview supports 1 to 1,000,000 vertices.')
-    rig=dict(kind=kind,armature=arm.name,semantic=semantic,trajectory_root=trajectory_root,bones=[dict(name=b.name,parent=b.parent.name if b.parent else None) for b in arm.data.bones],meshes=[dict(name=o.name,vertices=len(o.data.vertices)) for o in meshes])
+    rig=dict(kind=kind,armature=arm.name,semantic=semantic,rename=rename,trajectory_root=trajectory_root,bones=[dict(name=b.name,parent=b.parent.name if b.parent else None) for b in arm.data.bones],meshes=[dict(name=o.name,vertices=len(o.data.vertices)) for o in meshes])
+    if kind=='blend':rig['source']=str(filename)
     Path(io_path(out/f'{kind}-rig.json')).write_text(json.dumps(rig,ensure_ascii=False),encoding='utf8')
     np.savez(io_path(out/f'{kind}-canonical.npz'),rest=rest,names=mapping,parents=PARENTS)
     from .blender_geometry import register
     report('Registering soles, palms and humanoid proportions')
     register(out,kind,rig,arm,mapping,rest)
+    _purge_orphans()
     bpy.ops.file.pack_all()
     save_blend(out/f'{kind}-rest.blend')
     preview(out,arm,None,1)
@@ -114,6 +177,19 @@ def import_character(filename, out):
     from .blender_textures import extract
     report('Preparing original-resolution textures')
     extract(out)
+
+
+def list_armatures(filename,out):
+    """List the visible armatures in a .blend so the caller can choose which character to import."""
+    Path(io_path(out)).mkdir(parents=True,exist_ok=True)
+    bpy.ops.wm.open_mainfile(filepath=io_path(filename),load_ui=False)
+    seen=set();rows=[]
+    for s in bpy.data.scenes:
+        for o in s.objects:
+            if o.type=='ARMATURE' and o.visible_get() and o.name not in seen:
+                seen.add(o.name);rows.append(dict(name=o.name,bones=len(o.data.bones)))
+    rows.sort(key=lambda r:r['name'])
+    Path(io_path(out/'armatures.json')).write_text(json.dumps(rows,ensure_ascii=False),encoding='utf8')
 
 
 def vertex_colors(obj):
@@ -202,10 +278,11 @@ def preview(out,arm,keyed,n):
 
 def main(args):
     mode,folder,*rest=args;out=Path(folder)
-    if mode=='import':import_character(Path(rest[0]),out)
+    if mode=='import':import_character(Path(rest[0]),out,rest[1] if len(rest)>1 else None)
+    elif mode=='list-armatures':list_armatures(Path(rest[0]),out)
     elif mode=='textures':
         kind=json.loads(Path(io_path(out/'import.json')).read_text(encoding='utf8'))['kind']
-        if kind not in {'mixamo','vrm','pmx'}:raise ValueError('Unsupported character kind')
+        if kind not in {'mixamo','blend','vrm','pmx'}:raise ValueError('Unsupported character kind')
         bpy.ops.wm.open_mainfile(filepath=io_path(out/f'{kind}-rest.blend'),load_ui=False)
         from .blender_textures import extract
         extract(out)

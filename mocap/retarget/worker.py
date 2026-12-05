@@ -34,8 +34,13 @@ def main(args):
             rows.append(dict(c,asset=job['prefix']+'/'+c['id']+'/asset'))
         result=dict(characters=rows)
     elif job['mode']=='import':
-        invoke('import',out,job['file'])
+        args=[job['file']]
+        if job.get('armature'):args.append(job['armature'])
+        invoke('import',out,*args)
         result=json.loads((out/'import.json').read_text(encoding='utf8'))
+    elif job['mode']=='list_armatures':
+        invoke('list-armatures',out,job['file'])
+        result=dict(armatures=json.loads((out/'armatures.json').read_text(encoding='utf8')))
     elif job['mode']=='export':
         for i,(take,target) in enumerate(zip(job['takes'],job['files'])):
             report(f'Exporting character take {i+1}/{len(job["takes"])}')
