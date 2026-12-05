@@ -832,18 +832,24 @@ the Blender compatibility pass.
 
 The `cascadeur` FBX profile writes the selected take with the existing writer, then
 runs `fbx_cascadeur_scene.py` in the included Blender runtime, as the compatibility pass
-does. It renames Native77 bones to Mixamo names, makes each elbow, knee and `Neck1` a pure hinge about
-the mean bend axis measured in the upper bone (upper arm or thigh rolled about its own axis,
-forearm or shin turned about that axis, hand or foot world transform kept), bends the rest
-joints on that axis (`LIMBS` at 20°, `NECK` at 15°), and
-exports without leaf bones. Blender writes bone defaults from the pose shown at export
+does. It renames Native77 bones to Mixamo names and makes each elbow, knee and `Neck1` a pure hinge
+(upper arm or thigh rolled about its segment, forearm or shin turned about one axis, hand or foot world
+transform kept). The axis is the sign-free main normal of the plane the joint bends in, in the upper bone
+(`find_hinge`); `fbx_export.py` also passes the SMPL rig's mesh-calibrated axes (`hinge_axes.json`:
+`fbx_display_frames[upper].T @ export_basis[upper].T @ axis` from `HINGES`), used when that plane is not
+well defined. A joint that never bends enough, bends to both sides or has no valid axis is left unchanged
+and reported. The rest pose puts each lower bone exactly at the rest bend about that axis (`LIMBS` 20°,
+`NECK` 15°), with the motion's mean twist, because Quick Rigging takes the hinge plane from the rest pose.
+The pass exports without leaf bones. Blender writes bone defaults from the pose shown at export
 time, so the pass shows the rest pose on a frame before the baked range. `fbx_export.py`
-publishes `cascadeur.qrigcasc` beside the FBX with the target's stem. The profile refuses
-`fbx_compatibility` and `prepend_tpose`; ViDiHand2 takes keep their native skeleton.
+publishes the FBX, then `cascadeur.qrigcasc` beside it with the target's stem; overwrite checks and batch
+names cover both files (`export_options.companion_paths`). The profile refuses `fbx_compatibility`,
+`prepend_tpose` and non-FBX formats; ViDiHand2 takes keep their native skeleton.
 Cascadeur 2026.3 cannot open the original writer's FBX (`Failed to import FbxScene`); keep
-Cascadeur exports on this Blender pass. Validated on a GEM-X take: after Quick Rigging and
-animation import, hands within 0.002 cm and 0.06°, arms within 0.08° of the unrigged import
-(the original file: forearms 37°). Knees are unchanged; feet still differ by up to 7°.
+Cascadeur exports on this Blender pass. Checked in Cascadeur 2026.3 against the unrigged import of the same
+file, all frames: FlowHMR arms and legs within 0.07° and hands and feet within 0.03 cm (the first version
+of this pass: 11.6° at the shin, 8.6° at the forearm, because the SMPL rest already bends those joints in
+another plane); GEM-X arms and legs within 0.16°. GEM-X feet still differ by up to 4.6° and toes by 9.6°.
 
 ### UE5 Mannequin FBX export implementation
 

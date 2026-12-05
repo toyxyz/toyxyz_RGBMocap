@@ -1357,7 +1357,8 @@ Native77 bones get Mixamo names (`LeftUpLeg` is the thigh, `LeftLeg` the shin). 
 knee and the middle neck joint bends about one axis: the twist moves to the bone above,
 and every hand, foot and head keeps its recorded position and rotation. The rest pose
 bends those joints on that axis (20°, the neck 15°) so Quick Rigging builds the hinges the
-motion uses. In Cascadeur, import the FBX as a model, load the template in
+motion uses. A joint whose bend has no clear axis is exported unchanged. Export refuses to replace an
+existing template without confirmation, just like the FBX. In Cascadeur, import the FBX as a model, load the template in
 the Quick Rigging Tool, generate the rig, then import the same FBX as animation. Cascadeur's
 automatic template choice does not recognise this skeleton; load the exported template.
 This profile replaces Maya compatibility and the leading reference frame.

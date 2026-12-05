@@ -1,9 +1,12 @@
 """Blender background pass: rewrite a source FBX for Cascadeur's Quick Rigging.
 
 - Native77 (GEM-X SOMA) bones get Mixamo names (LeftUpLeg is the thigh, LeftLeg the shin).
-- Each elbow, knee and the middle neck joint becomes a pure hinge: the upper bone rolls about its own axis and
+- Each elbow, knee and the middle neck joint becomes a pure hinge: the upper bone rolls about its segment and
   the lower bone turns about one fixed axis. Joint and end bone keep their world transforms.
-- The rest pose bends each joint on that axis, so Quick Rigging finds the hinge.
+  The axis is the main normal of the plane the joint bends in; SMPL exports also pass their mesh-calibrated
+  axes (hinge_axes.json), used when that plane is not well defined. A joint without a valid axis is left unchanged.
+- The rest pose bends each joint by a fixed angle about that axis, so the plane Quick Rigging takes from the
+  rest pose is the plane the motion bends in.
 - No leaf bones. A .qrigcasc template that maps the skeleton is written beside the FBX.
 """
 
@@ -21,6 +24,9 @@ import numpy as np
 LIMBS = (('Arm', 'ForeArm', 'Hand', 20.0), ('UpLeg', 'Leg', 'Foot', 20.0))
 NECK = ('Neck', 'Neck1', 'Head', 15.0)  # the template leaves Neck1 unmapped; the rig holds its rest bend (11.8° -> 4.7°)
 MIN_SIN = 0.2  # bends below asin(0.2) do not define a hinge
+MIN_FRAMES = 5  # frames that must show the axis
+MIN_PLANE_SHARE = 0.8  # share of the bend-normal spread along the estimated axis
+MIN_FLEXION_SHARE = 0.8  # share of the bend on the flexion side of the axis
 
 NATIVE77 = {
     'Spine1': 'Spine', 'Spine2': 'Spine1', 'Chest': 'Spine2', 'Neck1': 'Neck', 'Neck2': 'Neck1',
@@ -77,93 +83,178 @@ def sample(arm, frames):
     return names, out
 
 
-def limb_hinges(names, pose, joints):
-    """Mean bend axis of each joint in its upper bone's frame (bone Y is the bone)."""
-    hinges = {}
-    for key, (u, l, h, _) in joints.items():
-        u, l, h = (names.index(n) for n in (u, l, h))
-        normals = []
-        for m in pose:
-            d1 = m[l, :3, 3] - m[u, :3, 3]
-            d2 = m[h, :3, 3] - m[l, :3, 3]
-            d1 /= np.linalg.norm(d1); d2 /= np.linalg.norm(d2)
-            c = np.cross(d1, d2)
-            if np.linalg.norm(c) >= MIN_SIN:
-                normals.append(m[u, :3, :3].T @ (c / np.linalg.norm(c)))
-        if not normals:
-            hinges[key] = None
-            continue
-        n = np.mean(normals, axis=0)
-        n[1] = 0.0  # perpendicular to the bone
-        hinges[key] = n / np.linalg.norm(n)
-    return hinges
+def unit(v):
+    n = float(np.linalg.norm(v))
+    return v / n if np.isfinite(n) and n > 1e-9 else None
 
 
-def bend_rest(arm, joints, hinges):
-    """Turn each lower bone's subtree about its joint by the limb's rest bend on its hinge."""
+def rotation_vector(r):
+    """Axis times angle of a rotation matrix."""
+    angle = math.acos(min(1.0, max(-1.0, (float(np.trace(r)) - 1.0) / 2.0)))
+    if angle < 1e-7:
+        return np.zeros(3)
+    if angle > math.pi - 1e-3:
+        w, v = np.linalg.eigh((r + r.T) / 2.0)
+        return v[:, -1] * angle
+    return np.array((r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1])) / (2.0 * math.sin(angle)) * angle
+
+
+def principal_axis(vectors, weights):
+    """Sign-free main direction of unit vectors (opposite vectors agree instead of cancelling) and its share."""
+    m = np.einsum('n,ni,nj->ij', weights, vectors, vectors)
+    values, axes = np.linalg.eigh(m)
+    return axes[:, -1], float(values[-1] / max(values.sum(), 1e-12))
+
+
+def segments(pose, u, l, e):
+    s1 = pose[:, l, :3, 3] - pose[:, u, :3, 3]
+    s2 = pose[:, e, :3, 3] - pose[:, l, :3, 3]
+    return s1, s2
+
+
+def find_hinge(names, pose, joint, given=None):
+    """Hinge axis of one joint in its upper bone's frame, perpendicular to the upper segment, on the flexion side.
+
+    The axis is the main normal of the plane the joint bends in (sign-free, so opposite normals cannot cancel):
+    Quick Rigging takes its hinge from that plane, and it needs the least upper-bone roll. given, the
+    mesh-calibrated axis in the upper bone's frame (SMPL exports), is used when that plane is not well defined.
+    Returns (axis or None, report).
+    """
+    u, l, e = (names.index(n) for n in joint[:3])
+    U = pose[:, u, :3, :3]
+    s1, s2 = segments(pose, u, l, e)
+    lengths = np.linalg.norm(s1, axis=1), np.linalg.norm(s2, axis=1)
+    if not (np.isfinite(pose[:, (u, l, e)]).all() and lengths[0].min() > 1e-6 and lengths[1].min() > 1e-6):
+        return None, dict(skipped='degenerate segments')
+    a1 = unit(np.einsum('fji,fj->i', U, s1 / lengths[0][:, None]))  # upper segment in the upper frame
+    if a1 is None:
+        return None, dict(skipped='degenerate segments')
+    cross = np.cross(s1 / lengths[0][:, None], s2 / lengths[1][:, None])
+    sines = np.linalg.norm(cross, axis=1)
+    bent = sines >= MIN_SIN
+    normals = np.einsum('fji,fj->fi', U[bent], cross[bent] / sines[bent][:, None])  # bend normals, upper frame
+    weights = sines[bent]
+    if len(normals) < MIN_FRAMES:
+        return None, dict(skipped='the joint never bends enough to show its axis')
+    plane, share = principal_axis(normals, weights)
+    report = dict(plane_share=round(share, 3))
+    if share >= MIN_PLANE_SHARE:
+        axis = plane
+        report['source'] = 'bend plane'
+    else:
+        calibrated = None if given is None else np.asarray(given, float)
+        if calibrated is None or calibrated.shape != (3,) or not np.isfinite(calibrated).all() or unit(calibrated) is None:
+            return None, dict(skipped=f'the bend plane wanders ({share:.2f} of the spread on one axis) '
+                                      'and no calibrated axis is available')
+        axis = unit(calibrated)
+        report['source'] = 'calibrated'
+    h = unit(axis - a1 * float(axis @ a1))
+    if h is None:
+        return None, dict(skipped='the axis runs along the upper bone')
+    report['tilt_deg'] = round(math.degrees(math.acos(min(1.0, abs(float(axis @ h))))), 3)
+    report['off_bend_plane_deg'] = round(math.degrees(math.acos(min(1.0, abs(float(plane @ h))))), 2)
+    if weights @ np.sign(normals @ h) < 0:
+        h = -h
+    flexion = float(weights[(normals @ h) > 0].sum() / weights.sum())
+    if flexion < MIN_FLEXION_SHARE:
+        return None, dict(skipped=f'the joint bends to both sides ({flexion:.2f} on one side)')
+    report['flexion_share'] = round(flexion, 3)
+    return h, report
+
+
+def hinge_offset(names, pose, joint, h):
+    """Lower bone frame relative to the hinge: lower = upper @ roll(h, theta) @ offset, for the source's mean twist.
+
+    The offset maps the lower segment onto the upper segment, so theta is the bend between the two segments.
+    """
+    u, l, e = (names.index(n) for n in joint[:3])
+    U, L = pose[:, u, :3, :3], pose[:, l, :3, :3]
+    s1, s2 = segments(pose, u, l, e)
+    a1 = unit(np.einsum('fji,fj->i', U, s1 / np.linalg.norm(s1, axis=1)[:, None]))
+    b2 = unit(np.einsum('fji,fj->i', L, s2 / np.linalg.norm(s2, axis=1)[:, None]))  # lower segment, lower frame
+    total = np.zeros((3, 3))
+    for i in range(len(pose)):
+        d1, d2 = s1[i] / np.linalg.norm(s1[i]), s2[i] / np.linalg.norm(s2[i])
+        theta = signed_angle(d1, d2 - (U[i] @ h) * float(d2 @ (U[i] @ h)), U[i] @ h)
+        total += roll(h, -theta) @ U[i].T @ L[i]
+    w, _, vt = np.linalg.svd(total)
+    offset = w @ np.diag((1.0, 1.0, np.linalg.det(w @ vt))) @ vt
+    c = offset @ b2
+    fix = roll(np.cross(c, a1), math.atan2(np.linalg.norm(np.cross(c, a1)), float(c @ a1))) if np.linalg.norm(np.cross(c, a1)) > 1e-9 else np.eye(3)
+    return fix @ offset, a1, b2
+
+
+def bend_rest(arm, joints, hinges, offsets):
+    """Rest pose: each lower bone sits exactly at its limb's rest bend about the hinge (its subtree follows rigidly),
+    so the plane Quick Rigging sees in the rest pose is the plane the motion bends in."""
+    from mathutils import Matrix
     bpy.ops.object.mode_set(mode='EDIT')
     eb = arm.data.edit_bones
-    from mathutils import Matrix
     for key, h in hinges.items():
         if h is None:
             continue
         u, l, _, degrees = joints[key]
-        upper, fore = eb[u], eb[l]
-        axis = np.array(upper.matrix.to_3x3()) @ h
-        r = roll(axis, math.radians(degrees))
-        pivot = np.array(fore.head)
+        upper, lower = eb[u], eb[l]
+        target = np.array(upper.matrix.to_3x3()) @ roll(h, math.radians(degrees)) @ offsets[key][0]
+        r = target @ np.array(lower.matrix.to_3x3()).T
+        pivot = np.array(lower.head)
         t = np.eye(4); t[:3, :3] = r; t[:3, 3] = pivot - r @ pivot
         mt = Matrix(t.tolist())
-        chain = [fore] + list(fore.children_recursive)
+        chain = [lower] + list(lower.children_recursive)
         mats = {b.name: mt @ b.matrix for b in chain}
         lengths = {b.name: b.length for b in chain}
+        connected = lower.use_connect
         for b in chain:
             b.use_connect = False
         for b in chain:
             b.matrix = mats[b.name]
             b.length = lengths[b.name]
-        fore.use_connect = True
+        lower.use_connect = connected
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
-def pure_hinge(names, pose, rest, joints, hinges):
-    """Rewrite upper and lower bones so each joint only turns about its hinge; end bones keep their pose."""
+def pure_hinge(names, pose, joints, hinges, offsets):
+    """Rewrite upper and lower bones so each joint only turns about its hinge: the upper bone rolls about its
+    segment, the lower bone is upper @ roll(h, theta) @ offset. Joint and end bone keep their world transforms."""
     pose = pose.copy()
     report = {}
     for key, h in hinges.items():
         if h is None:
             continue
-        u, l, hd = (names.index(n) for n in joints[key][:3])
-        rel_rest = rest[u, :3, :3].T @ rest[l, :3, :3]
-        bend_rest_angle = signed_angle(rest[u, :3, 1], rest[l, :3, 1], rest[u, :3, :3] @ h)
+        u, l, e = (names.index(n) for n in joints[key][:3])
+        offset, a1, b2 = offsets[key]
         n_frames = len(pose)
         phis = np.full(n_frames, np.nan)
         for i in range(n_frames):
             U = pose[i, u, :3, :3]
-            d1 = U[:, 1]
-            d2 = pose[i, hd, :3, 3] - pose[i, l, :3, 3]; d2 /= np.linalg.norm(d2)
+            d1 = U @ a1
+            d2 = unit(pose[i, e, :3, 3] - pose[i, l, :3, 3])
             c = np.cross(d1, d2)
             if np.linalg.norm(c) >= MIN_SIN:
                 phis[i] = signed_angle(U @ h, c / np.linalg.norm(c), d1)
         good = np.flatnonzero(~np.isnan(phis))
         if len(good) == 0:
             continue
-        unwrapped = np.unwrap(phis[good])
-        phis = np.interp(np.arange(n_frames), good, unwrapped)
-        hand_err = 0.0
+        phis = np.interp(np.arange(n_frames), good, np.unwrap(phis[good]))
+        end_shift = roll_max = turn_max = 0.0
         for i in range(n_frames):
-            U = pose[i, u, :3, :3]
-            d1 = U[:, 1]
+            U, L = pose[i, u, :3, :3], pose[i, l, :3, :3]
+            d1 = U @ a1
             U2 = roll(d1, phis[i]) @ U
             axis = U2 @ h
-            d2 = pose[i, hd, :3, 3] - pose[i, l, :3, 3]; d2 /= np.linalg.norm(d2)
-            theta = signed_angle(d1, d2 - axis * (d2 @ axis), axis)
-            F2 = U2 @ roll(h, theta - bend_rest_angle) @ rel_rest
-            length = np.linalg.norm(pose[i, hd, :3, 3] - pose[i, l, :3, 3])
-            hand_err = max(hand_err, float(np.linalg.norm(pose[i, l, :3, 3] + F2[:, 1] * length - pose[i, hd, :3, 3])))
+            d2 = unit(pose[i, e, :3, 3] - pose[i, l, :3, 3])
+            theta = signed_angle(d1, d2 - axis * float(d2 @ axis), axis)
+            L2 = U2 @ roll(h, theta) @ offset
+            length = np.linalg.norm(pose[i, e, :3, 3] - pose[i, l, :3, 3])
+            end_shift = max(end_shift, float(np.linalg.norm(pose[i, l, :3, 3] + L2 @ b2 * length - pose[i, e, :3, 3])))
+            roll_max = max(roll_max, abs(math.degrees(phis[i])))
+            turn_max = max(turn_max, math.degrees(np.linalg.norm(rotation_vector(L.T @ L2))))
             pose[i, u, :3, :3] = U2
-            pose[i, l, :3, :3] = F2
-        report[key] = dict(end_shift_m=round(hand_err, 5))
+            pose[i, l, :3, :3] = L2
+        if not np.isfinite(pose[:, (u, l)]).all():
+            raise ValueError(f'The {key} hinge produced non-finite bones.')
+        report[key] = dict(end_shift_m=round(end_shift, 5), upper_roll_max_deg=round(roll_max, 2),
+                           lower_change_max_deg=round(turn_max, 2))
     return pose, report
 
 
@@ -257,7 +348,8 @@ def export(work):
     scene.frame_start, scene.frame_end = first, last
 
     bones = arm.data.bones
-    if 'LeftShin' in bones and 'RightShin' in bones:
+    native77 = 'LeftShin' in bones and 'RightShin' in bones
+    if native77:
         temp = {}
         for old, new in NATIVE77.items():
             if old in bones:
@@ -272,10 +364,16 @@ def export(work):
               if all(side + n in names for n in (u, lower, e))}
     if all(n in names for n in NECK[:3]):
         joints[NECK[1]] = NECK
-    hinges = limb_hinges(names, pose, joints)
-    bend_rest(arm, joints, hinges)
-    rest = np.array([np.array(arm.data.bones[n].matrix_local) for n in names])
-    pose, report = pure_hinge(names, pose, rest, joints, hinges)
+    given_file = work / 'hinge_axes.json'
+    given = json.loads(given_file.read_text(encoding='utf-8')) if given_file.is_file() else {}
+    hinges, axes = {}, {}
+    for key, joint in joints.items():
+        hinges[key], axes[key] = find_hinge(names, pose, joint, given.get(key))
+        if hinges[key] is None:
+            print(f'Cascadeur profile: {key} left unchanged: {axes[key]["skipped"]}.', flush=True)
+    offsets = {key: hinge_offset(names, pose, joints[key], h) for key, h in hinges.items() if h is not None}
+    bend_rest(arm, joints, hinges, offsets)
+    pose, report = pure_hinge(names, pose, joints, hinges, offsets)
     write_keys(arm, names, pose, frames)
 
     progress(2, 'Writing Cascadeur FBX')
@@ -301,7 +399,7 @@ def export(work):
     progress(4, 'Cascadeur FBX written')
     (work / 'cascadeur.json').write_text(json.dumps(dict(
         hinges={k: (None if v is None else [round(float(x), 4) for x in v]) for k, v in hinges.items()},
-        ends=report, bones=len(names), frames=len(frames))), encoding='utf-8')
+        axes=axes, ends=report, bones=len(names), frames=len(frames))), encoding='utf-8')
 
 
 if __name__ == '__main__':

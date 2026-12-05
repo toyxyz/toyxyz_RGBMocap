@@ -13,7 +13,7 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
     from .gemx_result import is_project
     from .first_person.rig import is_project as is_first_person_take, export_rig, sampled
     from .scene_export import context
-    from .export_options import align_auto_floor, centered_transform, recorded_auto_floor
+    from .export_options import align_auto_floor, centered_transform, recorded_auto_floor, companion_paths
     request=Path(request)
     if request.stat().st_size>4*1024**2:raise ValueError('Export request is too large')
     rows=json.loads(request.read_text(encoding='utf-8'))
@@ -30,6 +30,17 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
             if profile == 'cascadeur' and (row.get('fbx_compatibility') or row.get('prepend_tpose')):
                 raise ValueError('The Cascadeur profile writes its own rest pose through Blender; '
                                  'turn off FBX Compatibility and the leading T-pose.')
+        companions = [companion_paths(row['target'], dict(format='fbx', fbx_profile=profile))
+                      for row, profile in zip(rows, profile_names)]
+        for row, extra in zip(rows, companions):
+            if any(path.resolve() in destinations for path in extra):
+                raise ValueError('Duplicate export destination')
+            if not row.get('replace_existing', True):
+                existing = [path for path in (Path(row['target']), *extra) if path.exists()]
+                if existing:
+                    raise ValueError('Destination exists: ' + ', '.join(str(path) for path in existing))
+        if len({str(path.resolve()).casefold() for extra in companions for path in extra}) != sum(map(len, companions)):
+            raise ValueError('Duplicate export destination')
         mannequin_profiles = {}
         if 'ue5_mannequin' in profile_names:
             from .ue5_reference import TARGETS, load_profiles, skin_for
@@ -124,6 +135,14 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
                 needed=('parents','fbx_rest','fbx_rest_frames','fbx_display_frames','fbx_tip_local')
                 if not all(k in data for k in needed):raise ValueError('FBX rest pose is unavailable. Use Prepare Preview first.')
                 a={k:data[k] for k in needed}
+                if cascadeur and 'export_basis' in data and not row.get('symmetric_rest',False):
+                    # Mesh-calibrated elbow/knee hinge axes in each FBX upper bone's frame
+                    # (FBX bone frame = exported frame @ display, exported frame = anatomical world @ basis).
+                    from .mixamo_rig import BODY_NAMES, HINGES
+                    basis=data['export_basis']
+                    axes={BODY_NAMES[middle]:(a['fbx_display_frames'][upper].T@basis[upper].T@np.asarray(axis,float)).tolist()
+                          for upper,middle,_,axis in HINGES}
+                    (work/'hinge_axes.json').write_text(json.dumps(axes),encoding='utf-8')
                 symmetric=None
                 if row.get('symmetric_rest',False):
                     if not all(k in data for k in ('rest','ends')):raise ValueError('Symmetric rest data is unavailable. Use Prepare Preview first.')
@@ -170,12 +189,12 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
                 raise ValueError('Motion generation changed during export. Retry.')
             if scene is not None and context(scene['root'],project)!=scene:raise ValueError('Scene placement changed during export. Retry.')
         from .workflow_jobs import publish_output
-        for (temporary, target, work), row in zip(staged, rows):
+        for (temporary, target, work), row, extra in zip(staged, rows, companions):
             replace = row.get('replace_existing', True)
-            if work is not None and work in cascadeur_dirs:
-                # Quick Rigging template for this skeleton, beside the FBX.
-                publish_output(work/'cascadeur.qrigcasc', target.with_suffix('.qrigcasc'), replace=replace)
+            # The FBX first: if it cannot be published, an existing template is left untouched.
             publish_output(temporary, target, replace=replace)
+            if work is not None and work in cascadeur_dirs:
+                publish_output(work/'cascadeur.qrigcasc', extra[0], replace=replace)
         return len(staged)
     finally:
         for output,_,work in staged:

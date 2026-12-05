@@ -537,8 +537,12 @@ def output_paths(args, rows):
             if bundle.exists():
                 raise ValueError(f'Choose a new Blender bundle directory: {bundle}')
             path = bundle / path.name
-        elif path.exists() and not args.overwrite:
-            raise ValueError(f'Destination exists: {path}. Pass --overwrite to replace it.')
+        elif not args.overwrite:
+            from .export_options import companion_paths
+            extra = companion_paths(path, dict(format=fmt, fbx_profile=getattr(args, 'fbx_profile', 'generic')))
+            existing = [p for p in (path, *extra) if p.exists()]
+            if existing:
+                raise ValueError(f'Destination exists: {", ".join(map(str, existing))}. Pass --overwrite to replace it.')
         outputs.append(path)
     if not combined and len({str(path).casefold() for path in outputs}) != len(outputs):
         raise ValueError('The selected takes have duplicate destinations. Export them individually.')
@@ -558,7 +562,7 @@ def export(args, report):
         raise ValueError('Combined and whole-scene export require --format blend and --output.')
     if args.whole_scene and (args.model != 'mamma' or group is None):
         raise ValueError('--whole-scene uses a reconstructed MAMMA people scene.')
-    if fmt != 'fbx' and (ue5 or args.rest_pose or args.fbx_compatibility):
+    if fmt != 'fbx' and (args.fbx_profile != 'generic' or args.rest_pose or args.fbx_compatibility):
         raise ValueError('FBX profile, rest pose and compatibility are FBX options.')
     if fmt != 'bvh' and args.bvh_profile is not None:
         raise ValueError('--bvh-profile requires --format bvh.')

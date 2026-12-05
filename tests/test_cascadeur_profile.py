@@ -1,16 +1,24 @@
 """Cascadeur FBX profile: dialog options, CLI and export-request validation (no Blender run)."""
 import json
+import math
 import os
 from pathlib import Path
+import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
+
+import numpy as np
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtWidgets import QApplication
 
 from mocap import fbx_export, paths
 from mocap.source_export_dialog import SourceExportDialog
+
+sys.modules.setdefault('bpy', types.ModuleType('bpy'))  # the hinge math runs without Blender
+from mocap import fbx_cascadeur_scene as scene
 
 APP = QApplication.instance() or QApplication([])
 
@@ -50,6 +58,106 @@ class CascadeurProfileTest(unittest.TestCase):
         from mocap.cli import parser
         args = parser().parse_args(['export', 'p', '--fbx-profile', 'cascadeur', '--output', 'o.fbx'])
         self.assertEqual(args.fbx_profile, 'cascadeur')
+
+    def test_cli_refuses_profile_outside_fbx(self):
+        from mocap import cli_workflows
+        from mocap.cli import parser
+        for fmt in ('bvh', 'blend'):
+            args = parser().parse_args(['export', str(self.tmp), '--format', fmt, '--fbx-profile', 'cascadeur',
+                                        '--output', str(self.tmp / ('o.' + fmt))])
+            with patch.object(cli_workflows, 'select_takes', return_value=(self.tmp, None, [])), \
+                    patch.object(cli_workflows, 'output_paths', return_value=[]):
+                with self.assertRaisesRegex(ValueError, 'FBX options'):
+                    cli_workflows.export(args, lambda *a, **k: None)
+
+    def test_cli_counts_existing_template_as_destination(self):
+        from mocap import cli_workflows
+        from mocap.cli import parser
+        target = self.tmp / 'walk.fbx'
+        target.with_suffix('.qrigcasc').write_text('{}', encoding='utf-8')
+        args = parser().parse_args(['export', str(self.tmp), '--fbx-profile', 'cascadeur', '--output', str(target)])
+        person = dict(id=1, name='Person 1')
+        with self.assertRaisesRegex(ValueError, r'walk\.qrigcasc.*--overwrite'):
+            cli_workflows.output_paths(args, [('single', self.tmp, person)])
+        args.overwrite = True
+        self.assertEqual(cli_workflows.output_paths(args, [('single', self.tmp, person)]), [target.resolve()])
+
+    def test_export_request_refuses_existing_template_without_replace(self):
+        target = self.tmp / 'a.fbx'
+        target.with_suffix('.qrigcasc').write_text('{}', encoding='utf-8')
+        request = self.tmp / 'request.json'
+        request.write_text(json.dumps([dict(project=str(self.tmp), kind='initial', source='x', target=str(target),
+                                            fbx_profile='cascadeur', replace_existing=False)]), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Destination exists'):
+            fbx_export.run(request)
+        self.assertEqual(target.with_suffix('.qrigcasc').read_text(encoding='utf-8'), '{}')
+
+    def test_batch_names_keep_template_free(self):
+        from mocap.person_names import export_path
+        (self.tmp / 'Person.qrigcasc').write_text('{}', encoding='utf-8')
+        used = set()
+        first = export_path(self.tmp, 'Person', used, companions=('.qrigcasc',))
+        second = export_path(self.tmp, 'Person', used, companions=('.qrigcasc',))
+        self.assertEqual((first.name, second.name), ('Person_2.fbx', 'Person_3.fbx'))
+        self.assertEqual(export_path(self.tmp, 'Person', set()).name, 'Person.fbx')
+
+
+def limb(bends, twist=0.0, rolls=None):
+    """Arm, forearm and hand frames for the given elbow bends (radians), segments along each bone's Y."""
+    n = len(bends)
+    rolls = np.zeros(n) if rolls is None else rolls
+    pose = np.tile(np.eye(4), (n, 3, 1, 1))
+    for i, (theta, r) in enumerate(zip(bends, rolls)):
+        upper = scene.roll(np.array((0.0, 0.0, 1.0)), 0.3 * math.sin(i)) @ scene.roll(np.array((0.0, 1.0, 0.0)), r)
+        lower = upper @ scene.roll(np.array((1.0, 0.0, 0.0)), theta) @ scene.roll(np.array((0.0, 1.0, 0.0)), twist * math.sin(3 * i))
+        pose[i, 0, :3, :3] = upper
+        pose[i, 1, :3, :3] = lower
+        pose[i, 1, :3, 3] = upper[:, 1] * 0.3
+        pose[i, 2, :3, :3] = lower
+        pose[i, 2, :3, 3] = pose[i, 1, :3, 3] + lower[:, 1] * 0.25
+    return ['Arm', 'ForeArm', 'Hand'], pose
+
+
+class CascadeurHingeTest(unittest.TestCase):
+    JOINT = ('Arm', 'ForeArm', 'Hand', 20.0)
+
+    def test_opposite_bends_are_skipped_without_nan(self):
+        names, pose = limb(np.where(np.arange(40) % 2, 0.7, -0.7))  # equal and opposite bend normals
+        axis, report = scene.find_hinge(names, pose, self.JOINT)
+        self.assertIsNone(axis)
+        self.assertIn('both sides', report['skipped'])
+
+    def test_bend_plane_axis_on_flexion_side(self):
+        names, pose = limb(np.linspace(0.1, 1.6, 40))
+        axis, report = scene.find_hinge(names, pose, self.JOINT)
+        np.testing.assert_allclose(axis, (1.0, 0.0, 0.0), atol=1e-6)
+        self.assertEqual(report['source'], 'bend plane')
+
+    def test_wandering_plane_uses_calibrated_axis_or_is_skipped(self):
+        names, pose = limb(np.linspace(0.4, 1.4, 40), rolls=np.linspace(-1.2, 1.2, 40))
+        pose[:, 0, :3, :3] = np.einsum('fij,fjk->fik', pose[:, 0, :3, :3],
+                                       np.stack([scene.roll(np.array((0.0, 1.0, 0.0)), -r) for r in np.linspace(-1.2, 1.2, 40)]))
+        axis, report = scene.find_hinge(names, pose, self.JOINT)
+        self.assertIsNone(axis)
+        self.assertIn('no calibrated axis', report['skipped'])
+        axis, report = scene.find_hinge(names, pose, self.JOINT, given=(2.0, 0.0, 0.0))
+        np.testing.assert_allclose(axis, (1.0, 0.0, 0.0), atol=1e-6)
+        self.assertEqual(report['source'], 'calibrated')
+        self.assertIsNone(scene.find_hinge(names, pose, self.JOINT, given=(float('nan'), 0.0, 0.0))[0])
+
+    def test_pure_hinge_keeps_joint_and_end_and_turns_about_one_axis(self):
+        names, pose = limb(np.linspace(0.2, 1.5, 30), twist=0.3)
+        joints = {'ForeArm': self.JOINT}
+        axis, _ = scene.find_hinge(names, pose, self.JOINT)
+        offsets = {'ForeArm': scene.hinge_offset(names, pose, self.JOINT, axis)}
+        out, report = scene.pure_hinge(names, pose, joints, {'ForeArm': axis}, offsets)
+        self.assertTrue(np.isfinite(out).all())
+        np.testing.assert_allclose(out[:, :, :3, 3], pose[:, :, :3, 3], atol=1e-9)
+        np.testing.assert_allclose(out[:, 2], pose[:, 2], atol=1e-9)
+        self.assertLess(report['ForeArm']['end_shift_m'], 1e-6)
+        relative = np.einsum('fji,fjk->fik', out[:, 0, :3, :3], out[:, 1, :3, :3])
+        turns = np.array([scene.rotation_vector(r @ relative[0].T) for r in relative[1:]])
+        np.testing.assert_allclose(np.cross(turns, axis), 0.0, atol=1e-9)
 
 
 if __name__ == '__main__':
