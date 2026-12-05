@@ -8,6 +8,14 @@ from .paths import ROOT,HOME
 from .storage import atomic_json
 from .character_data import CharacterLoader
 
+def same_source(row,other):
+    """Two character rows come from the same imported file: by path when both rows keep it, otherwise (rows
+    saved before the path was kept) by name and, when both know it, kind."""
+    if row.get('file') and other.get('file'):
+        return os.path.normcase(os.path.abspath(row['file']))==os.path.normcase(os.path.abspath(other['file']))
+    return row['name']==other['name'] and (None in (row.get('kind'),other.get('kind')) or row['kind']==other['kind'])
+
+
 class CharacterWorkspace:
     def init_characters(self):
         self.character_root=None;self.characters=[];self.character_assets={};self.character_process=None
@@ -56,6 +64,12 @@ class CharacterWorkspace:
                 self._character_index_unreadable=True
                 self.status.setText('Cannot load characters: '+str(exc))
             for c in self.characters:self.request_character(c)
+            # A project reopened for the same video already has the characters imported for it: keep those.
+            kept=[c for c in pending if not any(same_source(c,p) for p in self.characters)]
+            if len(kept)<len(pending):
+                self.status.setText('Already in this project, the project copy is kept: '
+                                    +', '.join(c['name'] for c in pending if c not in kept))
+            pending=kept
             if pending and len(pending)+len(self.characters)>8:
                 self.status.setText('Imported session characters were kept separately: the project would exceed 8 characters.')
                 pending=[]
@@ -112,18 +126,25 @@ class CharacterWorkspace:
         if not accepted:return
         extension=options['format'];label=extension.upper()
         stem=export_stem(c['name']);takes=c['takes']
+        from .export_options import companion_paths
+        # A Cascadeur template is written beside each FBX: one question below covers every file replaced.
+        companions=bool(companion_paths(stem+'.'+extension,options))
         if len(takes)==1:
-            name,_=QFileDialog.getSaveFileName(self,'Export Character',stem+'.'+extension,f'{label} (*.{extension})')
+            name,_=QFileDialog.getSaveFileName(self,'Export Character',stem+'.'+extension,f'{label} (*.{extension})',
+                options=QFileDialog.DontConfirmOverwrite if companions else QFileDialog.Option(0))
             if not name:return
-            if Path(name).suffix.lower()!='.'+extension:
-                name+='.'+extension
-                if Path(name).exists() and QMessageBox.question(self,'Export Character','Replace the existing file?')!=QMessageBox.Yes:return
+            added=Path(name).suffix.lower()!='.'+extension
+            if added:name+='.'+extension
             files=[name]
+            ask=added or companions  # otherwise the file dialog already asked
         else:
             name=QFileDialog.getExistingDirectory(self,'Export Character Takes')
             if not name:return
             files=[str(Path(name)/(stem+f'_take_{i+1}.{extension}')) for i in range(len(takes))]
-            if any(Path(p).exists() for p in files) and QMessageBox.question(self,'Export Character','Replace existing files with these names?')!=QMessageBox.Yes:return
+            ask=True
+        existing=[p for f in files for p in (Path(f),*companion_paths(f,options)) if p.exists()] if ask else []
+        if existing and QMessageBox.question(self,'Export Character','These files already exist and will be replaced:\n\n'
+                +'\n'.join(p.name for p in existing))!=QMessageBox.Yes:return
         self.start_character_job(dict(mode='export',output=str(self.character_path('export-'+uuid.uuid4().hex)),
             animation=str(self.character_path(c['animation'])),takes=takes,files=files,source_name=c['name'],**options))
 
@@ -159,6 +180,10 @@ class CharacterWorkspace:
             QMessageBox.information(self,'Import Character','Up to 8 characters are supported per project.');return
         name,_=QFileDialog.getOpenFileName(self,'Import Character','','Humanoid characters (*.fbx *.vrm *.pmx)')
         if not name:return
+        match=next((c for c in self.characters if same_source(c,dict(name=Path(name).stem,file=name))),None)
+        if match is not None:
+            QMessageBox.information(self,'Import Character',match['name']+' is already in this project. '
+                                    'Remove it first to import the file again.');return
         ident=uuid.uuid4().hex
         self.start_character_job(dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident))
 
@@ -322,7 +347,7 @@ class CharacterWorkspace:
                     changed=result['characters']
                     characters=[*self.characters,*changed]
                 elif mode=='import':
-                    c=dict(id=job['id'],name=Path(job['file']).stem,kind=result['kind'],asset=job['id']+'/asset',visible=True)
+                    c=dict(id=job['id'],name=Path(job['file']).stem,kind=result['kind'],asset=job['id']+'/asset',visible=True,file=job['file'])
                     changed=[c]
                     characters=[*self.characters,c]
                 else:

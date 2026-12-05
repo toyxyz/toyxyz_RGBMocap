@@ -160,5 +160,92 @@ class CascadeurHingeTest(unittest.TestCase):
         np.testing.assert_allclose(np.cross(turns, axis), 0.0, atol=1e-9)
 
 
+
+def mixamo_bones(neck1=False, fingers=True):
+    """Mixamo rig with a namespace: bone -> parent."""
+    n = lambda name: 'mixamorig:' + name
+    bones = {n('Hips'): None, n('Spine'): n('Hips'), n('Spine1'): n('Spine'), n('Spine2'): n('Spine1'),
+             n('Neck'): n('Spine2'), n('Head'): n('Neck')}
+    if neck1:
+        bones.update({n('Neck1'): n('Neck'), n('Head'): n('Neck1')})
+    for side in ('Left', 'Right'):
+        bones.update({n(side + 'Shoulder'): n('Spine2'), n(side + 'Arm'): n(side + 'Shoulder'),
+                      n(side + 'ForeArm'): n(side + 'Arm'), n(side + 'Hand'): n(side + 'ForeArm'),
+                      n(side + 'UpLeg'): n('Hips'), n(side + 'Leg'): n(side + 'UpLeg'),
+                      n(side + 'Foot'): n(side + 'Leg'), n(side + 'ToeBase'): n(side + 'Foot')})
+        if fingers:
+            for finger in ('Thumb', 'Index', 'Middle', 'Ring', 'Pinky'):
+                parent = n(side + 'Hand')
+                for k in (1, 2, 3):
+                    bones[n(f'{side}Hand{finger}{k}')] = parent
+                    parent = n(f'{side}Hand{finger}{k}')
+    return bones
+
+
+def fake_armature(parents):
+    bones = {}
+    for name in parents:
+        bones[name] = types.SimpleNamespace(name=name, parent=None)
+    for name, parent in parents.items():
+        bones[name].parent = bones[parent] if parent else None
+    return types.SimpleNamespace(data=types.SimpleNamespace(bones=list(bones.values())))
+
+
+class CharacterCascadeurTest(unittest.TestCase):
+    def test_mixamo_roles_give_limb_and_neck_hinges(self):
+        from mocap.retarget.mapping import character_roles
+        bones = mixamo_bones(neck1=True)
+        roles = character_roles('mixamo', list(bones), {}, bones)
+        joints = scene.hinge_joints(roles, bones)
+        self.assertEqual(joints['LeftForeArm'], ('mixamorig:LeftArm', 'mixamorig:LeftForeArm', 'mixamorig:LeftHand', 20.0))
+        self.assertEqual(joints['RightLeg'], ('mixamorig:RightUpLeg', 'mixamorig:RightLeg', 'mixamorig:RightFoot', 20.0))
+        self.assertEqual(joints['Neck1'], ('mixamorig:Neck', 'mixamorig:Neck1', 'mixamorig:Head', 15.0))
+        short = mixamo_bones()
+        self.assertNotIn('Neck1', scene.hinge_joints(character_roles('mixamo', list(short), {}, short), short))
+
+    def test_template_names_the_character_bones(self):
+        from mocap.retarget.mapping import character_roles
+        bones = mixamo_bones()
+        roles = character_roles('mixamo', list(bones), {}, bones)
+        path = Path(tempfile.mkdtemp()) / 't.qrigcasc'
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        scene.write_template(fake_armature(bones), path, roles)
+        doc = json.loads(path.read_text(encoding='utf-8'))
+        entries = {e['Bone name']: e for d in doc['Document'] for sec in d['Sections'] for e in sec['Names']}
+        self.assertEqual(entries['forearm_l']['Joint name'], 'mixamorig:LeftForeArm')
+        self.assertEqual(entries['calf_r']['Joint path'], ['mixamorig:Hips', 'mixamorig:RightUpLeg'])
+        self.assertEqual(entries['index_finger_r_3']['Joint name'], 'mixamorig:RightHandIndex3')
+        bare = mixamo_bones(fingers=False)
+        scene.write_template(fake_armature(bare), path, character_roles('mixamo', list(bare), {}, bare))
+        titles = [d['Title'] for d in json.loads(path.read_text(encoding='utf-8'))['Document']]
+        self.assertNotIn('Left hand', titles)
+        with self.assertRaisesRegex(ValueError, 'LeftArm'):
+            scene.write_template(fake_armature(bones), path, {k: v for k, v in roles.items() if k != 'LeftArm'})
+
+    def test_character_dialog_offers_profile_for_fbx_only(self):
+        from mocap.character_export_dialog import CharacterExportDialog
+        from mocap.export_options import companion_paths
+        with tempfile.TemporaryDirectory() as tmp, patch.object(paths, 'HOME', Path(tmp)):
+            dialog = CharacterExportDialog('pmx')
+            self.addCleanup(dialog.deleteLater)
+            dialog.fbx_profile.setCurrentIndex(dialog.fbx_profile.findData('cascadeur'))
+            options = dialog.options()
+            self.assertEqual(options['fbx_profile'], 'cascadeur')
+            self.assertIn('Quick Rigging Tool', dialog.note.text())
+            self.assertEqual(companion_paths('a/U01.fbx', options), [Path('a/U01.qrigcasc')])
+            dialog.format.setCurrentIndex(dialog.format.findData('vmd'))
+            self.assertFalse(dialog.fbx_profile.isVisibleTo(dialog))
+            self.assertNotIn('fbx_profile', dialog.options())
+            self.assertEqual(companion_paths('a/U01.vmd', dialog.options()), [])
+
+    def test_same_source_by_path_then_by_name(self):
+        from mocap.character_ui import same_source
+        a = dict(name='U01', kind='mixamo', file='E:/chars/U01.fbx')
+        self.assertTrue(same_source(a, dict(name='U01', kind='mixamo', file=r'E:\chars\U01.fbx')))
+        self.assertFalse(same_source(a, dict(name='U01', kind='mixamo', file='E:/other/U01.fbx')))
+        self.assertTrue(same_source(a, dict(name='U01', kind='mixamo')))  # saved before the path was kept
+        self.assertFalse(same_source(a, dict(name='U01', kind='vrm')))
+        self.assertTrue(same_source(dict(name='U01', file='E:/chars/U01.fbx'), dict(name='U01', kind='mixamo')))
+
 if __name__ == '__main__':
     unittest.main()

@@ -8,6 +8,9 @@
 - The rest pose bends each joint by a fixed angle about that axis, so the plane Quick Rigging takes from the
   rest pose is the plane the motion bends in.
 - No leaf bones. A .qrigcasc template that maps the skeleton is written beside the FBX.
+
+prepare() and write_template() also serve imported characters (retarget/blender_io.py), whose bones play the
+Mixamo roles through a role map; with a skinned mesh the bind pose is kept and the rest bend is only shown.
 """
 
 import json
@@ -184,32 +187,64 @@ def hinge_offset(names, pose, joint, h):
     return fix @ offset, a1, b2
 
 
-def bend_rest(arm, joints, hinges, offsets):
-    """Rest pose: each lower bone sits exactly at its limb's rest bend about the hinge (its subtree follows rigidly),
-    so the plane Quick Rigging sees in the rest pose is the plane the motion bends in."""
-    from mathutils import Matrix
-    bpy.ops.object.mode_set(mode='EDIT')
-    eb = arm.data.edit_bones
+def hinge_joints(roles, parents):
+    """Hinge joints of the skeleton: key (the Mixamo role of the lower bone) -> (upper, lower, end bone, rest bend).
+
+    roles maps Mixamo role names to bone names. Neck1, the middle neck joint, is the bone between Neck and Head.
+    """
+    roles = dict(roles)
+    neck, head = roles.get('Neck'), roles.get('Head')
+    if 'Neck1' not in roles and neck and head:
+        middle = parents.get(head)
+        if middle not in (None, neck) and parents.get(middle) == neck:
+            roles['Neck1'] = middle
+    joints = {}
+    for side in ('Left', 'Right'):
+        for u, lower, e, degrees in LIMBS:
+            bones = [roles.get(side + n) for n in (u, lower, e)]
+            if all(bones):
+                joints[side + lower] = (*bones, degrees)
+    bones = [roles.get(n) for n in NECK[:3]]
+    if all(bones):
+        joints[NECK[1]] = (*bones, NECK[3])
+    return joints
+
+
+def bent_rest(arm, joints, hinges, offsets):
+    """Armature-space rest matrices with each lower bone exactly at its limb's rest bend about the hinge (its subtree
+    follows rigidly), so the plane Quick Rigging sees in the rest pose is the plane the motion bends in.
+    Returns (matrices of every bone, names of the bones that moved)."""
+    out = {b.name: np.array(b.matrix_local) for b in arm.data.bones}
+    moved = set()
     for key, h in hinges.items():
         if h is None:
             continue
         u, l, _, degrees = joints[key]
-        upper, lower = eb[u], eb[l]
-        target = np.array(upper.matrix.to_3x3()) @ roll(h, math.radians(degrees)) @ offsets[key][0]
-        r = target @ np.array(lower.matrix.to_3x3()).T
-        pivot = np.array(lower.head)
+        target = out[u][:3, :3] @ roll(h, math.radians(degrees)) @ offsets[key][0]
+        r = target @ out[l][:3, :3].T
+        pivot = out[l][:3, 3]
         t = np.eye(4); t[:3, :3] = r; t[:3, 3] = pivot - r @ pivot
-        mt = Matrix(t.tolist())
-        chain = [lower] + list(lower.children_recursive)
-        mats = {b.name: mt @ b.matrix for b in chain}
-        lengths = {b.name: b.length for b in chain}
-        connected = lower.use_connect
-        for b in chain:
-            b.use_connect = False
-        for b in chain:
-            b.matrix = mats[b.name]
-            b.length = lengths[b.name]
-        lower.use_connect = connected
+        chain = [l] + [b.name for b in arm.data.bones[l].children_recursive]
+        for n in chain:
+            out[n] = t @ out[n]
+        moved.update(chain)
+    return out, moved
+
+
+def set_rest(arm, matrices):
+    """Give the named bones these armature-space rest matrices, keeping their lengths."""
+    from mathutils import Matrix
+    bpy.ops.object.mode_set(mode='EDIT')
+    bones = [arm.data.edit_bones[n] for n in matrices]
+    lengths = {b.name: b.length for b in bones}
+    connected = {b.name: b.use_connect for b in bones}
+    for b in bones:
+        b.use_connect = False
+    for b in bones:
+        b.matrix = Matrix(matrices[b.name].tolist())
+        b.length = lengths[b.name]
+    for b in bones:
+        b.use_connect = connected[b.name]
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
@@ -259,7 +294,8 @@ def pure_hinge(names, pose, joints, hinges, offsets):
 
 
 def write_keys(arm, names, pose, frames):
-    """Key every bone so its armature-space matrix equals pose (hands and children keep theirs)."""
+    """Key every bone so its armature-space matrix equals pose (hands and children keep theirs).
+    The first frame holds its key (constant interpolation): it is the rest pose shown before the motion."""
     rest = {b.name: np.array(b.matrix_local) for b in arm.data.bones}
     parent = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
     action = bpy.data.actions.new(arm.animation_data.action.name)
@@ -292,19 +328,54 @@ def write_keys(arm, names, pose, frames):
                 co = np.empty(2 * len(frames)); co[0::2] = frames; co[1::2] = keys[n][:, offset + c]
                 fc.keyframe_points.foreach_set('co', co)
                 fc.keyframe_points.foreach_set('interpolation', [1] * len(frames))  # LINEAR
+                fc.keyframe_points[0].interpolation = 'CONSTANT'
                 fc.update()
 
 
-def write_template(arm, path):
+def prepare(arm, frames, roles, given=None, *, keep_bind=False):
+    """Make the elbows, knees and middle neck joint of arm pure hinges over frames and key the result, with the
+    bent rest pose keyed on the frame before the motion (show it while exporting: Cascadeur rigs that pose).
+
+    roles maps Mixamo role names to bone names; given holds mesh-calibrated hinge axes by joint key.
+    The bent rest also becomes the armature rest, unless keep_bind: a skinned mesh keeps the bind pose it was
+    weighted in, and the bend is then only the pose shown at export.
+    Constraints are removed once sampled, so the keys alone drive the bones.
+    """
+    names, pose = sample(arm, frames)
+    for bone in arm.pose.bones:
+        for constraint in list(bone.constraints):
+            bone.constraints.remove(constraint)
+    parents = {b.name: (b.parent.name if b.parent else None) for b in arm.data.bones}
+    joints = hinge_joints(roles, parents)
+    given = given or {}
+    hinges, axes = {}, {}
+    for key, joint in joints.items():
+        hinges[key], axes[key] = find_hinge(names, pose, joint, given.get(key))
+        if hinges[key] is None:
+            print(f'Cascadeur profile: {key} left unchanged: {axes[key]["skipped"]}.', flush=True)
+    offsets = {key: hinge_offset(names, pose, joints[key], h) for key, h in hinges.items() if h is not None}
+    bent, moved = bent_rest(arm, joints, hinges, offsets)
+    if not keep_bind:
+        set_rest(arm, {n: bent[n] for n in moved})
+    pose, report = pure_hinge(names, pose, joints, hinges, offsets)
+    rest_pose = np.array([bent[n] for n in names])[None]
+    write_keys(arm, names, np.concatenate((rest_pose, pose)), [frames[0] - 1, *frames])
+    return dict(hinges={k: (None if v is None else [round(float(x), 4) for x in v]) for k, v in hinges.items()},
+                axes=axes, ends=report, bones=len(names), frames=len(frames))
+
+
+def write_template(arm, path, roles):
+    """Quick Rigging template mapping Cascadeur's rig points to the bones that play each Mixamo role."""
     chain = {}
     for b in arm.data.bones:
         p, names = b.parent, []
         while p is not None:
             names.insert(0, p.name); p = p.parent
         chain[b.name] = names
-    def entry(bone, joint):
+    def entry(bone, role):
+        joint = roles.get(role)
         if joint not in chain:
-            raise ValueError('Cascadeur template joint is missing: ' + joint)
+            raise ValueError('Cascadeur template joint is missing: ' + role)
         return {'Bone name': bone, 'Joint name': joint, 'Joint path': chain[joint]}
     titles = {}
     for title, section, pairs in TEMPLATE:
@@ -313,7 +384,7 @@ def write_template(arm, path):
         sections = []
         for section, bone, finger in FINGERS:
             names = [f'{side}Hand{finger}{k}' for k in (1, 2, 3)]
-            if all(n in chain for n in names):
+            if all(roles.get(n) in chain for n in names):
                 sections.append({'Section': section, 'Names': [entry(f'{bone}_{s}_{k}', n) for k, n in zip((1, 2, 3), names)]})
         if len(sections) == len(FINGERS):
             titles[title] = sections
@@ -356,36 +427,16 @@ def export(work):
                 bones[old].name = '__tmp__' + new; temp['__tmp__' + new] = new
         for t, new in temp.items():
             bones[t].name = new
+    roles = {b.name: b.name for b in bones}  # Mixamo names
 
     progress(1, 'Making elbows and knees pure hinges')
-    names, pose = sample(arm, frames)
-    joints = {side + lower: (side + u, side + lower, side + e, deg)
-              for side in ('Left', 'Right') for u, lower, e, deg in LIMBS
-              if all(side + n in names for n in (u, lower, e))}
-    if all(n in names for n in NECK[:3]):
-        joints[NECK[1]] = NECK
     given_file = work / 'hinge_axes.json'
     given = json.loads(given_file.read_text(encoding='utf-8')) if given_file.is_file() else {}
-    hinges, axes = {}, {}
-    for key, joint in joints.items():
-        hinges[key], axes[key] = find_hinge(names, pose, joint, given.get(key))
-        if hinges[key] is None:
-            print(f'Cascadeur profile: {key} left unchanged: {axes[key]["skipped"]}.', flush=True)
-    offsets = {key: hinge_offset(names, pose, joints[key], h) for key, h in hinges.items() if h is not None}
-    bend_rest(arm, joints, hinges, offsets)
-    pose, report = pure_hinge(names, pose, joints, hinges, offsets)
-    write_keys(arm, names, pose, frames)
+    report = prepare(arm, frames, roles, given)
 
     progress(2, 'Writing Cascadeur FBX')
-    # Blender writes each bone's default transform from the pose shown at export time,
-    # and Cascadeur rigs that pose. Show the rest pose on a frame outside the baked range.
-    rest_frame = first - 1
-    for fc in fcurves_of(arm.animation_data.action):
-        value = 1.0 if (fc.data_path.endswith('scale') or (fc.data_path.endswith('rotation_quaternion') and fc.array_index == 0)) else 0.0
-        fc.keyframe_points.insert(rest_frame, value, options={'FAST'}).interpolation = 'CONSTANT'
-        fc.update()
     scene.frame_start, scene.frame_end = first, last
-    scene.frame_set(rest_frame)
+    scene.frame_set(first - 1)
     bpy.ops.object.select_all(action='DESELECT')
     arm.select_set(True)
     result = bpy.ops.export_scene.fbx(
@@ -395,11 +446,9 @@ def export(work):
         bake_anim_use_nla_strips=False, bake_anim_step=1.0, bake_anim_simplify_factor=0.0)
     if result != {'FINISHED'}:
         raise RuntimeError('Blender did not finish writing the Cascadeur FBX.')
-    write_template(arm, template)
+    write_template(arm, template, roles)
     progress(4, 'Cascadeur FBX written')
-    (work / 'cascadeur.json').write_text(json.dumps(dict(
-        hinges={k: (None if v is None else [round(float(x), 4) for x in v]) for k, v in hinges.items()},
-        axes=axes, ends=report, bones=len(names), frames=len(frames))), encoding='utf-8')
+    (work / 'cascadeur.json').write_text(json.dumps(report), encoding='utf-8')
 
 
 if __name__ == '__main__':
