@@ -279,3 +279,25 @@ class ContactTimelineTests(unittest.TestCase):
             self.assertEqual(timing['ranges'][15], [])
             self.assertEqual(timing['automatic'][15], [(8, 19)])
             self.assertIsNone(timing['overrides'][12])
+
+    def test_option_tracks_default_to_the_whole_clip_and_save_with_the_body_tracks(self):
+        import numpy as np
+        from mocap.foot_contacts import body_overrides, range_mask
+        context = dict(frames=500, fps=30, sources={})
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            record = save_edit(project, 'initial', None, context, body={'stay_in_place': [(130, 480)], 'knee_0': [(1, 2)]})
+            payload = json.loads((project / record['file']).read_text(encoding='utf-8'))
+            # Older versions read only 'body': they skip 'options' and use each option on the whole clip.
+            self.assertEqual((payload['body'], payload['options']), ({'knee_0': [[1, 2]]}, {'stay_in_place': [[130, 480]]}))
+            feet, body, revision, _ = read_contact_edits(project, 'initial', context)
+            self.assertEqual(body, {'stay_in_place': [(130, 480)], 'knee_0': [(1, 2)]})
+            self.assertEqual(body_overrides(body), {('knee', 0): [(1, 2)]})
+            timing = timeline_timing({}, 500, [[] for _ in range(4)], [[] for _ in range(4)], feet, body, revision, revision)
+            self.assertEqual(timing['ranges'][16:], [[(130, 480)], [(0, 500)]])
+            self.assertEqual(timing['automatic'][16:], [[(0, 500)], [(0, 500)]])
+            self.assertEqual(timing['overrides'][16:], [[(130, 480)], None])
+            with self.assertRaises(ValueError):
+                save_edit(project, 'initial', None, context, body={'knee_pin': [(0, 5)]})
+        np.testing.assert_array_equal(range_mask([(5, 7), (2, 4)], 8), [0, 0, 1, 1, 0, 1, 1, 0])
+        np.testing.assert_array_equal(range_mask([], 3), [0, 0, 0])
