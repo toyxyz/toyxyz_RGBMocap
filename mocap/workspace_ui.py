@@ -2,7 +2,7 @@
 from .tooltips import tooltip_text, plain_tooltip
 from .console_log import ConsoleLog
 from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QComboBox, QCheckBox,
     QVBoxLayout, QHBoxLayout, QGroupBox, QSplitter,
     QSpinBox, QDoubleSpinBox, QProgressBar, QTextEdit, QMessageBox, QSizePolicy, QStackedWidget, QApplication, QDialog, QStyle)
@@ -189,6 +189,7 @@ def build_workspace(w):
     w.video_view.frame_presented.connect(w.present_frame)
     w.video_view.metadata_ready.connect(w.video_ready)
     w.video_view.decode_error.connect(w.video_failed)
+    w.video_view.open_requested.connect(lambda: w.open_actions[0].trigger())
     video_panel, video_header = editor("Movie Clip", w.build_people_editor(w.video_view))
     w.fps_label = QLabel("No clip loaded")
     w.fps_label.setObjectName("muted")
@@ -851,6 +852,7 @@ def build_workspace(w):
 
     file_menu = w.menuBar().addMenu("File")
     w.open_actions = [file_menu.addAction("Open Video...", w.choose_video), file_menu.addAction("Open Project...", w.choose_project)]
+    w.open_actions[0].setShortcut(QKeySequence.Open)
     w.recent_projects_menu = file_menu.addMenu("Open Recent Projects")
     w.open_actions.append(w.recent_projects_menu.menuAction())
     w.recent_projects_menu.setToolTipsVisible(True)
