@@ -3,7 +3,7 @@
 Stream body/finger keys at MMD's fixed 30 Hz. No model, accessory animation,
 camera, morph or physics data is generated. Outputs target the same PMX rig.
 """
-import json,math,struct,sys,uuid
+import json,math,struct,sys,unicodedata,uuid
 from pathlib import Path
 from .file_paths import io_path
 import bpy,addon_utils
@@ -55,30 +55,34 @@ def identity_basis(bone):
                for row in range(4) for col in range(4))
 
 
+class IncompatibleCenter(ValueError):
+    """The PMX cannot transfer its motion to Center for this export."""
+
+
 def center_motion_bone(arm, root, names):
     error = 'Cannot export with Center (センター). Choose Current root for this PMX model.'
     candidates = [pb for pb in arm.pose.bones
                   if not pb.is_mmd_shadow_bone and (pb.mmd_bone.name_j or pb.name) == 'センター']
     if len(candidates) != 1 or root.parent is not None:
-        raise ValueError(error)
+        raise IncompatibleCenter(error)
     center = candidates[0]
     if center == root or center.bone.hide:
-        raise ValueError(error)
+        raise IncompatibleCenter(error)
     chain = []
     parent = center.parent
     while parent is not None and parent != root:
         chain.append(parent)
         parent = parent.parent
     if parent != root:
-        raise ValueError(error)
+        raise IncompatibleCenter(error)
     for pb in [root, center, *chain]:
         meta = pb.mmd_bone
         if (meta.has_additional_rotation or meta.has_additional_location
                 or any(not c.mute and c.influence > 0 for c in pb.constraints)):
-            raise ValueError(error)
+            raise IncompatibleCenter(error)
     affected = {center.name, *(pb.name for pb in center.children_recursive)}
     if names - affected - {root.name}:
-        raise ValueError(error)
+        raise IncompatibleCenter(error)
     # Any vertex influenced by a bone outside Center would lose the root transform.
     for obj in bpy.context.scene.objects:
         if obj.type != 'MESH' or not any(m.type == 'ARMATURE' and m.object == arm for m in obj.modifiers):
@@ -88,7 +92,7 @@ def center_motion_bone(arm, root, names):
                    and arm.data.bones[group.name].use_deform}
         if outside and any(weight.group in outside and weight.weight > 0
                            for vertex in obj.data.vertices for weight in vertex.groups):
-            raise ValueError(error)
+            raise IncompatibleCenter(error)
     # Native grants read channels directly. Moving those channels would also
     # change the grant, even when its recipient is already beneath Center.
     for pb in arm.pose.bones:
@@ -96,15 +100,27 @@ def center_motion_bone(arm, root, names):
         if (meta.additional_transform_bone in {root.name, center.name}
                 and (meta.has_additional_rotation or meta.has_additional_location)
                 and abs(meta.additional_transform_influence) > 1e-6):
-            raise ValueError(error)
+            raise IncompatibleCenter(error)
     return center, chain
 
 
 def export_vmd(folder, target, transform, label, placement='original', root_bone='root', *, foot_ik=False):
     if placement not in ('original', 'origin', 'in-place'):
         raise ValueError('Unsupported VMD placement option.')
-    if root_bone not in ('root', 'center'):
+    if root_bone not in ('auto', 'root', 'center'):
         raise ValueError('Unsupported VMD root bone option.')
+    if root_bone == 'auto' and foot_ik:
+        try:
+            _export_vmd(folder, target, transform, label, placement, 'center', foot_ik, automatic=True)
+        except IncompatibleCenter:
+            print('CHARACTER: Center is incompatible with independent foot IK on this take. Using Current root.', flush=True)
+        else:
+            print('CHARACTER: Root motion saved on Center (センター).', flush=True)
+            return
+    _export_vmd(folder, target, transform, label, placement, 'root' if root_bone == 'auto' else root_bone, foot_ik)
+
+
+def _export_vmd(folder, target, transform, label, placement, root_bone, foot_ik, *, automatic=False):
     sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'third_party/character_import'))
     addon_utils.enable('mmd_tools',default_set=False,persistent=False)
     from mmd_tools.core.vmd.importer import BoneConverter
@@ -137,9 +153,18 @@ def export_vmd(folder, target, transform, label, placement='original', root_bone
             if arm.data.bones[name].hide:
                 compensate.pop(name)
                 names.discard(name)
+    ik_controls = {c.subtarget for pb in arm.pose.bones for c in pb.constraints
+                   if c.type == 'IK' and c.subtarget in arm.pose.bones}
+    ik = {arm.pose.bones[name].mmd_bone.name_j or name for name in ik_controls}
     center = None
     if root_bone == 'center':
         center, center_chain = center_motion_bone(arm, root, names)
+        if automatic:
+            foot_goals = [arm.pose.bones[name] for name in ik_controls
+                          if unicodedata.normalize('NFKC', arm.pose.bones[name].mmd_bone.name_j or name)
+                          in ('左足IK', '右足IK')]
+            if not foot_goals or any(goal == center or center in goal.parent_recursive for goal in foot_goals):
+                raise IncompatibleCenter('The PMX needs foot IK goals outside the Center hierarchy.')
         center_rest = center.bone.matrix_local.copy()
         root_to_center = center_rest.inverted() @ root_rest
         center_to_root = inverse_root_rest @ center_rest
@@ -154,15 +179,10 @@ def export_vmd(folder, target, transform, label, placement='original', root_bone
     sample_bones=[pb for pb in arm.pose.bones if pb.name in needed]
     scale=json.loads(Path(io_path(folder/'import.json')).read_text(encoding='utf8')).get('mmd_import_scale',.08)
     converters={pb.name:BoneConverter(pb,1./scale,invert=True) for pb in sample_bones}
-    ik=set()
-    for pb in arm.pose.bones:
-        for c in pb.constraints:
-            if c.type=='IK' and c.subtarget in arm.pose.bones:
-                b=arm.pose.bones[c.subtarget];ik.add(b.mmd_bone.name_j or b.name)
     if center is not None:
         root_label = root.mmd_bone.name_j or root.name
         if root_label in ik or any((pb.mmd_bone.name_j or pb.name) == root_label for pb in bones):
-            raise ValueError('This PMX requires keys with the original root name. Choose Current root.')
+            raise IncompatibleCenter('This PMX requires keys with the original root name. Choose Current root.')
     ik_names=[name_bytes(n,20) for n in sorted(ik)]
     scene=bpy.context.scene;fps=scene.render.fps/scene.render.fps_base
     start,end=scene.frame_start,scene.frame_end
@@ -202,7 +222,7 @@ def export_vmd(folder, target, transform, label, placement='original', root_bone
                     root_basis.translation = root_basis.translation - inverse_root_axes @ planar_offset
                 if center is not None:
                     if any(not identity_basis(pb) for pb in center_chain):
-                        raise ValueError('Animated PMX controls above Center prevent transfer. Choose Current root.')
+                        raise IncompatibleCenter('Animated PMX controls above Center prevent transfer. Choose Current root.')
                     # VMD stores translation and rotation only.
                     root_motion = Matrix.LocRotScale(root_basis.translation, root_basis.to_quaternion().normalized(), None)
                     center_basis = root_to_center @ root_motion @ center_to_root

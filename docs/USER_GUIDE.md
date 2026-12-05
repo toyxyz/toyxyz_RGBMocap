@@ -90,29 +90,35 @@ centers the first frame horizontally and retains subsequent travel. **In Place**
 centers the root horizontally throughout the take. Both modes retain height,
 heading and bone animation. Each exported VMD uses its own starting position.
 
-VMD **Root Motion Bone** defaults to **Current root**. On compatible PMX rigs,
-**Center (センター)** moves the root translation and rotation into the Center bone.
-The VMD contains no master-root keys, so you can use that bone to place the
-character in MMD. This works with any **Position** setting. If the model lacks a
-compatible Center hierarchy, select **Current root**.
+VMD **Root Motion Bone** defaults to **Automatic** in the app. With
+**Export Foot IK (Experimental)** enabled, Automatic uses **Center (センター)**
+when the PMX supports transferring root motion and the foot IK goals are
+outside the Center hierarchy. Automatic uses **Current root** in other cases.
+You can also select either bone explicitly.
+
+**Center** moves root translation and rotation to the Center bone and leaves
+the master root free for placement in MMD. This works with any **Position**
+setting. An explicit Center export requires a compatible PMX hierarchy.
 
 In Blender, import the Center VMD into a freshly imported PMX to verify the
 master root is free. MMD Tools can reuse the current Action and keep
 `全ての親` keys from a previously imported VMD.
 
 **Export Foot IK (Experimental)** adds editable foot IK goals for compatible
-PMX legs. It defaults off. The goals follow the retargeted feet after the
-selected root placement is applied. The export writes position and rotation
-to the foot IK controls and keeps the thigh rotation keys. When the PMX can
-reproduce the baked knee bend and shoe orientation across the take, foot and
-toe IK stay enabled and the knee and toe controls get a neutral key at frame
-zero. For other rigs or takes, the export can keep the baked knee and ankle
-keys, animate the toe target where supported, and use FK in unstable sections.
-The export log reports how many frames use IK for each leg.
-Check the resulting motion on the same PMX in MMD before editing or blending it.
-In Blender, enable **Use Property Driver** on the MMD model so that MMD Tools
-can apply the animated IK switches. Mixed IK/FK tracks start in FK for
-importers that only apply the initial IK state.
+PMX legs. It defaults off. The export bakes the retargeted FK foot position
+and rotation into the IK controls after applying the selected root placement.
+Foot IK stays enabled for the entire take on every compatible leg. The keys
+can preserve the foot goals when you edit a body control such as Center
+(センター), provided the foot IK controls are outside that bone's hierarchy.
+The leg still has to be able to reach its goal after an edit.
+
+The export keeps the baked thigh rotation and can retain the baked knee
+rotation to guide the solver. Toe IK is enabled throughout when the rig and
+take preserve the foot orientation with it. An incompatible leg uses baked
+FK for the entire take. The export log reports IK coverage and warns if IK
+changes the baked knee or foot pose. Check the VMD on the same PMX in MMD
+before editing or blending it. In Blender, enable **Use Property Driver** on
+the MMD model so MMD Tools can apply the VMD IK state.
 
 Separate takes produce separate files. Both FBX options preserve the imported
 character's original bone hierarchy and rest pose separately from its animation;

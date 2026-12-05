@@ -26,16 +26,17 @@ class CharacterExportDialog(QDialog):
         form.addRow(self.position_label, self.vmd_placement)
         self.root_motion_label = QLabel('Root Motion Bone')
         self.vmd_root_bone = QComboBox()
+        self.vmd_root_bone.addItem('Automatic', 'auto')
         self.vmd_root_bone.addItem('Current root', 'root')
         self.vmd_root_bone.addItem('Center (センター)', 'center')
         self.root_motion_label.setBuddy(self.vmd_root_bone)
         self.vmd_root_bone.setToolTip(
-            'Center puts the root translation and rotation on センター, leaving the master root free for placement in MMD. '
-            'The PMX model must have a compatible Center hierarchy.'
+            'Automatic uses Center when Foot IK is enabled and the PMX supports independent foot goals. '
+            'Otherwise it uses Current root. Center puts root motion on センター and leaves the master root free for placement.'
         )
         form.addRow(self.root_motion_label, self.vmd_root_bone)
         self.vmd_foot_ik = QCheckBox('Export Foot IK (Experimental)')
-        self.vmd_foot_ik.setToolTip('Save editable foot IK keys for compatible PMX rigs. Keep the baked leg pose where IK would change the knee direction.')
+        self.vmd_foot_ik.setToolTip('Keep foot IK enabled for the entire take on compatible PMX legs. Check the resulting knee and foot poses after import.')
         form.addRow(self.vmd_foot_ik)
         self.mesh=QCheckBox('Include character mesh');self.mesh.setChecked(True)
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')

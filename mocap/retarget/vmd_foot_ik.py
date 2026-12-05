@@ -9,6 +9,9 @@ from mathutils import Matrix
 from .file_paths import io_path
 
 
+MAX_KNEE_DRIFT_STEP = .008
+
+
 @dataclass
 class IkTarget:
     control: object
@@ -132,14 +135,12 @@ def find_legs(arm, motion, scale, converter):
     return legs
 
 
-def compatible_pose(before, after, *, require_bend=True):
+def compatible_pose(before, after):
     """Keep the source-informed knee plane, including its twist near extension."""
     hip, knee, ankle = (matrix.translation for matrix in before)
     femur, shin = knee - hip, ankle - knee
     length = femur.length + shin.length
     if femur.length < 1e-6 or shin.length < 1e-6:
-        return False
-    if require_bend and femur.angle(shin) < math.radians(3.):
         return False
     if (after[2].translation - ankle).length > min(.003, .005 * length):
         return False
@@ -159,32 +160,6 @@ def preserve_ankle_rotation(ankle, original):
     rotation = (rotation @ offset).normalized()
     ankle.matrix_basis = Matrix.LocRotScale(location, rotation, scale)
     return rotation
-
-
-def stable_ranges(samples):
-    """Drop abrupt changes and switch modes only near the baked knee position."""
-    max_step = .008
-    accepted = list(samples)
-    for i, (left, right) in enumerate(zip(samples, samples[1:])):
-        if left is not None and right is not None and (right - left).length > max_step:
-            accepted[i] = accepted[i + 1] = None
-    flags = [False] * len(samples)
-    first = 0
-    for end, delta in enumerate([*accepted, None]):
-        if delta is None:
-            start, stop = first, end
-            while 0 < start < stop and accepted[start].length > max_step:
-                start += 1
-            while start < stop < len(samples) and accepted[stop - 1].length > max_step:
-                stop -= 1
-            if stop - start >= 4:
-                flags[start:stop] = [True] * (stop - start)
-            first = end + 1
-    if flags and flags[0] and not all(flags):
-        # Importers that only apply the first IK state should start a mixed
-        # track in FK. Recheck the new start boundary and minimum span.
-        return stable_ranges([None, *samples[1:]])
-    return flags
 
 
 def write_targets(motion, target, track, rotations=None):
@@ -216,7 +191,7 @@ def foot_preserved(leg, reference):
 
 
 def add_foot_ik(path, rest, scale, count):
-    from mmd_tools.core.vmd import File, PropertyFrameKey
+    from mmd_tools.core.vmd import File
     from mmd_tools.core.vmd.importer import BoneConverter, VMDImporter
     from mmd_tools.utils import makePmxBoneMap
 
@@ -243,8 +218,9 @@ def add_foot_ik(path, rest, scale, count):
     foot_rotations = [[] for _ in legs]
     toes = [[] for _ in legs]
     rotations = [[] for _ in legs]
-    safe = [[] for _ in legs]
-    toe_safe = [[] for _ in legs]
+    pose_warnings = [0] * len(legs)
+    previous_knee_drifts = [None] * len(legs)
+    toe_safe = [leg.toe is not None for leg in legs]
     reference_tracks = [[] if leg.toe is not None else None for leg in legs]
     reference_knees = [None] * len(legs)
     for frame in range(count):
@@ -265,34 +241,31 @@ def add_foot_ik(path, rest, scale, count):
         bpy.context.view_layer.update()
         for leg, goal, track in zip(legs, toe_goals, toes):
             if goal is not None:
-                # This target stays neutral if a player leaves toe IK on. Its
-                # parent is the animated foot controller, so encode it after
-                # updating that controller, even on frames that will use FK.
+                # The toe target is parented to the animated foot controller.
+                # Encode it after updating the foot controller.
                 offset = leg.toe.local_offset(goal)
                 track.append(tuple(leg.toe.converter.convert_location(offset)))
                 leg.toe.control.location = offset
-        ankle_agreement = []
         for leg, reference, track in zip(legs, foot_reference, rotations):
-            ankle_agreement.append(abs(leg.ankle.matrix.to_quaternion().dot(reference[0])))
             q = preserve_ankle_rotation(leg.ankle, reference[0])
             track.append(vmd_rotation(leg.ankle_converter, q))
         bpy.context.view_layer.update()
-        for leg, reference, foot, ankle_basis, flags, agreement in zip(
-                legs, before, foot_reference, ankle_bases, safe, ankle_agreement):
+        for i, (leg, reference, foot) in enumerate(zip(legs, before, foot_reference)):
             after = [arm.matrix_world @ bone.matrix for bone in leg.joints]
-            delta = after[1].translation - reference[1].translation
-            # Bound the correction on legacy players that retain the first FK
-            # state throughout a mixed track.
-            compatible = agreement >= math.cos(math.radians(5.) * .5) and compatible_pose(reference, after)
-            flags.append(delta if compatible and foot_preserved(leg, foot) else None)
+            knee_drift = after[1].translation - reference[1].translation
+            previous_drift = previous_knee_drifts[i]
+            stepped = previous_drift is not None and (knee_drift - previous_drift).length > MAX_KNEE_DRIFT_STEP
+            if stepped or not compatible_pose(reference, after) or not foot_preserved(leg, foot):
+                pose_warnings[i] += 1
+            previous_knee_drifts[i] = knee_drift
         if any(goal is not None for goal in toe_goals):
             for leg in legs:
                 if leg.toe is not None:
                     leg.toe.control.mmd_ik_toggle = True
             bpy.context.view_layer.update()
-            for leg, foot, flags in zip(legs, foot_reference, toe_safe):
-                flags.append(leg.toe is not None and foot_preserved(leg, foot))
+            for i, (leg, foot) in enumerate(zip(legs, foot_reference)):
                 if leg.toe is not None:
+                    toe_safe[i] &= foot_preserved(leg, foot)
                     leg.toe.control.mmd_ik_toggle = False
                     leg.toe.control.matrix_basis.identity()
         # Try the reference layout for the whole take. The thigh keeps its
@@ -314,8 +287,8 @@ def add_foot_ik(path, rest, scale, count):
                     after = [arm.matrix_world @ bone.matrix for bone in leg.joints]
                     knee_delta = after[1].translation - reference[1].translation
                     last_delta = reference_knees[i]
-                    stepped = last_delta is not None and (knee_delta - last_delta).length > .008
-                    if (stepped or not compatible_pose(reference, after, require_bend=False)
+                    stepped = last_delta is not None and (knee_delta - last_delta).length > MAX_KNEE_DRIFT_STEP
+                    if (stepped or not compatible_pose(reference, after)
                             or not foot_preserved(leg, foot)):
                         reference_tracks[i] = None
                     reference_knees[i] = knee_delta
@@ -328,15 +301,11 @@ def add_foot_ik(path, rest, scale, count):
         if frame % 120 == 0:
             print(f'CHARACTER: Checking foot IK {frame + 1}/{count}', flush=True)
 
-    switches = {0: {}}
+    first = motion.propertyAnimation[0]
+    switches = dict(first.ik_states)
     results = []
-    mixed = False
-    for leg, track, angles, toe_track, ankle_rotations, samples, toe_checks, reference in zip(
-            legs, locations, foot_rotations, toes, rotations, safe, toe_safe, reference_tracks):
-        use_ik = [True] * count if reference is not None else stable_ranges(samples)
-        if not any(use_ik):
-            continue
-        mixed |= not all(use_ik)
+    for leg, track, angles, toe_track, ankle_rotations, toe_matches, reference, warnings in zip(
+            legs, locations, foot_rotations, toes, rotations, toe_safe, reference_tracks, pose_warnings):
         if reference is not None:
             ankle_rotations = reference
             knee_keys = motion.boneAnimation[native_name(leg.knee)]
@@ -344,38 +313,24 @@ def add_foot_ik(path, rest, scale, count):
             knee_keys[0].location = (0., 0., 0.)
             knee_keys[0].rotation = (0., 0., 0., 1.)
             write_targets(motion, leg.toe, [(0., 0., 0.)])
-        use_toe = reference is not None or (leg.toe is not None and len(toe_checks) == count and all(
-            valid for enabled, valid in zip(use_ik, toe_checks) if enabled))
-        results.append(f'{leg.name} {sum(use_ik)}/{count}' + (' with toe IK' if use_toe else ''))
+        use_toe = reference is not None or toe_matches
+        results.append(f'{leg.name} {count}/{count}' + (' with toe IK' if use_toe else ''))
+        if reference is None and warnings:
+            print(f'CHARACTER: {leg.name} IK changed the baked knee or foot pose in '
+                  f'{warnings}/{count} frames. Check these poses after importing the VMD.', flush=True)
         previous = None
         for key in motion.boneAnimation[native_name(leg.ankle)]:
-            if use_ik[key.frame_number]:
-                key.rotation = ankle_rotations[key.frame_number]
+            key.rotation = ankle_rotations[key.frame_number]
             if previous is not None and sum(a * b for a, b in zip(previous, key.rotation)) < 0:
                 key.rotation = tuple(-value for value in key.rotation)
             previous = key.rotation
         write_targets(motion, leg.target, track, angles)
+        switches[leg.name] = True
         if leg.toe is not None and reference is None:
             write_targets(motion, leg.toe, toe_track)
-        controls = [leg.name]
         if use_toe:
-            controls.append(native_name(leg.toe.control))
-        switches[0].update(dict.fromkeys(controls, use_ik[0]))
-        for frame in range(1, count):
-            if use_ik[frame] != use_ik[frame - 1]:
-                # Keep the previous value until the switch even in importers
-                # that interpolate the IK property between keys.
-                switches.setdefault(frame - 1, {}).update(dict.fromkeys(controls, use_ik[frame - 1]))
-                switches.setdefault(frame, {}).update(dict.fromkeys(controls, use_ik[frame]))
-    if not results:
-        return 'Foot IK did not preserve the baked knee motion. Exported the baked FK motion.'
-    first = motion.propertyAnimation[0]
-    first.ik_states = list((dict(first.ik_states) | switches[0]).items())
-    for frame in sorted(switches.keys() - {0}):
-        key = PropertyFrameKey()
-        key.frame_number = frame
-        key.ik_states = list(switches[frame].items())
-        motion.propertyAnimation.append(key)
+            switches[native_name(leg.toe.control)] = True
+    first.ik_states = list(switches.items())
     motion.save(filepath=path)
     message = 'Foot IK frames: ' + ', '.join(results) + '.'
-    return message + (' Other frames or legs use the baked FK motion.' if mixed or len(results) < len(legs) else '')
+    return message + (' The other leg uses baked FK for the whole take.' if len(legs) == 1 else '')

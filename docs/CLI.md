@@ -138,8 +138,9 @@ Camera centers, body motion, and the source camera files stay unchanged.
   rotation on センター and leave the master root free for placement in MMD.
   This requires a compatible PMX hierarchy. The default is `root`.
   `--vmd-foot-ik` adds experimental foot IK position and rotation keys to the
-  VMD. The export retains baked FK in sections where the rig cannot safely use
-  foot IK.
+  VMD. Foot IK stays enabled for the whole take on compatible PMX legs.
+  Incompatible legs use baked FK throughout. Review any pose warnings from
+  the export before editing in MMD.
   See the [VMD import notes](USER_GUIDE.md#character-retargeting) when verifying
   the master root in Blender.
   `reference-fbx` exports the body streaming reference rig.
