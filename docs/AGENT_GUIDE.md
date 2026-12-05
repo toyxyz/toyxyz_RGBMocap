@@ -828,6 +828,29 @@ selected reference. Older requests without the field use the legacy writer
 behavior. Validate the bind and keyed/fractional poses after reimport, including
 the Blender compatibility pass.
 
+### Cascadeur FBX export implementation
+
+The `cascadeur` FBX profile writes the selected take with the existing writer, then
+runs `fbx_cascadeur_scene.py` in the included Blender runtime, as the compatibility pass
+does. It renames Native77 bones to Mixamo names and makes each elbow, knee and `Neck1` a pure hinge
+(upper arm or thigh rolled about its segment, forearm or shin turned about one axis, hand or foot world
+transform kept). The axis is the sign-free main normal of the plane the joint bends in, in the upper bone
+(`find_hinge`); `fbx_export.py` also passes the SMPL rig's mesh-calibrated axes (`hinge_axes.json`:
+`fbx_display_frames[upper].T @ export_basis[upper].T @ axis` from `HINGES`), used when that plane is not
+well defined. A joint that never bends enough, bends to both sides or has no valid axis is left unchanged
+and reported. The rest pose puts each lower bone exactly at the rest bend about that axis (`LIMBS` 20°,
+`NECK` 15°), with the motion's mean twist, because Quick Rigging takes the hinge plane from the rest pose.
+The pass exports without leaf bones. Blender writes bone defaults from the pose shown at export
+time, so the pass shows the rest pose on a frame before the baked range. `fbx_export.py`
+publishes the FBX, then `cascadeur.qrigcasc` beside it with the target's stem; overwrite checks and batch
+names cover both files (`export_options.companion_paths`). The profile refuses `fbx_compatibility`,
+`prepend_tpose` and non-FBX formats; ViDiHand2 takes keep their native skeleton.
+Cascadeur 2026.3 cannot open the original writer's FBX (`Failed to import FbxScene`); keep
+Cascadeur exports on this Blender pass. Checked in Cascadeur 2026.3 against the unrigged import of the same
+file, all frames: FlowHMR arms and legs within 0.07° and hands and feet within 0.03 cm (the first version
+of this pass: 11.6° at the shin, 8.6° at the forearm, because the SMPL rest already bends those joints in
+another plane); GEM-X arms and legs within 0.16°. GEM-X feet still differ by up to 4.6° and toes by 9.6°.
+
 ### UE5 Mannequin FBX export implementation
 
 The `ue5_mannequin` FBX profile selects `ue5_target` (`manny` or `quinn`)
