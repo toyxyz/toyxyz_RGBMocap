@@ -146,7 +146,8 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
         body_probes=np.empty((n,len(geometry.body_layout),3));body_level=np.empty((n,len(geometry.body_layout)))
         for first in range(0,n,128):
             body_probes[first:first+128],body_level[first:first+128]=geometry.body_sample(roots[first:first+128],quats[first:first+128])
-    stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,ranges,body_probes)
+    stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,ranges,body_probes,
+                                    track=body_ranges.get('stay_in_place'))
     if geometry.body_layout:
         plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'],
                           ranges=body_overrides(body_ranges),config=options_config(options))

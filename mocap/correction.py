@@ -693,7 +693,7 @@ def run(project,emit,result):
                 from .body_contacts import BodyContacts,finish,options_config,WARNING
                 from .stay_in_place import prepare as prepare_stay_in_place
                 stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,contact_ranges,
-                                                body_probes if body_layout else None)
+                                                body_probes if body_layout else None,track=body_ranges.get('stay_in_place'))
                 plan=BodyContacts(body_probes,body_layout,fps,level=body_level,preset=preset,ranges=body_overrides(body_ranges),
                                   config=options_config(options)) if body_layout else None
                 _,_,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,

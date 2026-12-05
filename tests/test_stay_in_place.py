@@ -82,3 +82,126 @@ class StayInPlaceTests(unittest.TestCase):
                 for foot, ranges in enumerate(result.automatic_ranges):
                     self.assertEqual(ranges, [(s['start'], s['end']) for s in result.contacts[5] if s['foot'] == foot])
                 np.testing.assert_allclose(roots[:, 0], 0., atol=1e-12)
+
+
+class StayInPlaceTrackTests(unittest.TestCase):
+    """The Stay in Place row of the timeline's Options group: the frames the correction works on."""
+
+    def test_a_whole_clip_track_is_the_whole_clip_option(self):
+        travel = np.cumsum(np.random.default_rng(4).normal(.004, .003, 40))
+        active = np.ones((40, 2), bool)
+        active[12:18, 1] = False
+        np.testing.assert_array_equal(horizontal_offset(soles(travel), active, 30., [(0, 40)]),
+                                      horizontal_offset(soles(travel), active, 30.))
+        results = []
+        for track in (None, [(0, 40)]):
+            roots, probes = np.column_stack((travel, np.ones(40), travel)), soles(travel)
+            plan = prepare(correction_options({'stay_in_place': True}), roots, probes, np.ones((40, 4)), 30., None, None,
+                           track=track)
+            results.append((roots, probes, plan.contacts[0], plan.automatic_ranges, plan.report['max_offset_m']))
+        for whole, ranged in zip(*results):
+            np.testing.assert_array_equal(whole, ranged)
+
+    def test_a_track_removes_drift_inside_its_intervals_and_holds_it_outside(self):
+        travel = np.arange(40) * .01
+        roots, probes = np.column_stack((travel, np.ones(40), travel)), soles(travel)
+        expected = np.zeros(40)                                   # before the first interval: unchanged
+        expected[5:15] = travel[5:15] - travel[5]                 # inside: the drift of the steps inside is removed
+        expected[15:25] = expected[14]                            # between and after: one held offset
+        expected[25:35] = expected[14] + travel[25:35] - travel[25]
+        expected[35:] = expected[34]
+        shift = horizontal_offset(probes, np.ones((40, 2), bool), 30., [(25, 35), (5, 15)])
+        np.testing.assert_allclose(shift[:, 0], expected, atol=1e-12)
+        np.testing.assert_allclose(shift[:, 1:], 0., atol=1e-12)
+        plan = prepare(correction_options({'stay_in_place': True}), roots, probes, np.ones((40, 4)), 30., None, None,
+                       track=[(5, 15), (25, 35)])
+        np.testing.assert_allclose(roots[:, 0], travel - expected, atol=1e-12)
+        self.assertEqual(plan.report['ranges'], [[5, 15], [25, 35]])
+
+    def test_an_empty_track_acts_as_the_option_off(self):
+        travel = np.arange(20) * .005
+        roots, probes = np.column_stack((travel, travel, travel)), soles(travel)
+        self.assertIsNone(prepare(correction_options({'stay_in_place': True}), roots, probes, np.ones((20, 4)), 30., None,
+                                  None, track=[]))
+        np.testing.assert_array_equal(roots, np.column_stack((travel, travel, travel)))
+        np.testing.assert_array_equal(probes, soles(travel))
+
+
+class Geometry:
+    """Stands in for the pipelines' SoleGeometry: two body regions; soles and regions sampled at the root."""
+    body_layout = [('knee', 0), ('knee', 1)]
+    rest = np.zeros((24, 3))
+
+    def sample(self, root, quat):
+        return (np.repeat(np.asarray(root, np.float32)[:, None], 4, 1),)
+
+    def body_sample(self, root, quat):
+        return np.repeat(np.asarray(root, np.float64)[:, None], 2, 1), np.zeros((len(root), 2))
+
+
+class OptionTracksReachThePipelines(unittest.TestCase):
+    """In each correction pipeline the saved option tracks reach the corrections they limit."""
+    FRAMES = 8
+
+    def run_pipeline(self, run, patches):
+        import json
+        import tempfile
+        from contextlib import ExitStack
+        from pathlib import Path
+        from unittest import mock
+        seen = {}
+
+        class Stop(Exception):
+            pass
+
+        def stay_in_place(*args, track=None, **kwargs):
+            seen['stay in place'] = track
+
+        def body_contacts(*args, **kwargs):
+            raise Stop
+
+        options = correction_options({'stay_in_place': True, 'body_contact': True, 'hand_floor_guard': True})
+        tracks = {'stay_in_place': [(2, 5)], 'hand_floor_guard': [(1, 3)], 'knee_0': [(0, 2)]}
+        with ExitStack() as stack, tempfile.TemporaryDirectory() as folder:
+            for target, value in {**patches, 'mocap.stay_in_place.prepare': stay_in_place,
+                                  'mocap.body_contacts.BodyContacts': body_contacts,
+                                  'mocap.foot_contacts.read_contact_edits': lambda *a: (None, dict(tracks), 'r', ''),
+                                  'mocap.correction_settings.effective_options': lambda *a: options,
+                                  'mocap.scene_floor.binding': lambda *a: None,
+                                  'mocap.camera_alignment.read': lambda *a: None}.items():
+                stack.enter_context(mock.patch(target, value))
+            Path(folder, 'project.json').write_text(json.dumps({'fps': 30, 'frames': self.FRAMES}), encoding='utf-8')
+            with self.assertRaises(Stop):
+                run(Path(folder))
+        return seen
+
+    def test_flowhmr(self):
+        from mocap import flow_correction
+        n = self.FRAMES
+        quat = np.zeros((n, 22, 4), np.float32)
+        quat[..., 0] = 1
+        motion = (None, Geometry(), np.zeros((n, 3), np.float32), quat, np.zeros((n, 4), np.float32))
+        seen = self.run_pipeline(flow_correction.run, {
+            'mocap.motion_tools.result_is_current': lambda *a: True,
+            'mocap.flow_correction.file_stat': lambda *a: None,
+            'mocap.flow_correction.motion_geometry': lambda *a, **k: motion})
+        self.assertEqual(seen, {'stay in place': [(2, 5)]})
+
+    def test_exmr(self):
+        import torch
+        from unittest import mock
+        from mocap import correction
+        from mocap.motion_tools import RESULTS
+        n = self.FRAMES
+        self.addCleanup(torch.set_num_threads, torch.get_num_threads())
+        filename, key = RESULTS['initial']                                     # the source file holds both
+        params = {name: torch.zeros(n, size) for name, size in (('body_pose', 63), ('global_orient', 3), ('transl', 3), ('betas', 10))}
+        files = {filename: {'net_outputs': {'static_conf_logits': torch.zeros(1, n, 6)}, key: params}}
+        seen = self.run_pipeline(lambda project: correction.run(project, lambda *a, **k: None, 'corrected_initial'), {
+            'mocap.mamma_body.body_path': lambda *a: 'body model',
+            'mocap.result_artifacts.file_stat': lambda *a: None,
+            'mocap.scene_floor.scene_root': lambda *a: None,
+            'mocap.correction.SoleGeometry': lambda *a, **k: Geometry(),
+            'smplx.SMPLX': mock.MagicMock(),
+            'torch.load': lambda path, **k: files[path.name]})
+        self.assertEqual(seen, {'stay in place': [(2, 5)]})

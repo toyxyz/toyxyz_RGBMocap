@@ -55,7 +55,8 @@ def solve(project, plan, output, report_path, emit):
     # from low/slow sole motion, keeping flight and manual timing precedence.
     scores = np.ones((n, 4), dtype=np.float32)
     ranges = timing_pair(edited, 0)
-    stay_plan = prepare_stay_in_place(options, root, probes, scores, FPS, floor, ranges, body.get('body_probes'))
+    stay_plan = prepare_stay_in_place(options, root, probes, scores, FPS, floor, ranges, body.get('body_probes'),
+                                      track=body_ranges.get('stay_in_place'))
     from .body_contacts import WARNING, BodyContacts, enabled, finish, layout_from_codes, options_config
     contacts = None
     if enabled(options) and body and len(body['body_layout']):
