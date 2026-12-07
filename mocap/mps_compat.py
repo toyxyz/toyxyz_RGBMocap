@@ -59,11 +59,17 @@ def install():
 
     # Factories such as torch.zeros(..., device='cuda') never pass through .to().
     from torch.utils._device import _device_constructors
+    from torch.jit import _builtins
+    builtins = _builtins._get_builtin_table()
     likes = ('zeros_like', 'ones_like', 'empty_like', 'full_like', 'rand_like', 'randn_like', 'randint_like')
     for function in (*_device_constructors(), *(getattr(torch, name) for name in likes)):
         name = getattr(function, '__name__', None)
         if name and getattr(torch, name, None) is function:
-            setattr(torch, name, remap(function))
+            wrapper = remap(function)
+            # TorchScript (timm's scripted activations) must still see the ATen op.
+            if id(function) in builtins:
+                _builtins._register_builtin(wrapper, builtins[id(function)])
+            setattr(torch, name, wrapper)
     for name in ('new_zeros', 'new_ones', 'new_empty', 'new_full', 'new_tensor'):
         setattr(torch.Tensor, name, remap(getattr(torch.Tensor, name)))
     torch.nn.Module.to_empty = remap(torch.nn.Module.to_empty)
@@ -140,6 +146,8 @@ def install():
     cuda.set_per_process_memory_fraction = set_fraction
     cuda.empty_cache = torch.mps.empty_cache
     cuda.synchronize = lambda *args: torch.mps.synchronize()
+    # One in-order MPS queue: waiting on the "current stream" waits on the device.
+    cuda.current_stream = lambda *args, **kwargs: types.SimpleNamespace(synchronize=torch.mps.synchronize)
     # One GPU: device selection is a no-op.
     cuda.device = lambda *args, **kwargs: contextlib.nullcontext()
     cuda.set_device = lambda *args: None
