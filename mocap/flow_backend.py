@@ -226,6 +226,29 @@ def validate_motion(output,n):
         raise ValueError('FlowHMR requires 16 finite SMPL-H shape coefficients')
 
 
+def _fit_camera(frames, interval, samples, optimize, estimate_gib, emit):
+    """On Apple GPUs, sample fewer camera frames until the estimate fits the GPU budget.
+
+    Memory there is shared with the CPU, so Low Memory offload saves almost nothing and an
+    oversized global attention thrashes swap for hours instead of failing.
+    """
+    from . import mps_compat
+    if not mps_compat.ACTIVE:
+        return interval, samples, estimate_gib
+    from .memory_mode import GIB, available_vram
+    base, per = (4., .065) if optimize else (6., .1)  # vggt_camera_opt.select's estimate
+    budget = available_vram() / GIB
+    if estimate_gib <= budget or budget - base < 16 * per:
+        return interval, samples, estimate_gib
+    wider = interval
+    while len(set(range(0, frames, wider)) | {frames - 1}) > (budget - base) / per:
+        wider += 1
+    count = len(set(range(0, frames, wider)) | {frames - 1})
+    emit('info', message=f'GPU budget {budget:.1f} GiB: the camera samples every {wider} frames '
+                         f'({count} frames) instead of every {interval}.')
+    return wider, count, base + per * count
+
+
 def camera(project,emit,force=False):
     import torch
     root=scene_root(project)
@@ -255,6 +278,8 @@ def camera(project,emit,force=False):
     from .vggt_camera_opt import enabled, select
     samples=len(set(range(0,n,interval))|{n-1})
     optimize, estimated_gib = select(enabled(state.get('flow_options', {})), samples, emit)
+    if not state.get('flow_options',{}).get('camera_interval',0):
+        interval,samples,estimated_gib=_fit_camera(n,interval,samples,optimize,estimated_gib,emit)
     def estimate(low):
         models=[]
         def loader(path,device,camera_only=True):

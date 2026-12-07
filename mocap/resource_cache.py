@@ -53,6 +53,7 @@ PLATFORM_ONLY = {
     "987f04420b65cf946dd220f629eeaa0699827c28123f372b21111f43e87fbd3e": "68ae06b6c230612066591c2380506dae6886b2ccb779d79c938ff14cb9894b0d",  # runtime_registry.py
     "e85a1419df9abae71ffcf905754ab10eb85a3f2b7a2aa143fc26284e44d5249c": "b11435d96fdd7257667f8c46a04e7475813f783b349a6c583c060541cafcb7fa",  # ExMR smoothing.py: SO(3) projection on the CPU under MPS only
     "9f0518fae3b3bafe25d8a87125c6964f460273fbaf987d0ff7978fcbcb5b87be": "6300b9920d7981218791e9dd580a5ff61ff6472bb4cf54bc28ab3f774484ec5d",  # flow_backend adapter: flow_camera
+    "7dc1aaaf7fa56b777c9c0059b6fe9854f3666af09692cd4c9472d3338183f669": "6300b9920d7981218791e9dd580a5ff61ff6472bb4cf54bc28ab3f774484ec5d",  # flow_backend adapter: flow_camera, camera fitted to Apple GPU budget
     "3ea4a9f384ef069acb2e92290597b10782ae020638b3eb419f7314b2056a3771": "85cc5b407499303cb92ff36077d403691a8176c0324086466c5a9c18ed3f7ee6",  # flow_backend adapter: flow_features
     "48f3dcaca1b19019d423140dabf143b7441fc2673e07c6f484ee2196633f30ac": "8164ae89a8ee83c9ee81e6e3fc2a64aa69b4df95f44695e2efec69483476174a",  # flow_backend adapter: flowhmr
 }
