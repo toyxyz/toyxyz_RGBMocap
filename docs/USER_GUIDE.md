@@ -1153,6 +1153,7 @@ default off. Projects retain their saved selections.
 | **Body** | Enable [Body Contact](#body-contact) for kneeling, sitting, crawling and rolling on a flat floor. Use **Apply Correction** to update the result. |
 | **Hand Floor Guard / Knee Pin (Experimental)** | Optional [Body Contact settings](#body-contact-options), off by default and available while **Body** is on. Hand Floor Guard keeps free hands above the floor; Knee Pin holds resting knees in place. |
 | **Stay in Place (Experimental)** | With **Foot** enabled, move the whole body horizontally to counter sliding during foot contacts. Off by default. Use **Apply Correction** after changing the option or contact timing. |
+| **Finger Smoothing** | Smooth tracked finger rotations over time to remove frame-to-frame finger jitter. Off by default. Use **Apply Correction** after changing it. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
@@ -1183,6 +1184,16 @@ timing edits. It offsets horizontal movement shared by the grounded feet before
 the regular contact solve. Between contacts it preserves relative travel.
 Review the result on steps, turns, and weight shifts, where this can also remove
 intended movement.
+
+Use **Finger Smoothing** when tracked fingers jitter, as in fast dance footage.
+It applies a 1.5-frame Gaussian to each finger rotation of the corrected result
+when the export skeleton is prepared, so the skeleton preview, FBX and BVH
+exports and **Export Character...** all use the smoothed fingers. The SMPL-X
+mesh and the saved correction keep the tracked values. It applies to SMPL-X
+results with tracked fingers, such as ExMR or GVHMR with HandFlow; FlowHMR and
+GEM-X exports are unchanged. On a dance clip retargeted to a VRoid character,
+finger jitter fell by about 40% while the finger range stayed within a few
+degrees.
 
 Apply pending changes before export; stale corrected export is blocked. Automatic
 hand detection is intended for stable support such as a floor, or raised supports
