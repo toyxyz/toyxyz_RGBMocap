@@ -21,6 +21,13 @@ PACKAGES = (
     'wcwidth==0.9.4 --hash=sha256:901eace6d2dd25ebb917d0ce5db18e5c537e1504c905cf32f0d006c12098b05d',
     'pycocotools==2.0.11 --hash=sha256:ffe806ce535f5996445188f9a35643791dc54beabc61bd81e2b03367356d604f',
 )
+if sys.platform == 'darwin':
+    # The same pins; hashes of the wheels pip selects for macOS arm64 CPython 3.12.
+    PACKAGES = PACKAGES[:2] + (
+        'regex==2026.9.29 --hash=sha256:f57dc6b8fef170f105d2cf5cdce254f47b137d7755086cf7050f47e16582abba',
+        'wcwidth==0.9.4 --hash=sha256:f279f32c8e206a9092fa350e53ca0c2bd8072e45b1c9fd31bb6d476b59b591c4',
+        'pycocotools==2.0.11 --hash=sha256:a2e9634bc7cadfb01c88e0b98589aaf0bd12983c7927bde93f19c0103e5441f4',
+    )
 
 
 def verify(folder):
@@ -30,6 +37,10 @@ sys.path.insert(0, sys.argv[1])
 sys.path.insert(0, sys.argv[2])
 from pathlib import Path
 import torch, torchvision
+if sys.platform == "darwin":
+    from mocap import mps_compat
+    if not mps_compat.install():
+        raise RuntimeError("SAM 3.1 requires an Apple Silicon GPU (MPS).")
 from mocap.sam31_engine import windows_builder
 model_builder = windows_builder()
 from torch.nn import functional as F

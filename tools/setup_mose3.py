@@ -43,7 +43,7 @@ def install():
         return
     git_exe = shutil.which('git')
     if git_exe is None:
-        raise RuntimeError('Git is required for MoSE3 setup. Install Git for Windows and reopen this command.')
+        raise RuntimeError('Git is required for MoSE3 setup. Install Git and reopen this command.')
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='.mose3-', dir=ROOT / '.setup') as folder:
         checkout = Path(folder) / 'checkout'

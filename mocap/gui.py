@@ -297,13 +297,14 @@ class ModelsDialog(QDialog):
                 'The separate ViDiHand2 runtime can also use existing checkpoints in its own folder.')
             note.setWordWrap(True)
             self.workflow_panel.addWidget(note)
-        from .sam31_runtime import SUPPORTED
+        from .sam31_runtime import SETUP_COMMAND, SUPPORTED
         if key in SUPPORTED:
-            note = QLabel('SAM 3.1 is optional. Run Setup_SAM31.cmd with RGB MoCap closed before using it.')
+            note = QLabel(f'SAM 3.1 is optional. Run {SETUP_COMMAND} with RGB MoCap closed before using it.')
             note.setWordWrap(True)
             self.workflow_panel.addWidget(note)
         if key == 'flowhmr':
-            note = QLabel('MoSE3 is optional for Track Object. Close RGB MoCap and run Setup_MoSE3.cmd '
+            note = QLabel('MoSE3 is optional for Track Object. Close RGB MoCap and run '
+                          + ('Setup_MoSE3.cmd ' if os.name == 'nt' else './Setup_MoSE3.sh ') +
                           'to install the source for ExMR Python. Auto Download handles both model files. '
                           'Review the CC BY-NC 4.0 weight terms before downloading.')
             note.setWordWrap(True)
