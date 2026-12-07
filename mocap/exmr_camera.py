@@ -6,7 +6,7 @@ unchanged. The small upstream frame_reader extension is explicit in provenance.
 """
 import numpy as np
 
-def rotations(video_path, frame_count):
+def rotations(video_path, frame_count, f_mm=24):
     import imageio.v3 as iio
     from exmr.preprocessing.visual_odometry import SimpleVO
     def pixels(indices):
@@ -25,4 +25,4 @@ def rotations(video_path, frame_count):
         finally:
             close=getattr(iterator,'close',None)
             if close:close()
-    return SimpleVO(scale=1.,progress=False,frame_reader=pixels)(frame_count=frame_count)
+    return SimpleVO(scale=1.,progress=False,frame_reader=pixels,f_mm=f_mm)(frame_count=frame_count)

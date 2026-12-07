@@ -103,7 +103,11 @@ def camera(project,emit):
     """One rotation estimate for the whole scene, sliced for visible takes."""
     import torch
     root=scene_root(project);state=json.loads((root/'project.json').read_text(encoding='utf-8'))
-    config=saved(root,state);context=dict(input=file_stat(root/'input.mp4'),frames=state['frames'],static=config['static_camera'],version=3,odometry=sha256(UPSTREAM/'ExMR/exmr/preprocessing/visual_odometry.py'),reader=sha256(Path(__file__).with_name('exmr_camera.py')))
+    config=saved(root,state);context=dict(input=file_stat(root/'input.mp4'),frames=state['frames'],static=config['static_camera'],version=3,odometry=sha256(UPSTREAM/'ExMR/exmr/preprocessing/visual_odometry.py'),reader=code_hash(Path(__file__).with_name('exmr_camera.py')))
+    # macOS only (by choice): SimpleVO measures the lens from the video instead of assuming 24 mm,
+    # which made zoomed follow pans turn about 60% as far as they did.
+    measure_lens=sys.platform=='darwin' and not config['static_camera']
+    if measure_lens:context['lens']=sha256(Path(__file__).with_name('exmr_lens.py'))
     receipt=root/'exmr_camera.json';path=root/'exmr_camera.npy'
     valid=False
     try:valid=json.loads(receipt.read_text(encoding='utf-8'))['identity']==context and json.loads(receipt.read_text(encoding='utf-8'))['output']==file_stat(path)
@@ -116,7 +120,13 @@ def camera(project,emit):
         else:
             emit('progress',current=0,total=0,message='ExMR: estimate one scene camera rotation (SimpleVO)')
             from .exmr_camera import rotations as estimate_rotations
-            rotations=np.asarray(estimate_rotations(root/'input.mp4',state['frames']),np.float32)
+            lens=None
+            if measure_lens:
+                from .exmr_lens import measure
+                lens=measure(root/'input.mp4')
+                emit('info',message=f'ExMR camera lens: {lens:.0f} mm, measured from the video' if lens else
+                     'ExMR camera lens: 24 mm (the camera turns too little to measure it)')
+            rotations=np.asarray(estimate_rotations(root/'input.mp4',state['frames'],f_mm=lens or 24),np.float32)
         if rotations.shape!=(state['frames'],3,3) or not np.isfinite(rotations).all():raise ValueError('ExMR camera has incomplete frames')
         temporary=root/'exmr_camera.partial.npy';np.save(temporary,rotations);os.replace(temporary,path)
         atomic_json(receipt,dict(identity=context,output=file_stat(path)))

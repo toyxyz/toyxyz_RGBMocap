@@ -46,6 +46,8 @@ PLATFORM_ONLY = {
     "be56d480fea45073d250b5235254bcb8825a8807baaf5b2ca4bc4a292f1fa598": "7d1061f7f56e6c47a7a9660979616fb751dd8da36f39f0f4ed72a3b81135e04d",  # handflow_engine.py
     "775f9d2dc8e6f10b29466a55979d9e4ecca6cb12c4e1570e8e6d80946896f453": "b24ced5c67edee03d9801b7b680465187730d669c6cddba16e0cd90bded3e559",  # handflow.py
     "35090769ee088242c98f2b582a8e2eff84f279d5897d42575a130e9fb5f2b1ca": "77c7162093f5bbf9b4dba46287f6542d5069cd3aef24444f531eac94335bd82f",  # exmr_backend.py
+    "20639a5a1b5d1e6ae23d0dc15d8a5da82e12dbe75bf8ccdddb1ec67ac9b38c42": "77c7162093f5bbf9b4dba46287f6542d5069cd3aef24444f531eac94335bd82f",  # exmr_backend.py: SimpleVO lens measured on macOS only
+    "78f07fab4ece77ba8d6b9a0f887bcd65f7d9943a2b6001ee138cb3c85aea9f9b": "6fa25021e9772fd7affe95e07d6157d8c5037a17d9c888d664db9b99ead2253b",  # exmr_camera.py: SimpleVO lens argument, 24 mm by default
     "c851aa0b51b55b72840f2d4bf9afa9d2c50f2549a16802d4ebbb01e28eafca11": "b82861ea8496949c3b7d914a4b6eecf6400e61dcc008a188e2b7504c317a3012",  # flow_hamer.py
     "814c81a5eea47e31dd35409b13da971b1c36b018559a1aa9dbe350aa7d468b4e": "8f7d660c54c1d44c29a75f2b3b288997d38564eceb3cf090d090a7bffbd6b974",  # flow_correction.py
     "97aad245e37c7ffa7792f777c39d9423aa75f62aac00254733e25be3cc58baef": "2e4533bdd021f57cc01baeb4c36ffe396d68ca512b743a5fd4d2cad158af65e7",  # gvhmr_preprocess.py
