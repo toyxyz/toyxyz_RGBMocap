@@ -5,6 +5,7 @@ import unittest
 
 import numpy as np
 
+from mocap.cli import parser
 from mocap.face_capture import lips_open
 from mocap.face_data import CHANNELS, POINT_INDEX, POINTS, face_options, fingerprint, save_options
 from mocap.face_smoothing import expression_profile, smooth_face_values, smooth_valid
@@ -16,6 +17,9 @@ class FaceOptionsTest(unittest.TestCase):
     def test_options_are_off_by_default(self):
         self.assertEqual(face_options(), dict(sensitive_detection=False, jaw_from_lips=False, steady_blinks=False))
         self.assertFalse(face_options({'jaw_from_lips': 1})['jaw_from_lips'])
+        args = parser().parse_args(['face', 'track', 'project'])
+        self.assertIsNone(args.sensitive_detection)
+        self.assertTrue(parser().parse_args(['face', 'track', 'project', '--steady-blinks']).steady_blinks)
 
     def test_only_capture_options_change_the_capture_identity(self):
         with TemporaryDirectory() as folder:

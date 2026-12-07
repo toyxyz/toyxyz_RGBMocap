@@ -6,6 +6,8 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHeaderView
     QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 from . import project_workspace as workspace
 from .exmr_options import DEFAULTS as EXMR_DEFAULTS
+from .face_data import face_options
+from .face_ui import FACE_OPTION_BOXES
 from .gemx_options import DEFAULTS as GEMX_DEFAULTS
 from .local_choices import offered
 from .theme import set_appearance_style, ui_px
@@ -176,7 +178,9 @@ class ModelWorkspace:
                 value = self.default_option_text(control, key, settings[group][key])
                 rows.append((label if label is not None else control.text(), value or 'Unavailable'))
             groups.append((title, rows))
-        groups.append(('Face Tracking', [(self.track_face.text(), 'On' if settings['track_face'] else 'Off')]))
+        face = [(self.track_face.text(), 'On' if settings['track_face'] else 'Off')]
+        face += [(getattr(self, name).text(), 'On' if settings['face_options'][key] else 'Off') for key, name in FACE_OPTION_BOXES]
+        groups.append(('Face Tracking', face))
         return DefaultSettingsDialog(self, groups, reset=reset).exec() == QDialog.DialogCode.Accepted
 
     def save_default_settings(self):
@@ -197,6 +201,7 @@ class ModelWorkspace:
         value = {group: {key: settings[group][key] for key in fields}
                  for group, (_, fields) in DEFAULT_SETTINGS.items()}
         value['track_face'] = self.track_face.isChecked()
+        value['face_options'] = self.selected_face_options()
         if not self.confirm_default_settings(value, reset=False):
             return
         try:
@@ -219,7 +224,7 @@ class ModelWorkspace:
                         mamma_options={'vggt_opt': DEFAULT_ENABLED},
                         prompthmr_options={'camera': 'static', **prompthmr_options({})},
                         gemx_options=GEMX_DEFAULTS,
-                        correction=correction_options(), track_face=False,
+                        correction=correction_options(), track_face=False, face_options=face_options(),
                         processing_options={'resource_mode': DEFAULT_RESOURCE_MODE})
         if not self.confirm_default_settings(built_in, reset=True):
             return
@@ -247,7 +252,7 @@ class ModelWorkspace:
                 for key, (name, _) in fields.items():
                     if key in values and self.default_option_text(getattr(self, name), key, values[key]) is not None:
                         groups[group][key] = values[key]
-        return dict(groups,track_face=start.get('track_face') is True)
+        return dict(groups,track_face=start.get('track_face') is True,face_options=face_options(start.get('face_options')))
 
     def with_default_groups(self, settings, model):
         defaults = self.default_groups()
