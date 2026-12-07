@@ -56,6 +56,7 @@ DEFAULT_SETTINGS = {
         'hand_floor_guard': ('hand_floor_guard', None),
         'knee_pin': ('knee_pin', None),
         'stay_in_place': ('stay_in_place', None),
+        'finger_smoothing': ('finger_smoothing', None),
     }),
     'processing_options': ('Processing Resources', {
         'resource_mode': ('compute_mode', 'Resource Mode'),
