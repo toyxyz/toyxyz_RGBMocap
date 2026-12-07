@@ -81,8 +81,19 @@ def evaluate(engine, parameters, project, torch, np):
     return vertical_offset
 
 
+def smooth(engine, parameters, level, torch):
+    """Optional temporal smoothing of the native parameters before geometry evaluation."""
+    from .gemx_smoothing import smooth_parameters
+
+    names = engine.body_model.runtime.public_joint_names[1:]
+    values = {key: value.numpy() for key, value in parameters.items()}
+    return {**parameters, **{key: torch.from_numpy(value) for key, value in
+                             smooth_parameters(values, names, level, FPS).items()}}
+
+
 def reconstruct(request, cfg):
     from .compute_policy import configure_worker_cpu, gpu_memory_fraction, retry_cuda
+    from .gemx_options import options as gemx_options
     from .memory_mode import effective_mode
     from .models import BY_KEY, missing
     from .paths import HOME
@@ -94,6 +105,7 @@ def reconstruct(request, cfg):
     if request.stat().st_size > 65536:
         raise ValueError('GEM-X request is too large.')
     job = json.loads(request.read_text(encoding='utf-8'))
+    options = gemx_options(job.get('gemx_options'))
     root = Path(job['root']).resolve()
     video = Path(job['video']).resolve(strict=True)
     start, end = float(job['start']), float(job['end'])
@@ -107,6 +119,11 @@ def reconstruct(request, cfg):
     from .rife_video import RECIPE, recipe, convert
     local_start = start - offset
     interpolation = recipe(job.get('interpolation') == RECIPE, source['fps'])
+    # The UI timeline can come from a container-based frame estimate that runs past
+    # the video stream when the audio track is longer. Clamp such small overruns.
+    stream_end = offset + source['duration']
+    if math.isfinite(end) and stream_end < end <= stream_end + .5:
+        end = stream_end
     length = round((end-start)*FPS)
     if (job.get('version') != 1 or not math.isfinite(start) or not math.isfinite(end)
             or not math.isfinite(offset) or not 0 <= local_start < end-offset <= source['duration'] + .002 or not 4 <= length <= 1800
@@ -137,8 +154,9 @@ def reconstruct(request, cfg):
         # The timeline starts at the first video frame. FFmpeg seeks from the container start,
         # which can precede the video when another track begins earlier.
         seek = local_start + seek_offset
+        filters = f'trim=end={end-start:.9f},fps=30:start_time=0,pad=ceil(iw/2)*2:ceil(ih/2)*2'
         command = [executable('ffmpeg'), '-v', 'error', '-nostdin', '-ss', f'{seek:.9f}', '-i', str(video),
-                   '-map', '0:v:0', '-vf', 'fps=30:start_time=0,pad=ceil(iw/2)*2:ceil(ih/2)*2',
+                   '-map', '0:v:0', '-vf', filters,
                    '-frames:v', str(length), '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p',
                    '-threads', '2', '-an', '-movflags', '+faststart', str(clip)]
         if interpolation:
@@ -207,7 +225,6 @@ def reconstruct(request, cfg):
             if value.shape != (1, length, width) or not torch.isfinite(value).all():
                 raise ValueError('Invalid native SOMA parameter: ' + key)
             parameters[key] = value[0].contiguous()
-        np.savez(project / PARAMETERS, **{key: value.numpy() for key, value in parameters.items()})
         gc.collect()
         torch.cuda.empty_cache()
         # Local asset aliases allow Model Manager's Use in Place for each file.
@@ -221,13 +238,17 @@ def reconstruct(request, cfg):
                 except OSError:
                     shutil.copyfile(models[key], destination)
             engine = MotionGeometry(str(assets), device='cuda', chunk_size=16)
+            if options['smoothing'] != 'off':
+                progress('Smoothing GEM-X body motion')
+                parameters = smooth(engine, parameters, options['smoothing'], torch)
             vertical_offset = evaluate(engine, parameters, project, torch, np)
+        np.savez(project / PARAMETERS, **{key: value.numpy() for key, value in parameters.items()})
         if any(file_stat(path) != stamp for path, stamp in inputs.items()):
             raise ValueError('Video or model files changed during inference. Previous results were preserved.')
         state = dict(version=1, source=source, start=start, end=end, fps=FPS, frames=length,
                      width=media['width'], height=media['height'], camera='static', stages={},
                      timeline=dict(start=start, step=1/FPS, frames=length),
-                     pipeline=dict(model='gemx', result='initial'), workspace_root='../../..')
+                     pipeline=dict(model='gemx', result='initial'), gemx_options=options, workspace_root='../../..')
         if interpolation:
             state['interpolation'] = interpolation
         atomic_json(project / 'project.json', state)
@@ -238,7 +259,7 @@ def reconstruct(request, cfg):
                     vertical_offset_m=vertical_offset,
                     runtime=cfg['identity'], models={key: BY_KEY[key].expected_sha256 for key in model_keys},
                     outputs={name: file_stat(project / name) for name in FILES}))
-        set_active(root, 'gemx', project)
+        set_active(root, 'gemx', project, settings={'gemx_options': options})
         finished = True
         result = 'initial'
         if job.get('correct'):

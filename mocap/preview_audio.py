@@ -1,5 +1,6 @@
 """Play source audio against the existing frame-based preview clock."""
 from pathlib import Path
+from subprocess import SubprocessError
 import time
 
 from PySide6.QtCore import QObject, QUrl
@@ -8,9 +9,15 @@ from PySide6.QtCore import QObject, QUrl
 def source_for_preview(window):
     source = window.video_path
     start = window.source_offset
-    if window.model_choice.currentData() == 'mamma' and window.mamma_inputs:
+    multi_camera = window.model_choice.currentData() == 'mamma' and bool(window.mamma_inputs)
+    if multi_camera:
         source = window.mamma_inputs[window.mamma_active_camera]['path']
-    elif not window._pear_active:
+        if window.project is not None:
+            from .project_storage import manifest
+            start += manifest(window.project).get('mamma_clock_start',0.)
+        else:
+            start += window.info.get('clock_start',0.)
+    else:
         if window.workspace_root is not None:
             from .project_workspace import read
             start -= float(read(window.workspace_root).get('time_offset', 0.))
@@ -18,7 +25,20 @@ def source_for_preview(window):
             from .project_storage import manifest
             start -= float(manifest(window.project).get('storage', {}).get('time_offset', 0.))
     if source is not None and Path(source).is_file():
-        return Path(source), max(0., start)
+        path = Path(source)
+        if not multi_camera:
+            from .video import video_start_offset
+            try:
+                status = path.stat()
+                key = (path, status.st_size, status.st_mtime_ns)
+                cached = getattr(window, '_preview_audio_timing', None)
+                if cached is None or cached[0] != key:
+                    cached = key, video_start_offset(path, timeout=2.)
+                    window._preview_audio_timing = cached
+                start += cached[1]
+            except (OSError,ValueError,KeyError,RuntimeError,SubprocessError):
+                pass
+        return path, max(0., start)
     decoder = window.video_view.decoder
     if decoder is not None and decoder.path and Path(decoder.path).is_file():
         return Path(decoder.path), window.video_view.timeline_start / window.info['fps']

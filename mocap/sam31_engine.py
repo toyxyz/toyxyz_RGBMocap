@@ -74,6 +74,12 @@ def predictor(weights, folder):
     if missing or buffers or state.unexpected_keys:
         raise ValueError('The SAM 3.1 checkpoint does not match the tracking model.')
 
+    # Keep the vision layers in the checkpoint's FP16 storage format. Meta's
+    # decoder still has explicit FP32 operations inside BF16 autocast.
+    for layer in result.model.detector.backbone.vision_backbone.modules():
+        if isinstance(layer, (torch.nn.Linear, torch.nn.Conv2d, torch.nn.ConvTranspose2d)):
+            layer.half()
+
     init = result.model.init_state
 
     @functools.wraps(init)
@@ -81,8 +87,10 @@ def predictor(weights, folder):
         return init(*args, **kwargs)
 
     result.model.init_state = init_video
+    # Keep detector batching for reproducible tracks. Finalize each frame
+    # separately so full-resolution mask work buffers do not live in a batch.
     result.model.batched_grounding_batch_size = 4
-    result.model.postprocess_batch_size = 4
+    result.model.postprocess_batch_size = 1
     return result
 
 

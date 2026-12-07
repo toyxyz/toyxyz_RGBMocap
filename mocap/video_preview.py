@@ -1,11 +1,26 @@
 """One persistent decoder, bounded cache and latest-request-wins seeking."""
 from collections import OrderedDict
+from pathlib import Path
+from subprocess import SubprocessError
 from threading import Condition
 import math
 
 import cv2
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QImage
+
+
+def preview_timing(path, frames, fps):
+    from .video import probe
+
+    try:
+        video = probe(Path(path), include_frame_times=True, timeout=4.0)
+    except (OSError, RuntimeError, SubprocessError, ValueError, KeyError, ZeroDivisionError):
+        return dict(frames=frames, fps=fps, duration=frames / fps)
+    timing = {key:video[key] for key in ('frames', 'fps', 'duration')}
+    if 'frame_times' in video:
+        timing['frame_times'] = video['frame_times']
+    return timing
 
 
 class PreviewDecoder(QThread):
@@ -97,14 +112,15 @@ class PreviewDecoder(QThread):
                         fps = float(capture.get(cv2.CAP_PROP_FPS))
                         if width <= 0 or height <= 0 or length <= 0 or not math.isfinite(fps) or fps <= 0:
                             raise ValueError("Cannot determine the video length and frame rate.")
+                        timing = preview_timing(path, length, fps)
+                        length = timing['frames']
                         if self._obsolete(generation):
                             continue
                         with self.condition:
                             self.length = length
                             self.target = min(self.target, length - 1)
                         cursor = 0
-                        self.opened.emit(generation, {"width": width, "height": height, "frames": length,
-                                                      "fps": fps, "duration": length / fps, "path": path})
+                        self.opened.emit(generation, {"width": width, "height": height, "path": path, **timing})
                         continue
                     if self._obsolete(generation, wanted):
                         continue

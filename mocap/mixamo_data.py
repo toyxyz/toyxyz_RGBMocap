@@ -27,6 +27,8 @@ def current(project,kind):
         from .motion_tools import result_is_current
         if not result_is_current(project,kind,ignore_contacts=True):return False
         state=json.loads((project/'project.json').read_text(encoding='utf-8')) if (project/'project.json').exists() else {}
+        from .camera_alignment import read as read_alignment
+        if record.get('camera_alignment')!=read_alignment(project):return False
         from .motion_tools import require_supported_project
         require_supported_project(project)
         if float(state.get('fps',30))!=record['fps']:return False
@@ -109,6 +111,8 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
         body = smplx.SMPLX(str(model), gender='neutral', num_pca_comps=12, flat_hand_mean=False, batch_size=1).eval()
     state = json.loads((project / 'project.json').read_text(encoding='utf-8')) if (project / 'project.json').exists() else {}
     fps = float(state.get('fps', 30))
+    from .camera_alignment import read as read_alignment, apply_smplx
+    alignment=read_alignment(project)
     for kind in result_sources(result):
         if current(project, kind):
             continue
@@ -119,6 +123,7 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
         sources = {filename: file_stat(project / filename)}
         sources[str(model)] = model_stamp
         params = torch.load(project / filename, map_location='cpu', weights_only=False, mmap=True)[key]
+        params = apply_smplx(params, body, alignment)
         n = len(params['body_pose'])
         if n * 10000 > max(64 * 1024 ** 2, psutil.virtual_memory().available * 0.35):
             raise MemoryError('Free more RAM or trim the clip to prepare the target skeleton safely.')
@@ -274,6 +279,7 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
             else:
                 (selected_file, selected_key) = RESULTS[kind]
                 selected_params = torch.load(project / selected_file, map_location='cpu', weights_only=False, mmap=True)[selected_key]
+                selected_params = apply_smplx(selected_params, body, alignment)
                 selected_reference = np.empty((n, 22, 3), np.float32)
                 with torch.no_grad():
                     for start in range(0, n, 32):
@@ -314,6 +320,7 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
                 report['export_upper_body_rotation_change_deg'] = upper_delta
                 base_file,base_key=RESULTS[base]
                 base_params=torch.load(project/base_file,map_location='cpu',weights_only=False,mmap=True)[base_key]
+                base_params=apply_smplx(base_params, body, alignment)
                 sources[base_file]=file_stat(project/base_file)
                 source_upper_delta=0.
                 # Explicit palm locking may adjust collar/shoulder/elbow. The
@@ -373,6 +380,9 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
                     reference='Standing surface-aligned limbs; source-neutral torso/feet; Taunt open hands; actor lengths retained',
                     animation='Constant reference-basis conversion; all joint and tip positions preserved'),
                 outputs={name:file_stat(project/name) for name in files.values()})
+            if read_alignment(project)!=alignment:
+                raise ValueError('Camera alignment changed during rig preparation. Prepare Preview again.')
+            if alignment is not None:payload['camera_alignment']=alignment
             atomic_json(project / (kind + '_mixamo.json'), payload)
             pending.unlink(missing_ok=True)
             finished = True

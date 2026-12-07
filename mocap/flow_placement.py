@@ -23,15 +23,15 @@ def wv_rotation(rotation):
     return np.stack((x,[0.,1.,0.],z))
 
 
-def placement_fit(pelvis,anchors,cameras,scene_first):
+def placement_fit(pelvis,anchors,cameras,scene_first,placement_frames=30):
     """Match official WV yaw, retain gravity, and fit only a constant offset."""
     pelvis=np.asarray(pelvis,float);cameras=np.asarray(cameras,float);a=np.asarray(anchors,float)
     if pelvis.ndim!=2 or pelvis.shape[1]!=3 or cameras.shape!=(len(pelvis),4,4) or not np.isfinite(pelvis).all():
         raise ValueError('Invalid FlowHMR placement frames')
-    if a.ndim!=2 or a.shape[1]!=4 or not 1<=len(a)<=30 or not np.isfinite(a).all():
+    if a.ndim!=2 or a.shape[1]!=4 or not 1<=len(a)<=placement_frames or not np.isfinite(a).all():
         raise ValueError('No valid SAM placement anchors. Reconstruct body features before preparing preview.')
     ids=a[:,0].astype(np.int64)
-    if not np.array_equal(ids,a[:,0]) or len(np.unique(ids))!=len(ids) or np.any(ids<0) or np.any(ids>=min(len(pelvis),30)) or np.any(a[:,3]<=.05):
+    if not np.array_equal(ids,a[:,0]) or len(np.unique(ids))!=len(ids) or np.any(ids<0) or np.any(ids>=min(len(pelvis),placement_frames)) or np.any(a[:,3]<=.05):
         raise ValueError('Invalid SAM placement anchor indices or depth')
     shared=wv_rotation(scene_first);local=wv_rotation(cameras[0,:3,:3])
     q=shared@local.T
@@ -118,7 +118,8 @@ def ensure(project,generated=False,body=None):
     k=np.asarray(anchors['intrinsics'],float)
     if k.shape!=(3,3) or not np.isfinite(k).all() or k[0,0]<=0 or k[1,1]<=0 or not np.allclose(k[2],[0,0,1]):
         raise ValueError('Invalid original-frame SAM camera intrinsics')
-    fit=placement_fit(pelvis,anchors['camera_pelvis'],cameras,scene_first)
+    from .motion_fps import first_second
+    fit=placement_fit(pelvis,anchors['camera_pelvis'],cameras,scene_first,first_second(state))
     q=torch.from_numpy(fit['rotation'].astype(np.float32));offset=torch.from_numpy(fit['offset'].astype(np.float32))
     placed={k:v.clone() if isinstance(v,torch.Tensor) else v for k,v in raw.items()}
     placed['rot6d'][0,:,0]=rotation_matrix_to_rot6d(q@rot6d_to_rotation_matrix(raw['rot6d'][0,:,0]))

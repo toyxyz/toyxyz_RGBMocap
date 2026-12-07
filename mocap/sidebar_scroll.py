@@ -1,12 +1,15 @@
 """Keep sidebar wheel input scrolling instead of editing inference settings."""
-from PySide6.QtCore import QEvent,QPointF,Qt
+from PySide6.QtCore import QEvent,QPointF,Qt,Signal
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication,QScrollArea,QComboBox,QAbstractSpinBox
 
 
 class SettingsScrollArea(QScrollArea):
+    contentLayoutChanged = Signal()
+
     def setWidget(self,widget):
         super().setWidget(widget)
+        widget.installEventFilter(self)
         self._wheel_controls={}
         for control in [*widget.findChildren(QComboBox),*widget.findChildren(QAbstractSpinBox)]:
             self._wheel_controls[control]=control
@@ -16,6 +19,8 @@ class SettingsScrollArea(QScrollArea):
                 self._wheel_controls[edit]=control;edit.installEventFilter(self)
 
     def eventFilter(self,watched,event):
+        if watched is self.widget() and event.type()==QEvent.LayoutRequest:
+            self.contentLayoutChanged.emit()
         if event.type()!=QEvent.Wheel:return super().eventFilter(watched,event)
         control=getattr(self,'_wheel_controls',{}).get(watched)
         if control is None:return super().eventFilter(watched,event)

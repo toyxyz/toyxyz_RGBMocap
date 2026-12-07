@@ -581,7 +581,16 @@ def tick():
         for area in bpy.context.screen.areas:
             if area.type == 'VIEW_3D':
                 area.tag_redraw()
-    return 0.02 if receiver.sock is not None else None
+    if receiver.sock is None:
+        return None
+    interval = 0.02
+    for slot in receiver.rigs:
+        schema = receiver.schemas[slot]
+        numerator, denominator = schema.get('fps_num'), schema.get('fps_den')
+        if (type(numerator) is int and type(denominator) is int
+                and 0 < denominator <= numerator <= 120 * denominator):
+            interval = min(interval, 0.5 * denominator / numerator)
+    return interval
 
 
 def stop_timer():

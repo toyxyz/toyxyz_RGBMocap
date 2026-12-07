@@ -122,8 +122,8 @@ class FrameArray:
 def project_signature(project):
     """Small publication receipts, shared by the loader and its GUI consumer."""
     project=Path(project)
-    names=dict.fromkeys(('tracking.npz','keypoints.npz','soma-result.json','soma-correction.json',
-        'flowhmr_pending.json','flow_camera_sources.json',
+    names=dict.fromkeys(('tracking.npz','keypoints.npz','soma-result.json','soma-correction.json','camera_alignment.json',
+        'flowhmr_pending.json','flow_camera_sources.json','vidihand_take.npz',
         *(value[0] for value in RESULTS.values()),
         *(f'{kind}_{suffix}' for kind in RESULTS for suffix in
           ('joints.npz','mesh.json','sources.json','artifacts.json','correction.json',
@@ -186,7 +186,7 @@ def motion_summary(joints):
 
 def load_contact_track(project,base,cancelled=lambda:False):
     """Sparse contact metadata, shared by single and multiple actor loaders."""
-    from .foot_contacts import read_edit,normalize_ranges
+    from .foot_contacts import read_contact_edits, normalize_ranges, timeline_timing
     from .result_artifacts import pending_path
     if cancelled():raise LoadCancelled()
     stem='corrected_'+base
@@ -208,17 +208,19 @@ def load_contact_track(project,base,cancelled=lambda:False):
         if rows.ndim!=2 or rows.shape[1]!=6:raise ValueError('Invalid foot-lock segments')
         generated=normalize_ranges([[(int(s),int(e)) for f,s,e,*_ in rows if int(f)==foot] for foot in range(2)],context['frames'])
         automatic=normalize_ranges([[(int(s),int(e)) for f,s,e in data['automatic'] if int(f)==foot] for foot in range(2)],context['frames']) if 'automatic' in data else [list(t) for t in generated]
+    from .body_contact_overlay import track_from_report
     hand=report.get('hand_lock',{})
     hand_generated=[[(int(s['start']),int(s['end'])) for s in hand.get('segments',[]) if s['foot']==h] for h in (0,1)]
     generated+=hand_generated;automatic+=hand.get('automatic',[[],[]])
-    edited,revision,warning=read_edit(project,base,context)
-    if edited is not None and len(edited)==2:edited+=hand_generated
-    ranges=edited if edited is not None else (automatic if revision else generated)
-    return {'ranges':ranges,'automatic':automatic,'context':context,'revision':revision,
+    edited,body,revision,warning=read_contact_edits(project,base,context)
+    timing=timeline_timing(report,context['frames'],generated,automatic,edited,body,revision,report.get('contact_revision'))
+    return {**timing,'context':context,'revision':revision,
         'mode':report.get('mode','flat'),
+        'body_contacts':track_from_report(report),
+        'shared_world':bool(report.get('shared_floor')),
         'levels':[[[int(s),int(e),float(y)] for f,s,e,x,y,z in rows if int(f)==foot] for foot in range(2)],
         'level_starts':[[int(s) for f,s,e,x,y,z in rows if int(f)==foot] for foot in range(2)],
-        'manual':edited is not None,'warning':warning,'applied_revision':report.get('contact_revision')}
+        'warning':warning,'applied_revision':report.get('contact_revision')}
 
 
 class ProjectPreview:
@@ -303,6 +305,12 @@ class PreviewDataLoader(QThread):
             result = ProjectPreview(project)
             cancelled = lambda: self.stopping or generation != self.generation
             try:
+                from .first_person.rig import is_project as is_first_person_take, open_preview as open_first_person
+                if is_first_person_take(project):
+                    open_first_person(result, cancelled)
+                    if cancelled():raise LoadCancelled()
+                    self.ready.emit(generation, result)
+                    continue
                 from .gemx_result import is_project, open_preview
                 if is_project(project):
                     open_preview(result, cancelled)

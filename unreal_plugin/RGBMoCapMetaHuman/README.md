@@ -4,33 +4,39 @@ Connect RGB MoCap motion streams to assembled MetaHumans or UE5 Manny and Quinn
 actors. Each source row shows its connected actors and target types. MetaHumans
 can also receive tracked expressions. The plugin retargets motion using the
 receiving project's existing character meshes. The [manual Live Link
-workflow](../../docs/UNREAL_LIVE_LINK.md) remains available.
+workflow](https://github.com/toyxyz/toyxyz_RGBMocap/blob/main/docs/UNREAL_LIVE_LINK.md)
+remains available.
+
+**Bake...** saves the connected take to an Animation Sequence in the editor.
+In Connect 0.6.1, a MetaHuman connection with **Face** enabled and saved
+**Track Face** data also writes a synchronized `<AnimationName>_Face` sequence.
+See [Bake a connected take](../../docs/UNREAL_LIVE_LINK.md#bake-a-connected-take).
 
 ## Install
 
-1. [Download RGB MoCap Connect 0.5.0 for UE 5.7.4 / Win64](https://github.com/toyxyz/toyxyz_RGBMocap/releases/download/unreal-rgbmocap-connect-v0.5.0/RGBMoCapConnect_UE5.7.4_Win64_v0.5.0.zip)
-   and its [SHA-256 checksum](https://github.com/toyxyz/toyxyz_RGBMocap/releases/download/unreal-rgbmocap-connect-v0.5.0/RGBMoCapConnect_UE5.7.4_Win64_v0.5.0.zip.sha256).
-   For another Unreal build, see [Build and verification](#build-and-verification).
+1. Download the [prebuilt bundle](https://github.com/toyxyz/toyxyz_RGBMocap/blob/main/docs/UNREAL_LIVE_LINK.md#prebuilt-downloads)
+   for your exact Unreal Engine version and BuildId. Extract it to find the
+   RGB MoCap Connect receiver ZIP. Use [Build and verification](#build-and-verification)
+   to build for another engine build.
 2. Close Unreal. Extract the `RGBMoCapMetaHuman` folder into your project's
    `Plugins` folder. Create `Plugins` if needed. Replace the entire existing
    `RGBMoCapMetaHuman` folder when upgrading.
 3. Open the project and enable **RGB MoCap Connect**, **Live Link** and
    **UDP Messaging** if necessary. Restart when requested.
 
-The prebuilt modules were compiled with stock Unreal Engine **5.7.4**, Win64,
-BuildId **47537391**. Other engine builds may need compilation from source.
-The descriptor uses compatible EngineVersion 5.7.0. The ZIP includes source and
-authored DLLs, not Unreal Engine, characters, Epic content or a sample project.
+The 0.6.1 bundles target Epic Games Launcher UE **5.6.1**, **5.7.4** and **5.8.4**
+on Win64. The receiver ZIP contains source and authored DLLs. Use your own
+Unreal project and character assets.
 
 ## Prepare RGB MoCap
 
-Install Unreal Engine 5.7.4 and Visual Studio 2022 Desktop development with C++
-plus a Windows SDK. Close RGB MoCap and run `Setup_UnrealStream.cmd` in its app
-folder. This compiles and verifies the optional sender against your local
-engine. Sender setup is separate from `install.cmd` and `update.cmd`.
-Rerun it after sender source or engine changes. Receiver 0.5.0 uses the same
-sender protocol as 0.4.0. If upgrading from a sender older than 0.4.0, update
-RGB MoCap and rerun sender setup for the current face revision checks.
+Update RGB MoCap to the current `main` version. Run
+`Setup_UnrealStream.cmd --prebuilt <sender.zip>` from the app folder with the
+inner sender ZIP from the same bundle. The installed editor hosts the sender
+without a local build. For another engine build, use the
+[local build option](https://github.com/toyxyz/toyxyz_RGBMocap/blob/main/docs/UNREAL_LIVE_LINK.md#build-the-sender-locally).
+Sender setup runs separately from `install.cmd` and `update.cmd`. Rerun
+sender setup after an engine or sender source change.
 
 ## Connect
 
@@ -88,7 +94,10 @@ scale. A standalone mannequin mesh may leave **Anim Class** empty. Manny and
 Quinn use the UE5 mannequin skeleton and its standard IK guides. The solver
 measures actual target rest lengths, transfers rest-relative rotations and limb
 directions, scales travel and calculates leg reach. On mannequins it preserves
-scaled ankle spacing and updates the hand and foot IK guides.
+scaled ankle spacing and updates the hand and foot IK guides. The clavicles
+follow source movement relative to the chest. For a target with lower rest
+arms, the solver partially compensates the shoulder drop using the clavicle
+and upper-arm angles in both reference skeletons.
 Ground Contact and Floor Offset on the connection component control an estimated
 flat floor in component-space centimetres. This does not trace world geometry,
 solve uneven terrain, add temporal sticky foot locks or remove existing source

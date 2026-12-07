@@ -6,11 +6,13 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHeaderView
     QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 from . import project_workspace as workspace
 from .exmr_options import DEFAULTS as EXMR_DEFAULTS
+from .gemx_options import DEFAULTS as GEMX_DEFAULTS
 from .local_choices import offered
 from .theme import set_appearance_style, ui_px
 from .project_storage import manifest
 from .storage import atomic_json
 from .video import select_preview
+from .vggt_camera_opt import DEFAULT_ENABLED, enabled as vggt_opt_enabled
 
 DEFAULTS = 'default_settings'
 # Stored keys map to the editor controls. Checkboxes supply their own labels.
@@ -22,6 +24,7 @@ DEFAULT_SETTINGS = {
     }),
     'flow_options': ('FlowHMR', {
         'camera_interval': ('flow_sampling', 'Camera / Sampling'),
+        'vggt_opt': ('flow_vggt_opt', None),
         'fast_sam': ('fast_sam', None),
         'sam_batch4': ('flow_batch4', None),
         'sam_gpu_crop': ('flow_gpu_crop', None),
@@ -38,20 +41,30 @@ DEFAULT_SETTINGS = {
         'camera': ('prompthmr_camera', 'Camera'),
         'interaction': ('prompthmr_interaction', None),
     }),
+    'mamma_options': ('MAMMA', {
+        'vggt_opt': ('mamma_vggt_opt', None),
+    }),
+    'gemx_options': ('GEM-X', {
+        'smoothing': ('gemx_smoothing', 'Smoothing'),
+    }),
     'correction': ('Motion Correction', {
         'mode': ('correction_mode', 'Correction Mode'),
         'preset': ('correction_preset', 'Lock Preset'),
         'foot_lock': ('foot_lock', None),
         'hand_lock': ('hand_lock', None),
+        'body_contact': ('body_contact', None),
+        'hand_floor_guard': ('hand_floor_guard', None),
+        'knee_pin': ('knee_pin', None),
+        'stay_in_place': ('stay_in_place', None),
     }),
     'processing_options': ('Processing Resources', {
         'resource_mode': ('compute_mode', 'Resource Mode'),
     }),
 }
-PROJECT_DEFAULT_GROUPS = ('flow_options', 'exmr_options', 'prompthmr_options', 'correction')
+PROJECT_DEFAULT_GROUPS = ('flow_options', 'exmr_options', 'prompthmr_options', 'mamma_options', 'gemx_options', 'correction')
 DEFAULT_RESOURCE_MODE = 'auto'
 GVHMR_DEFAULTS = dict(htd=True, footmr=True, handflow=True)
-FLOW_DEFAULTS = dict(camera_interval=0, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
+FLOW_DEFAULTS = dict(camera_interval=0, vggt_opt=DEFAULT_ENABLED, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
                      sam_hand_stride4=True, hamer=False)
 
 
@@ -101,7 +114,8 @@ class DefaultSettingsDialog(QDialog):
 
 class ModelWorkspace:
     def selected_flow_options(self):
-        return dict(camera_interval=self.flow_sampling.currentData(), fast_sam=self.fast_sam.isChecked(),
+        return dict(camera_interval=self.flow_sampling.currentData(), vggt_opt=self.flow_vggt_opt.isChecked(),
+                    fast_sam=self.fast_sam.isChecked(),
                     sam_batch4=self.flow_batch4.isChecked(), sam_gpu_crop=self.flow_gpu_crop.isChecked(),
                     sam_hand_stride4=self.flow_hand_stride4.isChecked(),hamer=self.flow_hamer.isChecked())
 
@@ -109,6 +123,7 @@ class ModelWorkspace:
         return dict(result=self.active_result,correction=self.selected_correction_options(),
             mamma_options=self.mamma_options(),
             prompthmr_options=self.prompthmr_options(),
+            gemx_options=self.gemx_options(),
             flow_options=self.selected_flow_options(),
             exmr_options={'static_camera':self.exmr_camera.currentData(),'smoothing':'global' if self.exmr_smoothing.isChecked() else 'none'})
 
@@ -124,11 +139,13 @@ class ModelWorkspace:
         self.active_result=self.selected_result()
         self.restore_mamma_options(settings.get('mamma_options',{}))
         self.restore_prompthmr_options(settings.get('prompthmr_options',{}))
+        self.restore_gemx_options(settings.get('gemx_options',{}))
 
     def restore_workflow_options(self, settings):
         flow = {**FLOW_DEFAULTS, **settings.get('flow_options', {})}
         self.flow_hamer.setChecked(False)
         self.flow_sampling.setCurrentIndex(max(0, self.flow_sampling.findData(flow['camera_interval'])))
+        self.flow_vggt_opt.setChecked(vggt_opt_enabled(flow))
         self.fast_sam.setChecked(flow['fast_sam'])
         self.flow_batch4.setChecked(flow['sam_batch4'])
         self.flow_gpu_crop.setChecked(flow['sam_gpu_crop'])
@@ -199,7 +216,9 @@ class ModelWorkspace:
         built_in = dict(gvhmr_options=GVHMR_DEFAULTS,
                         flow_options={**FLOW_DEFAULTS, 'refine_camera_rotation': False},
                         exmr_options={**EXMR_DEFAULTS, 'refine_camera_rotation': False},
+                        mamma_options={'vggt_opt': DEFAULT_ENABLED},
                         prompthmr_options={'camera': 'static', **prompthmr_options({})},
+                        gemx_options=GEMX_DEFAULTS,
                         correction=correction_options(), track_face=False,
                         processing_options={'resource_mode': DEFAULT_RESOURCE_MODE})
         if not self.confirm_default_settings(built_in, reset=True):
@@ -262,6 +281,8 @@ class ModelWorkspace:
                 self._tool_refinement['gvhmr'] = (GVHMR_DEFAULTS['htd'], GVHMR_DEFAULTS['footmr'],
                                                   True, GVHMR_DEFAULTS['handflow'])
                 self.restore_prompthmr_options({'people': self.prompthmr_people.value()})
+                self.mamma_vggt_opt.setChecked(DEFAULT_ENABLED)
+                self.restore_gemx_options(GEMX_DEFAULTS)
                 self.restore_track_face(False)
             return
         from .motion_tools import result_kind
@@ -287,15 +308,15 @@ class ModelWorkspace:
         self.restore_track_face(defaults['track_face'])
 
     def workspace_view(self):
-        fps=self.info['fps'] if self.info else 30.
+        from .video import frame_time
+        info=self.info or {'fps':30.}
         return dict(track_face=self.track_face.isChecked(),
-            camera_background=self.camera_tools.background_options(),source_time=self.source_offset+self.slider.value()/fps,
-            trim_time=[self.source_offset+self.slider.clip_in/fps,self.source_offset+self.slider.clip_out/fps],
+            camera_background=self.camera_tools.background_options(),source_time=self.source_offset+frame_time(info,self.slider.value()),
+            trim_time=[self.source_offset+frame_time(info,index) for index in (self.slider.clip_in,self.slider.clip_out)],
             camera={**{key:np.asarray(getattr(self.motion_view,key)).tolist()
                     for key in ('yaw','pitch','distance','pan','scene_center')},'target':self.motion_view.target().tolist()})
 
     def remember_workspace_model(self):
-        if getattr(self,"_pear_active",False):return
         root=self.workspace_root
         if root is None:return
         if self.project is not None:
@@ -318,13 +339,13 @@ class ModelWorkspace:
     def restore_workspace_view(self,view):
         self.camera_tools.restore_background(view.get('camera_background',{}))
         if self.info:
-            fps=self.info['fps']
+            from .video import frame_at_time
             times=view.get('trim_time')
             if times:
-                first=max(0,round((times[0]-self.source_offset)*fps))
-                end=min(self.slider.maximum()+1,round((times[1]-self.source_offset)*fps))
+                first=max(0,frame_at_time(self.info,times[0]-self.source_offset))
+                end=min(self.slider.maximum()+1,frame_at_time(self.info,times[1]-self.source_offset))
                 if first<end:self.slider.set_clip(first,end)
-            frame=round((view.get('source_time',self.source_offset)-self.source_offset)*fps)
+            frame=frame_at_time(self.info,view.get('source_time',self.source_offset)-self.source_offset)
             self.slider.setValue(max(0,min(self.slider.maximum(),frame)))
             self.seek(self.slider.value())
         if view.get('camera'):
@@ -348,17 +369,21 @@ class ModelWorkspace:
             workspace.model_project(root,state['active_model'],state)
             if self.workspace_root is not None and self.workspace_root!=root and not self.busy:
                 self.remember_workspace_model()
+            if self.workspace_root != root:
+                self.clear_first_person_calibration()
             self.clear_mamma_inputs()
             self.workspace_root=root
             self._workspace_camera=None
             if not self.switch_workspace_model(state['active_model'],opening=True):
                 return False
             self.restore_track_face(self.saved_track_face(state.get('view',{})))
+            from .recent_projects import record
+            record(root)
             return True
         except (OSError,ValueError,KeyError) as error:
             self.status.setText('Cannot open project: '+str(error));return False
 
-    def switch_workspace_model(self,model,opening=False):
+    def switch_workspace_model(self,model,opening=False,*,fps_mode=None):
         root=self.workspace_root
         try:
             state=workspace.read(root)
@@ -367,12 +392,26 @@ class ModelWorkspace:
                 self.remember_workspace_model()
                 state=workspace.read(root)
             else:view=state.get('models',{}).get(model,{}).get('view',state.get('view',{}))
-            target=workspace.model_project(root,model,state)
+            entry=state.get('models',{}).get(model,{})
+            mode=fps_mode or entry.get('fps_mode','default')
+            target=workspace.model_project(root,model,state,fps_mode=mode)
+            trim=view.get('trim_time')
+            if fps_mode is not None and trim:
+                from .people_store import root_for
+                data=manifest(root_for(target)) if (target/'project.json').is_file() else None
+                if data is None or max(abs(data['start']-trim[0]),abs(data['end']-trim[1]))>0.5/data['fps']+1e-6:
+                    target=workspace.matching_timing_project(root,model,mode,trim)
             self.stop_playback()
+            self._workspace_pending_view=view
             self._workspace_loading=True
             try:
                 if (target/'project.json').is_file():
-                    self.load_project(target)
+                    if not self.load_project(target):
+                        return False
+                    # The take records what was applied. The workspace can have a different next choice.
+                    settings = entry.get('settings', {})
+                    if model == 'gemx' and isinstance(settings, dict) and 'gemx_options' in settings:
+                        self.restore_gemx_options(settings['gemx_options'])
                 else:
                     self.clear_preview();self.reset_people();self.project=None
                     self.video_view.set_observations({})
@@ -382,12 +421,16 @@ class ModelWorkspace:
                     self.select_model()
                     settings = state.get('models', {}).get(model, {}).get('settings', {})
                     self.restore_workspace_settings(self.with_default_groups(settings, model))
-                    if opening or (model=='mamma' and state.get('mamma_inputs') and not self.mamma_inputs):self.open_workspace_video(state)
+                    if fps_mode is not None or mode=='original':
+                        self.open_workspace_video(state, prefer_source=True)
+                    elif opening or (model=='mamma' and state.get('mamma_inputs') and not self.mamma_inputs):
+                        self.open_workspace_video(state)
+                    self.set_motion_fps(mode)
+                    timing=' at Original FPS' if mode=='original' else ''
                     self.status.setText('MAMMA inputs loaded. Prepare its runtime and models in Model Manager, then Reconstruct 3D.' if model=='mamma' else
-                        f'{self.model_choice.currentText()} has no saved motion in this project. Use Reconstruct 3D.')
+                        f'{self.model_choice.currentText()} has no matching saved motion{timing}. Use Reconstruct 3D.')
             finally:self._workspace_loading=False
-            workspace.set_active(root,model,target if (target/'project.json').is_file() else None,view)
-            self._workspace_pending_view=view
+            workspace.set_active(root,model,target if (target/'project.json').is_file() else None,view,fps_mode=mode)
             self.restore_workspace_view(view)
             self.setWindowTitle('RGB MoCap | '+root.name)
             self.update_readiness()
@@ -398,7 +441,7 @@ class ModelWorkspace:
             self.model_choice.blockSignals(False)
             self.status.setText('Cannot switch model: '+str(error));return False
 
-    def open_workspace_video(self,state):
+    def open_workspace_video(self,state,*,prefer_source=False):
         self._rife_source_fps = float(state.get('source', {}).get('fps') or 0)
         self.rife_interpolation.setChecked(False)
         self.video_path=workspace.media_path(self.workspace_root,state)
@@ -409,6 +452,8 @@ class ModelWorkspace:
             return
         relative=state.get('reference')
         reference=workspace.child(self.workspace_root,relative) if relative else None
+        if prefer_source and self.video_path.is_file():
+            reference=None
         self._workspace_video_reference=bool(reference and (reference/'project.json').is_file() and (reference/'input.mp4').is_file())
         if self._workspace_video_reference:
             data=manifest(reference);fps=data['fps']

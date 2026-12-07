@@ -49,7 +49,8 @@ def publish(job,emit):
     from .scene_camera import VERSION,camera_sources
     from .engines import save_tensor
     from .mamma_publish import media_link
-    from .video import executable
+    from .video import executable, write_original_clip
+    from .motion_fps import ORIGINAL, rate_fields, saved_mode, saved_rate
     from .project_workspace import set_active,read
     torch.set_num_threads(4);work=work_for(job);root=job['root'];n=job['frames']
     done=json.loads((work/'complete.json').read_text(encoding='utf8'))
@@ -60,12 +61,17 @@ def publish(job,emit):
     record=joblib.load(work/'results.pkl');media=json.loads((work/'media.json').read_text(encoding='utf8'))
     if not 1<=len(record['people'])<=8:raise ValueError('PromptHMR returned an unsupported actor count.')
     selected='corrected_initial' if job['correction_enabled'] else 'initial'
-    common=dict(version=1,source=job['source'],start=job['start'],end=job['start']+n/30,fps=30,frames=n,
-        width=media['width'],height=media['height'],camera=job['options'].get('camera','static'),stages={},timeline=dict(start=job['start'],step=1/30,frames=n),
+    native=saved_mode(job)==ORIGINAL
+    rate=saved_rate(job) if native else None
+    fps=float(rate) if native else 30
+    common=dict(version=1,source=job['source'],start=job['start'],end=job['start']+n/fps,fps=fps,frames=n,
+        width=media['width'],height=media['height'],camera=job['options'].get('camera','static'),stages={},timeline=dict(start=job['start'],step=1/fps,frames=n),
         pipeline=dict(model='prompthmr',result=selected),correction=job['correction'],prompthmr_options=job['options'],
         workspace_root=os.path.relpath(root,group))
     if job.get('interpolation'):
         common['interpolation'] = job['interpolation']
+    if native:
+        common.update(rate_fields(rate))
     atomic_json(group/'project.json',common);media_link(work/'input.mp4',group/'input.mp4')
     prior={}
     try:prior={p['id']:p for p in json.loads((group/'people.json').read_text(encoding='utf8'))['people']}
@@ -93,14 +99,14 @@ def publish(job,emit):
             with temp.open('wb') as stream:np.savez(stream,world_to_camera=matrices)
             os.replace(temp,target)
         finally:temp.unlink(missing_ok=True)
-        camera_track=dict(path='camera_track.npz',stat=file_stat(target),start=job['start'],fps=30)
+        camera_track=dict(path='camera_track.npz',stat=file_stat(target),start=job['start'],fps=fps)
     people=[];projects=[]
     for number,(track_id,person) in enumerate(tracks,1):
         hands=hand_policy(person)
         frames=np.asarray(person['frames'],dtype=np.int64);observed=np.asarray(person.get('detected',np.ones(len(frames))),dtype=bool)
         if frames.shape!=(len(person['smplx_world']['pose']),) or observed.shape!=frames.shape or np.any(np.diff(frames)<=0) or (frames<0).any() or (frames>=n).any():
             raise ValueError('Invalid PromptHMR actor frame mapping.')
-        runs=visible_runs(frames[observed],30,0,n)
+        runs=visible_runs(frames[observed],fps,0,n)
         row=dict(id=number,name=prior.get(number,{}).get('name',f'Person {number}'),color=prior.get(number,{}).get('color',person_color(number)),
             checked=prior.get(number,{}).get('checked',True),observations=int(observed.sum()),first=int(frames[0]),last=int(frames[-1]),takes=[])
         for take,(first,end) in enumerate(runs):
@@ -109,8 +115,8 @@ def publish(job,emit):
                 # Do not fill an unobserved discontinuity with another actor.
                 raise ValueError('PromptHMR returned a non-contiguous track. Use a shorter trim around this take.')
             project=group/'actors'/f'person_{number:04}'/f'take_{take:03}';project.mkdir(parents=True,exist_ok=True)
-            state=dict(common,frames=end-first,start=job['start']+first/30,end=job['start']+end/30,
-                timeline=dict(start=job['start']+first/30,step=1/30,frames=end-first),people_root=os.path.relpath(group,project),
+            state=dict(common,frames=end-first,start=job['start']+first/fps,end=job['start']+end/fps,
+                timeline=dict(start=job['start']+first/fps,step=1/fps,frames=end-first),people_root=os.path.relpath(group,project),
                 person_id=number,person_frames=[first,end],workspace_root=os.path.relpath(root,project))
             native=dict(raw=file_stat(work/'results.pkl'),range=[first,end],track_id=str(track_id),body=file_stat(BY_KEY['smplx'].path),adapter=sha256(Path(__file__)),hand_pose_policy=hands)
             receipt=project/'prompthmr_source.json';reuse=False
@@ -132,6 +138,13 @@ def publish(job,emit):
                 atomic_json(receipt,dict(version=1,native=native,output=file_stat(project/'hmr4d_results.pt')))
             if not (project/'input.mp4').exists():
                 if first==0 and end==n:media_link(group/'input.mp4',project/'input.mp4')
+                elif native:
+                    target=project/'input.partial.mp4'
+                    try:
+                        write_original_clip(group/'input.mp4',target,rate,first,end)
+                        target.replace(project/'input.mp4')
+                    finally:
+                        target.unlink(missing_ok=True)
                 else:
                     subprocess.run([executable('ffmpeg'),'-v','error','-i',str(group/'input.mp4'),'-vf',f'trim=start_frame={first}:end_frame={end},setpts=PTS-STARTPTS',
                         '-an','-c:v','libx264','-crf','18','-preset','fast','-threads','2',str(project/'input.mp4')],check=True,creationflags=0x08000000)

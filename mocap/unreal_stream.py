@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 from queue import Empty, Full, Queue
+from select import select
 import secrets
 import socket
 import struct
@@ -15,10 +16,12 @@ import time
 import numpy as np
 
 from .bone_stream import MAX_ACTORS, Y_TO_Z
+from .unreal_bake import BakeServer
 
 
 LIMIT = 4 * 1024 * 1024
 SOURCE = 'developer-build/unreal-live-link'
+LEGACY_SOURCE = 'e1a6cbed5d96eda374235bcb40d855a311280b70b28c9ea2d73256b2a866c08a'
 # Same convention as the verified MetaHuman pilot: source (-Z, X, Y),
 # followed by -90 degrees world yaw on BOTH reference and animation.
 SOURCE_TO_UE = np.array(((0., 0., -1.), (1., 0., 0.), (0., 1., 0.)))
@@ -53,15 +56,22 @@ def configuration(root):
             raise ValueError('Invalid optional Unreal project path.')
         module = project.parent / 'Binaries/Win64/UnrealEditor-RGBMoCapLiveLink.dll'
         engine = Path(data['engine'])
-        if (data['version'] != 1 or data['source'] != source_identity(root)
+        if (data['version'] != 1 or data['source'] not in (source_identity(root), LEGACY_SOURCE)
                 or not project.is_file() or not module.is_file()
                 or sha256(module.read_bytes()).hexdigest() != data['module']
                 or sha256((engine / 'Engine/Build/Build.version').read_bytes()).hexdigest() != data['engine_build']
                 or not (engine / 'Engine/Binaries/Win64/UnrealEditor-Cmd.exe').is_file()):
             raise ValueError('Unreal Live Link support changed. Run Setup_UnrealStream.cmd again.')
+        if 'build_id' in data:
+            engine_modules = engine / 'Engine/Binaries/Win64/UnrealEditor.modules'
+            sender_modules = module.with_name('UnrealEditor.modules')
+            build_id = data['build_id']
+            if any(json.loads(path.read_text(encoding='utf-8-sig')).get('BuildId') != build_id
+                   for path in (engine_modules, sender_modules)):
+                raise ValueError('The prebuilt Live Link sender does not match this Unreal Engine BuildId. Run Setup_UnrealStream.cmd again.')
         return engine, project
     except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:
-        raise ValueError('Run Setup_UnrealStream.cmd first (Unreal Engine 5.7 and Visual Studio C++ tools required).') from error
+        raise ValueError('Run Setup_UnrealStream.cmd with a matching prebuilt sender ZIP or the Unreal C++ build tools.') from error
 
 
 def local_transforms(world, parents):
@@ -177,8 +187,9 @@ class UnrealStream:
         engine, project = configuration(root)
         self.connected = False
         self.ready = False
+        self.original_fps = False
         self.errors = Queue(maxsize=1)
-        self.latest = ((), {})
+        self.latest = ((), {}, {}, None)
         self.changed = Event()
         self.stopping = Event()
         self.listener = socket.socket()
@@ -194,6 +205,7 @@ class UnrealStream:
         command = [str(engine / 'Engine/Binaries/Win64/UnrealEditor-Cmd.exe'), str(project),
                    '-run=RGBMoCapLiveLink',
                    '-unattended', '-nullrhi', '-nosound', '-nosplash', '-NoLiveCoding',
+                   '-NoCompile', '-Multiprocess',  # Skip the editor's automatic build and SDK discovery.
                    '-Messaging', '-NoAssetRegistryCache', '-NoShaderCompile', '-NoAutoLoadPlugins',
                    '-RGBPort='+str(self.port),
                    '-abslog='+str(self.log_path.with_suffix('.engine.log'))]
@@ -206,12 +218,31 @@ class UnrealStream:
             self.listener.close()
             self.log.close()
             raise
+        try:
+            self.bake = BakeServer(local_transforms, self.stopping)
+        except OSError:
+            self.bake = None  # The live transport can still work.
         # Normal interpreter shutdown must wait for owned-process cleanup.
         self.thread = Thread(target=self._serve, args=(token,), name='Unreal Live Link', daemon=False)
         self.thread.start()
 
-    def publish(self, actors, selected=None, faces=None):
-        self.latest = (actors, faces or {})
+    def publish(self, actors, selected=None, faces=None, takes=None, *, fps=None):
+        offers = {}
+        if self.bake:
+            registered = {}
+            for actor, name, rig, *_ in actors:
+                take = (takes or {}).get(actor)
+                if take is None:
+                    continue
+                subject = subject_name(actor, name)
+                source = str(take.frames) if isinstance(take.frames, (str, Path)) else id(take.frames)
+                identity = (self.bake.token, source, id(take.transform), take.count, take.fps,
+                            take.face.revision if take.face else None)
+                revision = sha256(repr(identity).encode()).hexdigest()
+                offers[subject] = revision
+                registered[subject, rig.key, revision] = take
+            self.bake.takes = registered
+        self.latest = (actors, faces or {}, offers, fps)
         self.changed.set()
 
     def error(self):
@@ -264,6 +295,9 @@ class UnrealStream:
         finally:
             self.ready = self.connected = False
             self.listener.close()
+            self.stopping.set()
+            if self.bake:
+                self.bake.stop()
             if self.process.poll() is None:
                 self.process.terminate()
             try:
@@ -280,7 +314,16 @@ class UnrealStream:
             self.changed.clear()
             latest = self.latest
             if latest is not last:
-                encoded = encode(snapshot(latest[0], schemas, latest[1]))
+                data = snapshot(latest[0], schemas, latest[1])
+                fps = latest[3]
+                if fps is not None:
+                    data.update(fps_num=fps.numerator, fps_den=fps.denominator)
+                if self.bake and latest[2]:
+                    data.update(bake_port=self.bake.server_port, bake_token=self.bake.token)
+                    for row in data['actors']:
+                        if row['subject'] in latest[2]:
+                            row['bake_take'] = latest[2][row['subject']]
+                encoded = encode(data)
                 last = latest
             now = time.monotonic()
             if encoded is not None and (now-sent > 1. or latest is not getattr(self, '_sent', None)):
@@ -289,7 +332,7 @@ class UnrealStream:
                 self._sent, sent = latest, now
             client.settimeout(.01)
             try:
-                data = client.recv(1024)
+                data = client.recv(1024) if latest[3] is None or select([client], [], [], 0)[0] else None
             except socket.timeout:
                 data = None
             if data == b'':
@@ -303,7 +346,8 @@ class UnrealStream:
                     report = json.loads(line)
                     self.ready = True
                     self.connected = report.get('connected') is True
+                    self.original_fps = report.get('original_fps') is True
                     status_at = now
             if now-status_at > 10:
                 raise TimeoutError('Live Link bridge stopped responding. Select Retry.')
-            self.changed.wait(.02)
+            self.changed.wait(.02 if latest[3] is None else .005)

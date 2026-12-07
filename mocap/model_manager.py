@@ -6,7 +6,7 @@ from pathlib import Path
 import stat
 from uuid import uuid4
 
-from .models import BY_KEY, MODELS_LIST, STAGE_REQUIREMENTS, ready
+from .models import BY_KEY, MODELS_LIST, MOSE3_KEYS, STAGE_REQUIREMENTS, ready
 from .motion_tools import MOTION_TOOLS
 from .paths import HOME, MODEL_FILES, MODELS, ROOT, UPSTREAM
 from .storage import atomic_json
@@ -19,18 +19,21 @@ def workflow_catalog():
     catalog = {}
     for key, tool in MOTION_TOOLS.items():
         stages = tool.stages(refine=True, footmr=True, handflow=True)
-        if key in ('mamma', 'prompthmr', 'pear', 'gemx'):
+        if key in ('mamma', 'prompthmr', 'gemx'):
             stages = (*stages, key + '_assets')
         if key in SUPPORTED:
             stages = (*stages, 'people', 'sam31_people')
-        if key == 'pear':
-            stages = (*stages, 'pear_align')
         if key == 'prompthmr':
             stages = (*stages, 'prompthmr_camera_assets')
+            from .prompthmr_models import GEO_CALIB_KEY
         keys = {model for stage in stages for model in STAGE_REQUIREMENTS.get(stage, ())}
+        if key == 'prompthmr':
+            keys.add(GEO_CALIB_KEY)
+        if key == 'vidihand2':
+            keys.update(STAGE_REQUIREMENTS['flow_camera'])
         if key == 'flowhmr':
-            keys.update(('flow_metadata', *MODEL_KEYS))
-        if not tool.live:
+            keys.update(('flow_metadata', *MODEL_KEYS, *MOSE3_KEYS))
+        if key != 'vidihand2':
             from .rife_video import MODEL_KEY
             keys.add(MODEL_KEY)
         catalog[key] = keys
@@ -38,7 +41,7 @@ def workflow_catalog():
 
 
 def workflow_name(key):
-    return 'PEAR' if key == 'pear' else MOTION_TOOLS[key].label
+    return MOTION_TOOLS[key].label
 
 
 def model_consumers(catalog):
@@ -130,24 +133,18 @@ def linked_entries(model, payload):
             continue
 
 
+def receipt_path(model):
+    return model.receipt
+
+
 def installed_files(model):
     if model.key in MODEL_FILES:
         return ()
-    if model.key != 'pear_geometry':
-        payload = entry(model.path, MODELS)
-        if payload is None:
-            return ()
-        receipt = entry(model.receipt, MODELS)
-        return (payload, *((receipt,) if receipt else ()), *linked_entries(model, payload))
-
-    from .pear_models import geometry_folder, spec
-    pointer = entry(model.path, MODELS)
-    if pointer is None:
+    payload = entry(model.path, MODELS)
+    if payload is None:
         return ()
-    folder = geometry_folder()
-    if folder.parent.parent != MODELS / 'pear' or not folder.parent.name.startswith('geometry-') or folder.name != 'assets':
-        raise ValueError('PEAR geometry is outside its managed generation.')
-    return (pointer, *(entry(folder / asset['path'], MODELS) for asset in spec()['files']))
+    receipt = entry(model.receipt, MODELS)
+    return (payload, *((receipt,) if receipt else ()), *linked_entries(model, payload))
 
 
 def installed_models():
@@ -198,24 +195,31 @@ def journal_path():
 
 
 def recovery_roots(keys, paths):
+    from .legacy_pear_removal import GEOMETRY_ASSETS
+
+    retired = {'pear': 'pear/pear_model.pt', 'pear_yolo': 'yolo/yolov8s.pt'}
     allowed = {}
     for key in keys:
-        model = BY_KEY[key]
+        if key == 'pear_geometry':
+            # Old transactions inventoried only the active managed generation.
+            pear = MODELS / 'pear'
+            allowed[pear / 'geometry.json'] = MODELS
+            for path in paths:
+                if path.is_relative_to(pear):
+                    parts = path.relative_to(pear).parts
+                    if (len(parts) > 2 and parts[0].startswith('geometry-') and parts[1] == 'assets'
+                            and '/'.join(parts[2:]) in GEOMETRY_ASSETS):
+                        allowed[path] = MODELS
+            continue
+        if key in retired:
+            from .models import Model
+            model = Model(key, key, retired[key], '')
+        else:
+            model = BY_KEY[key]
         payload = MODELS / model.relative
         allowed[payload] = MODELS
-        if key != 'pear_geometry':
-            allowed[payload.with_suffix(payload.suffix + '.receipt.json')] = MODELS
-            allowed.update(runtime_aliases(model))
-            continue
-        from .pear_models import spec
-        assets = {Path(item['path']) for item in spec()['files']}
-        pear = MODELS / 'pear'
-        for path in paths:
-            if path.is_relative_to(pear):
-                parts = path.relative_to(pear).parts
-                if (len(parts) > 2 and parts[0].startswith('geometry-') and parts[1] == 'assets'
-                        and Path(*parts[2:]) in assets):
-                    allowed[path] = MODELS
+        allowed[payload.with_suffix(payload.suffix + '.receipt.json')] = MODELS
+        allowed.update(runtime_aliases(model))
     return allowed
 
 

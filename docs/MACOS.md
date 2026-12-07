@@ -33,11 +33,24 @@ results were not compared numerically with a CUDA run.
 | Character import and retargeting | Not tested | |
 | Imported character preview | Not available | |
 | Track Face | Not tested | |
-| PEAR, MAMMA, PromptHMR, GEM-X, SAM 3.1, Unreal Live Link sender | Not available (Windows tooling) | |
+| MAMMA, PromptHMR, GEM-X, SAM 3.1, Unreal Live Link sender | Not available (Windows tooling) | |
 
 Reconstruction was also run from the app's own controls: one person with
 GVHMR, FootMR and HandFlow, and several people after **Find person** on a
 four-dancer clip.
+
+### After merging main (December 2026)
+
+The branch was merged with `main` at 90f5a4f and checked again on an Apple M5
+(24 GiB) with macOS 27.0, using runtimes that were already installed.
+
+| Check | Result |
+| --- | --- |
+| Unit tests | 221 run, none fail |
+| App start | Starts without errors |
+| GVHMR reconstruction, FBX export and preview MP4, 2.3-second clip | Works |
+| Body Contact, Stay in Place, GEM-X smoothing, Original FPS, ViDiHand2, object tracking | Not tested |
+| Camera alignment (MAMMA gravity), VGGT-Omega OPT | Not available (Windows tooling) |
 
 ## Requirements
 
@@ -73,6 +86,9 @@ cd toyxyz_RGBMocap
 ./install.sh
 ./RGBMoCap.sh
 ```
+
+`./RGBMoCapCLI.sh` runs the command-line interface, like `RGBMoCapCLI.cmd` on
+Windows.
 
 The installer verifies the pinned uv executable, installs private Python 3.10
 and 3.12 under `.setup/python/`, installs the six runtime groups from

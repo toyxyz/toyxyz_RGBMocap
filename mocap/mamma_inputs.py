@@ -26,11 +26,15 @@ def common_media(entries, fps=30.):
         if any(not math.isfinite(float(m[k])) or float(m[k]) <= 0
                for k in ('fps', 'frames', 'duration', 'width', 'height')):
             raise ValueError('A video has invalid timing or dimensions.')
-    duration = min(float(e['metadata']['duration']) for e in entries)
+    starts = [float(e['metadata'].get('seek_offset', 0.)) for e in entries]
+    if not all(math.isfinite(value) for value in starts):
+        raise ValueError('A camera video has an invalid start time.')
+    clock_start = max(starts)
+    duration = min(start + float(e['metadata']['duration']) for start, e in zip(starts, entries)) - clock_start
     frames = int(math.floor(duration * fps + 1e-6))
     if frames < 1:
         raise ValueError('The videos have no common playback interval.')
-    return dict(fps=fps, frames=frames, duration=frames/fps,
+    return dict(fps=fps, frames=frames, duration=frames/fps, clock_start=clock_start,
                 width=entries[0]['metadata']['width'], height=entries[0]['metadata']['height'])
 
 

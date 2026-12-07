@@ -43,6 +43,7 @@ class ProjectSaving:
             atomic_json(request, dict(source=str(root) if root else None,
                 active=str(self.project) if self.project else None, video=str(self.video_path), target=str(target),
                 model=self.model_choice.currentData(), pipeline=pipeline,
+                fps_mode=self.motion_fps.currentData(),
                 preview_fps=self.info['fps'],
                 workspace_view=self.workspace_view(),
                 workspace_settings=self.workspace_settings(),

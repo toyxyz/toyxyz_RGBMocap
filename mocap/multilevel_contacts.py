@@ -22,7 +22,7 @@ def flight_mask(probes,fps,active):
     return mask
 
 
-def prepare(probes, probabilities, fps, preset, contact_ranges):
+def prepare(probes, probabilities, fps, preset, contact_ranges, *, automatic_plan=None):
     from .correction import intervals
     from .correction_settings import PRESETS
     from .contact_trajectory import support_weights,support_samples,rolling_anchor,couple_anchors
@@ -54,23 +54,23 @@ def prepare(probes, probabilities, fps, preset, contact_ranges):
         for first,end in intervals(active[:,foot]):
             if end-first<minimum:active[first:end,foot]=False
     active[flight_mask(probes,fps,active)]=False
-    if contact_ranges is not None:
-        from .foot_contacts import normalize_ranges
-        active[:]=False
-        for foot,ranges in enumerate(normalize_ranges(contact_ranges,n)):
-            for first,end in ranges:active[first:end,foot]=True
+    if automatic_plan is not None:active=automatic_plan[0].copy()
+    from .foot_contacts import apply_timing_overrides,segment_ranges
+    manual_feet=apply_timing_overrides(active,contact_ranges)
     weights=support_weights(probes,active,fps)
     support=support_samples(probes,weights);anchors=support.copy();segments=[]
+    frozen_ranges=segment_ranges(automatic_plan[5]) if automatic_plan is not None else None
     for foot in (0,1):
-        for first,end in intervals(active[:,foot]):
+        frozen=frozen_ranges is not None and not manual_feet[foot]
+        for first,end in (frozen_ranges[foot] if frozen else intervals(active[:,foot])):
             # A single stance cannot span travel to a new height. Split automatic
             # evidence on 3D drift, never split explicit user timing.
             start=first
             while start<end:
                 stop=start+1
-                while stop<end and (contact_ranges is not None or
+                while stop<end and (frozen or manual_feet[foot] or
                     np.linalg.norm(support[stop,foot]-support[start,foot])<config['anchor_drift']):stop+=1
-                if contact_ranges is None and end-stop<minimum:stop=end
+                if not manual_feet[foot] and end-stop<minimum:stop=end
                 height=float(np.median(support[start:stop,foot,1]))
                 path=rolling_anchor(probes[start:stop,2*foot:2*foot+2],weights[start:stop,foot],height)
                 anchors[start:stop,foot]=path
@@ -78,18 +78,18 @@ def prepare(probes, probabilities, fps, preset, contact_ranges):
                 start=stop
     # Do not smooth absolute heights across separate steps. Adjacent uncertain
     # auto splits blend their *corrections*, in all three dimensions.
-    if contact_ranges is None:
-        radius=max(2,round(fps*.1))
-        for foot in (0,1):
-            stances=[s for s in segments if s['foot']==foot]
-            for left,right in zip(stances,stances[1:]):
-                if left['end']!=right['start']:continue
-                boundary=right['start'];first=max(left['start'],boundary-radius);end=min(right['end'],boundary+radius)
-                delta=anchors[first:end,foot]-support[first:end,foot]
-                anchors[first:end,foot]=support[first:end,foot]+gaussian_filter1d(delta,max(.5,fps*.04),axis=0,mode='nearest')
-                right['handoff']=[first,end]
-        for s in segments:
-            s['anchor']=anchors[s['start'],s['foot']].tolist();s['anchor_end']=anchors[s['end']-1,s['foot']].tolist()
-    else:couple_anchors(anchors,support,segments,fps)
+    radius=max(2,round(fps*.1))
+    for foot in (0,1):
+        if manual_feet[foot]:continue
+        stances=[s for s in segments if s['foot']==foot]
+        for left,right in zip(stances,stances[1:]):
+            if left['end']!=right['start']:continue
+            boundary=right['start'];first=max(left['start'],boundary-radius);end=min(right['end'],boundary+radius)
+            delta=anchors[first:end,foot]-support[first:end,foot]
+            anchors[first:end,foot]=support[first:end,foot]+gaussian_filter1d(delta,max(.5,fps*.04),axis=0,mode='nearest')
+            right['handoff']=[first,end]
+        for s in stances:
+            s['anchor']=anchors[s['start'],foot].tolist();s['anchor_end']=anchors[s['end']-1,foot].tolist()
+    if any(manual_feet):couple_anchors(anchors,support,[s for s in segments if manual_feet[s['foot']]],fps)
     # No global grounding shift: retain the inferred climb/descent trajectory.
     return active,anchors,support,np.zeros((n,3),np.float32),float(probes[...,1].min()),segments

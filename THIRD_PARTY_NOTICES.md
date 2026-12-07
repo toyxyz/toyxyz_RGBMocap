@@ -7,6 +7,12 @@ retained license files and provider agreements contain the full terms.
 
 ## AI tools and models
 
+ViDiHand2 setup fetches the [pinned upstream source](https://github.com/NTUYWANG103/ViDiHand/tree/23cf80c292f2fb2db20caa1dee96516a63ee30a7).
+Model Manager obtains the [pinned checkpoints](https://huggingface.co/WANG-XIXI/ViDiHand/tree/5117c7a34939cd6a2af0da12859237a38ede4276/vidihand_v2)
+separately. Confirm source and checkpoint permissions with the provider for your
+intended use. MANO and the optional VGGT-Omega camera checkpoint retain their
+own terms. [ViDiHand2 setup](docs/FIRST_PERSON_ARMS.md) · [Research citation](docs/CITATIONS.md#vidihand2)
+
 Optional RIFE frame interpolation uses an inference-only adaptation of the
 [ComfyUI-Frame-Interpolation RIFE network](https://github.com/Fannovel16/ComfyUI-Frame-Interpolation/tree/26545cc2dd95bc3d27f056016300673bdeee78f5/vfi_models/rife).
 The [upstream MIT license](third_party/RIFE/LICENSE) is retained. Model Manager
@@ -19,6 +25,13 @@ build. [Metric3D](https://github.com/YvanYin/Metric3D) source/weights retain the
 provider terms. Compatibility adapters do not relicense those sources or remove
 AGPL obligations. Neither camera weights nor compiled extensions are checked into
 this repository. See the [PromptHMR camera guide](docs/models/PROMPTHMR.md#moving-camera-setup-and-behavior).
+
+PromptHMR's experimental FastCam option retrieves verified optimizer files from
+[WorldHMR-FastCam](https://github.com/chien90190/worldhmr-fastcam) under its
+[research license](https://github.com/chien90190/worldhmr-fastcam/blob/9a51161def35034bd31e27e9e78105bdab0e3ff2/LICENSE).
+The optional setup downloads verified source files directly from upstream after
+the user reviews and accepts the license. RGB MoCap includes the integration adapter.
+See the [FastCam setup guide](docs/models/PROMPTHMR.md#optional-fastcam-world-correction).
 
 
 Character import, baking and portable scene export use a separate, unmodified Blender 4.5 LTS runtime
@@ -50,6 +63,7 @@ Unreal® Engine, Copyright 1998 – 2026, Epic Games, Inc. All rights reserved.
 | [Sapiens2](https://github.com/facebookresearch/sapiens2) | Sapiens2 License covers its software and models. [License](third_party/ExMR/third_party/sapiens2/LICENSE.md). |
 | [SAM 3D Body](https://github.com/facebookresearch/sam-3d-body) / MHR assets | SAM source uses the [SAM License](third_party/FlowHMR/third_party/sam-3d-body/LICENSE). Feature weights and MHR geometry retain provider terms; obtain access and import supported assets locally. |
 | [SAM 3.1](https://github.com/facebookresearch/sam3) (optional person tracking) | [Meta SAM terms](https://github.com/facebookresearch/sam3/blob/f1647e8d0c1d280991f4d1b7d974c2704537fe66/LICENSE). Setup downloads the pinned source separately. Model Manager downloads the [public Comfy-Org FP16 checkpoint](https://huggingface.co/Comfy-Org/sam3.1/blob/5febd4769e8802cdfdb75e1f733abd8c68434a85/checkpoints/sam3.1_multiplex_fp16.safetensors). |
+| [MoSE3](https://github.com/mose3-tracker/MoSE3) (experimental object tracking) | `Setup_MoSE3.cmd` fetches the pinned [BSD-3-Clause source](https://github.com/mose3-tracker/MoSE3/blob/bfd2ab3dbda6b2808473855567137d37cd6413d4/LICENSE) and retains upstream license notices. Model Manager obtains the optional [CC BY-NC 4.0 weights](https://huggingface.co/mose3-tracker/MoSE3). |
 | [DINOv3](https://github.com/facebookresearch/dinov3) | Separate [DINOv3 License](third_party/FlowHMR/third_party/dinov3/LICENSE.md) for its code/models. |
 | [Fast SAM 3D Body](https://github.com/yangtiming/Fast-SAM-3D-Body) | Fork contributions: [MIT](third_party/FlowHMR/third_party/fast-sam-3d-body/LICENSE); upstream-derived code: [SAM License](third_party/FlowHMR/third_party/fast-sam-3d-body/SAM_LICENSE). Uses the same separately licensed model assets. |
 | [MAMMA](https://mamma.is.tue.mpg.de/) (optional multi-view runtime) | Registered noncommercial/restricted-use software and weights, with separate locked-head SMPL-X body-data terms. Obtain the code and assets directly under the provider agreement; neither is bundled in this repository. The original app connector does not relicense them. Restricted MAMMA and pytorch_sdf source/native modules are fetched and built on the user's PC, not bundled. SAM 2 uses Apache-2.0; its weights and OpenCLIP weights retain their provider terms. See [MAMMA setup](docs/MAMMA.md). |
@@ -78,7 +92,7 @@ Other runtime packages retain their included licenses. Supporting notices includ
   GVHMR notices. Follow the upstream publication/citation instructions, including
   Wehrbein and Rosenhahn (ExMR, arXiv:2610.26213; FootMR, 3DV 2026),
   and the original GVHMR work. [Papers and BibTeX](docs/CITATIONS.md) cover
-  the supported motion models, PEAR live preview and optional refinement models.
+  the supported motion models and optional refinement models.
 - Kimodo MotionCorrection: copyright 2026, NVIDIA Corporation & Affiliates.
   Local changes add explicit contact targets, bounded solving and anatomical guards.
 - OSNet: Kaiyang Zhou; original MIT notices and model-zoo provenance are retained.
@@ -97,23 +111,12 @@ Keep original notices and any required corresponding source/build materials when
 distributing. The private development folder may contain registered models,
 derived caches and user projects; it is not a cleared public release package.
 
-## Optional PEAR live support
+## MAMMA camera alignment support
 
-[PEAR](https://github.com/Pixel-Talk/PEAR) source uses Apache-2.0. Setup fetches a
-pinned upstream revision and preserves its license with the locally adapted
-source. The connector omits unused training/render imports, uses native Torch
-constructor helpers and reuses the shared runtime. PyTorch3D pure-Python utilities
-retain their upstream BSD license/notices; RoMa retains its package license.
-YOLOv8s/Ultralytics retain their existing AGPL/provider terms. PEAR weights,
-SMPL-X 2020 and FLAME geometry retain separate provider conditions; registered
-body data is neither committed nor redistributed by RGB MoCap. See the
-[PEAR guide](docs/models/PEAR.md) and [PEAR paper citation](docs/CITATIONS.md#pear).
-
-
-PEAR's automatic Camera Align and MAMMA's automatic pre-fitting gravity use [GeoCalib](https://github.com/cvg/GeoCalib)
+MAMMA automatic pre-fitting gravity uses [GeoCalib](https://github.com/cvg/GeoCalib)
 (Apache-2.0), with original license retained beside the downloaded source;
 Kornia/Kornia-rs keep their wheel licenses. Setup pins sources/wheels in
-`installer/pear-alignment.json` and installs a separate support overlay over the
+`installer/camera-alignment.json` and installs a separate support overlay over the
 existing Flow runtime. VGGT retains its existing upstream/model terms; its weight
 file is reused, not bundled again. GeoCalib's public checkpoint is obtained
 separately through Model Manager under CC BY 4.0; the upstream
@@ -122,11 +125,10 @@ LICENSE-WEIGHTS is retained with support files. No TensorRT engine/runtime is di
 
 ## Optional Unreal Live Link sender
 
-RGB MoCap authors the optional provider/commandlet source in
-`developer-build/unreal-live-link`. Setup builds it locally against the user's
-separately installed Unreal Engine. The installation retains its Epic notices
-and terms; no Unreal Engine binaries or MetaHuman assets are bundled in this
-source checkout. The separately downloadable Unreal sample contains a generated
-MetaHuman assembly under its applicable Epic terms; its own asset notices
-distinguish that content from RGB MoCap-authored MIT material.
-The receiver uses Unreal's built-in Live Link Message Bus Source.
+The optional provider/commandlet source is in
+`developer-build/unreal-live-link`. Its authored module can be installed from a
+matching prebuilt sender ZIP or compiled against the user's Unreal Engine.
+The prebuilt Live Link bundles contain RGB MoCap's authored modules and support
+files. They use the user's separate Unreal Engine installation and project
+assets under their respective terms. The receiver uses Unreal's built-in
+Live Link Message Bus Source. See the [Unreal Live Link guide](docs/UNREAL_LIVE_LINK.md).

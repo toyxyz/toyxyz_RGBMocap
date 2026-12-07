@@ -220,10 +220,19 @@ def save_project(request, emit=lambda *a, **k: None, cancelled=lambda: False):
             entry=value.setdefault('models',{}).setdefault(value['active_model'],{})
             entry['view']=view
             if request.get('workspace_settings'):entry['settings']=request['workspace_settings']
+            if request.get('fps_mode')=='original':
+                entry['fps_mode']='original'
             if active_relative is not None:
-                entry['active']=active_relative.as_posix();value['reference']=entry['active']
                 path=staging/active_relative/'project.json'
                 data=manifest(path.parent)
+                from .motion_fps import ORIGINAL, saved_mode
+                mode=saved_mode(data)
+                entry['original_active' if mode==ORIGINAL else 'active']=active_relative.as_posix()
+                value['reference']=active_relative.as_posix()
+                if mode==ORIGINAL:
+                    entry['fps_mode']=mode
+                else:
+                    entry.pop('fps_mode',None)
                 data.setdefault('pipeline',{}).update(request.get('pipeline',{}))
                 for key in ('correction','flow_options','exmr_options'):
                     if key in request:data[key]={**data.get(key,{}),**request[key]}

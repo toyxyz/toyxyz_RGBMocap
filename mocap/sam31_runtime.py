@@ -10,8 +10,8 @@ REVISION = 'f1647e8d0c1d280991f4d1b7d974c2704537fe66'
 PROFILE_VERSION = 1
 
 
-def location():
-    folder = ROOT / 'runtime_sam31'
+def location(root=ROOT):
+    folder = root / 'runtime_sam31'
     try:
         receipt = json.loads((folder / 'runtime.json').read_text(encoding='utf-8'))
         if (receipt != {'version': PROFILE_VERSION, 'revision': REVISION}

@@ -62,17 +62,52 @@ tracking, Camera Preview and separate EgoHand inference are unavailable for
 GEM-X. The camera setup estimates motion scale and placement. Overlap or an unclear subject can
 affect automatic selection.
 
+### Smoothing
+
+GEM-X body motion can shake from frame to frame, most visibly in the legs and
+feet during floor work. **GEM-X Settings → Smoothing** filters the inferred
+motion before the SOMA bones and surface are evaluated, so the preview,
+Motion Correction and every export use the same smoothed motion.
+
+| Smoothing | Effect |
+| --- | --- |
+| **Off** (default) | Keeps the GEM-X result unchanged. |
+| **Weak** | Removes most small jitter. Pose changes stay around 1 cm on average. |
+| **Normal** | Steadier legs and feet. |
+| **Strong** | Steadiest legs; slow movements are rounded more. |
+
+Rotations are filtered per joint. The legs, pelvis orientation and horizontal
+root travel follow slow or still motion closely and fast motion lightly, in
+both time directions so nothing lags. The spine, arms, hands and head get a
+light filter so quick arm accents remain. Root height is not filtered. Body
+proportions are kept. Horizontal root smoothing preserves the start and end
+positions, including on short trims. The workspace keeps your GEM-X smoothing
+choice when you switch models. It applies the next time you run
+**Reconstruct 3D**. The CLI option is `--gemx-smoothing`.
+
+Smoothing changes which contacts the correction detects. Contacts usually
+become longer and steadier. In our tests, **Strong** sometimes turned a short
+seated contact into knee contacts, which left the pelvis higher. Check the
+**Body** track for seated poses and add a buttock or thigh interval if needed.
+
 ## Motion Correction
 
 **Enable Correction** selects the corrected result. New reconstructions run
 correction when this option is enabled. For an existing result, enable it and
 click **Apply Correction**. You can toggle between the original and corrected
 poses at the same frame. Adjust the Foot and Hand lock intervals in the timeline
-and apply again. Foot is enabled by default and Hand is optional. Flat Ground
-uses one floor, and Multi Level retains individual support heights.
+and apply again. Foot is enabled by default and Hand and Body are optional.
+Flat Ground uses one floor, and Multi Level retains individual support heights.
 
-Automatic timing uses the movement of the SOMA soles and palms. Review the
-intervals where the performer slides deliberately or uses an elevated support.
+Automatic Foot and Hand timing uses the movement of the SOMA soles and palms.
+In Flat Ground, **Body** adds skin probes for low body poses and rolls,
+including the head and shoulders. Keep **Foot** and **Hand** enabled when
+the performer uses both for support. Turn on **Lock** to see the red body
+contact points and floor discs after applying the correction. See
+[Body Contact](../USER_GUIDE.md#body-contact) for the full list of surface regions.
+**Hand Floor Guard** uses the SOMA palm and finger surface with the inferred
+finger pose. See [Body Contact options](../USER_GUIDE.md#body-contact-options).
+Review intervals where the performer slides deliberately or uses an elevated support.
 The shared anatomical solver uses the actor's measured joint positions and
 bone lengths. SOMA-X rebakes the bones and surface together from those changes.
 Applying correction uses the saved motion and four SOMA geometry assets. It
