@@ -18,6 +18,17 @@ def invoke(mode,out,*args):
         p.stdout.close()
         if p.wait():raise RuntimeError('Character processing failed:\n'+''.join(tail)[-2500:])
 
+def face_weights(take,path,smooth):
+    """Write the take's tracked ARKit weights for baking onto the character's shape keys."""
+    import numpy as np
+    from ..face_export import character_weights
+    if not take.get('source'):
+        raise ValueError('Character face needs the source take. Retarget the character again.')
+    channels,weights=character_weights(take['source'],smooth=smooth)
+    np.savez(path,channels=np.asarray(channels),weights=weights)
+    return str(path)
+
+
 def main(args):
     # Packaged workers run with -I, which ignores PYTHONIOENCODING/PYTHONUTF8.
     # QProcess decodes these pipes as UTF-8, regardless of the Windows locale.
@@ -41,6 +52,8 @@ def main(args):
             report(f'Exporting character take {i+1}/{len(job["takes"])}')
             folder=Path(job['animation'])/take['folder']
             options=dict(format=job.get('format','fbx'),include_mesh=job.get('include_mesh',True))
+            if job.get('export_face') and job.get('face_format')=='shape_keys':
+                options['face_weights']=face_weights(take,out/f'face-{i}.npz',job.get('smooth_face',False))
             if options['format'] == 'vmd':
                 options['vmd_placement'] = job.get('vmd_placement', 'original')
                 options['vmd_root_bone'] = job.get('vmd_root_bone', 'root')
@@ -79,7 +92,7 @@ def main(args):
                         if aligned is not transform:
                             transform = aligned.tolist()
             invoke('export',out,folder,target,json.dumps(transform),job['source_name'],json.dumps(options))
-        if job.get('export_face'):
+        if job.get('export_face') and job.get('face_format')!='shape_keys':
             from ..face_export import publish
             rows=[(dict(project=take['source'],target=target,rig_name=job['source_name'],
                         face_format=job.get('face_format','txt'),smooth_face=job.get('smooth_face',False)),None,False)

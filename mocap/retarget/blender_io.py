@@ -245,6 +245,10 @@ def main(args):
             M=Matrix((C@np.asarray(transform)@C.T).tolist())
             for obj in bpy.context.scene.objects:
                 if obj.parent is None:obj.matrix_world=M@obj.matrix_world
+        if options.get('face_weights'):
+            from .blender_face import bake_face
+            for line in bake_face(bpy.context.scene.objects, Path(options['face_weights']), bpy.context.scene.frame_start):
+                report(line)
         bpy.ops.object.select_all(action='DESELECT')
         include_mesh = options.get('include_mesh', True)
         types={'ARMATURE','MESH'} if include_mesh else {'ARMATURE'}
