@@ -29,6 +29,9 @@ for p in group['packages']:
             if value!=entry.hash.value: raise RuntimeError('Damaged runtime file: '+str(path))
         checked+=1
 import torch,numpy,scipy,cv2,timm
+if sys.platform=='darwin':
+    # dyld rejects some wheel binaries only when they load (macOS 27); import the Fortran-backed modules.
+    import scipy.sparse.linalg,scipy.integrate,scipy.optimize
 if group['key']=='hand': import ultralytics
 if group['key']=='gui':
     import PySide6

@@ -185,6 +185,43 @@ def prune_runtime(folder):
             p=Path(current)/name
             if p.suffix.lower() in {'.lib','.exp','.pdb','.obj','.o','.a','.ilk','.pyc','.pyo'}:p.unlink()
 
+def fix_zerofill_sections(folder):
+    """macOS 27 dyld refuses Mach-O files that record no SDK and give a zero-fill section a file
+    offset (scipy 1.15's Fortran extensions). Clear the offset, re-sign ad hoc, keep RECORD true."""
+    import base64,csv,io,struct
+    fixed=set()
+    for current,dirs,files in os.walk(folder):
+        for name in files:
+            p=Path(current)/name
+            if p.suffix not in ('.so','.dylib') or p.is_symlink():continue
+            data=bytearray(p.read_bytes())
+            if len(data)<32 or struct.unpack_from('<I',data,0)[0]!=0xfeedfacf:continue
+            ncmds=struct.unpack_from('<I',data,16)[0];pos=32;sdk=None;offsets=[]
+            for _ in range(ncmds):
+                cmd,size=struct.unpack_from('<II',data,pos)
+                if cmd==0x32:sdk=struct.unpack_from('<I',data,pos+16)[0]  # LC_BUILD_VERSION
+                if cmd==0x19:  # LC_SEGMENT_64: S_ZEROFILL, S_GB_ZEROFILL, S_THREAD_LOCAL_ZEROFILL
+                    for i in range(struct.unpack_from('<I',data,pos+64)[0]):
+                        section=pos+72+i*80
+                        if struct.unpack_from('<I',data,section+64)[0]&0xff in (0x1,0xc,0x12) and struct.unpack_from('<I',data,section+48)[0]:
+                            offsets.append(section+48)
+                pos+=size
+            if sdk!=0 or not offsets:continue
+            for offset in offsets:struct.pack_into('<I',data,offset,0)
+            p.write_bytes(bytes(data))
+            subprocess.run(['/usr/bin/codesign','--force','--sign','-',str(p)],check=True,capture_output=True)
+            fixed.add(p.resolve())
+    if not fixed:return 0
+    for record in Path(folder).rglob('*.dist-info/RECORD'):
+        site=record.parent.parent;rows=list(csv.reader(io.StringIO(record.read_text(encoding='utf8'))));changed=False
+        for row in rows:
+            if len(row)==3 and (site/row[0]).resolve() in fixed:
+                body=(site/row[0]).read_bytes()
+                row[1]='sha256='+base64.urlsafe_b64encode(hashlib.sha256(body).digest()).rstrip(b'=').decode();row[2]=str(len(body));changed=True
+        if changed:
+            out=io.StringIO();csv.writer(out,lineterminator='\n').writerows(rows);record.write_text(out.getvalue(),encoding='utf8')
+    return len(fixed)
+
 def install_runtimes(root,resources,lock,cancel,reused=None):
     setup=inside(root,root/'.setup');stage=inside(setup,setup/'staging'/lock['id']);stage.mkdir(parents=True,exist_ok=True)
     logs=setup/'logs';logs.mkdir(exist_ok=True);cache=setup/'downloads';cache.mkdir(exist_ok=True);uv=resources/UV
@@ -236,7 +273,9 @@ def install_runtimes(root,resources,lock,cancel,reused=None):
         req.write_text('\n'.join(local[p['sha256']].as_uri()+' --hash=sha256:'+p['sha256'] for p in g['packages'])+'\n',encoding='utf8')
         run([uv,'pip','install','--python',py,'--target',target,'--no-deps','--offline','--no-index',
              '--no-config','--require-hashes','--only-binary',':all:','--link-mode','copy','--no-cache','-r',req],root,cancel,logs/(key+'-install.log'))
-        prune_runtime(dest);reports[key]=verify_group(stage,g,root,cancel,logs);atomic_json(receipt,reports[key])
+        prune_runtime(dest)
+        if REGISTRY.MACOS:fix_zerofill_sections(dest)
+        reports[key]=verify_group(stage,g,root,cancel,logs);atomic_json(receipt,reports[key])
         emit(message=key+' runtime verified',phase='install',current=index+1,total=len(lock['groups']))
     return stage,reports
 
