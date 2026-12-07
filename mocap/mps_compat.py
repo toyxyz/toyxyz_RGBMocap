@@ -2,14 +2,15 @@
 
 The models and their vendored sources address the GPU as CUDA. On a Mac without
 CUDA, install() redirects device moves (.cuda(), .to('cuda')) and tensors created
-with device='cuda' (factories, *_like, new_*, Module.to_empty) and autocast('cuda')
-to MPS, and answers the torch.cuda memory and BF16 queries used for batch plans,
-Resource Safety and precision choices from torch.mps. Nothing changes where CUDA
+with device='cuda' (factories, *_like, new_*, Module.to_empty), a CUDA default device
+and autocast('cuda') to MPS, and answers the torch.cuda memory and BF16 queries used
+for batch plans, Resource Safety and precision choices from torch.mps. Nothing changes where CUDA
 exists. There is no CPU fallback here.
 
-Limits: MPS has no peak-memory counters (current figures are reported instead),
-and MPS raises a plain RuntimeError when memory runs out, so CUDA OOM recovery
-paths do not run.
+Limits: MPS has no peak-memory counters (current figures are reported instead).
+MPS raises a plain RuntimeError when memory runs out; it becomes torch.OutOfMemoryError
+(what torch.cuda.OutOfMemoryError names) at module calls, so CUDA OOM recovery runs
+for running out inside a model, not for bare tensor operations between models.
 """
 import contextlib
 import functools
@@ -64,6 +65,18 @@ def install():
     copy = torch.Tensor.copy_
     torch.Tensor.copy_ = lambda self, src, non_blocking=False: copy(self, src)
 
+    # Low Memory retries and batch halving catch torch.cuda.OutOfMemoryError, which MPS never raises.
+    module_call = torch.nn.Module.__call__
+
+    def call_module(self, *args, **kwargs):
+        try:
+            return module_call(self, *args, **kwargs)
+        except RuntimeError as error:
+            if type(error) is not RuntimeError or not str(error).startswith('MPS backend out of memory'):
+                raise
+            raise torch.OutOfMemoryError(str(error)).with_traceback(error.__traceback__) from None
+    torch.nn.Module.__call__ = call_module
+
     def remap(function):
         @functools.wraps(function)
         def call(*args, **kwargs):
@@ -88,6 +101,10 @@ def install():
     for name in ('new_zeros', 'new_ones', 'new_empty', 'new_full', 'new_tensor'):
         setattr(torch.Tensor, name, remap(getattr(torch.Tensor, name)))
     torch.nn.Module.to_empty = remap(torch.nn.Module.to_empty)
+    # `with torch.device('cuda'):` and set_default_device('cuda') (SAM 3D Body loading in ExMR).
+    from torch.utils import _device
+    context_init = _device.DeviceContext.__init__
+    _device.DeviceContext.__init__ = lambda self, device: context_init(self, fix(device))
     # Unified memory: pinned host buffers buy nothing, and pinning for MPS fails (DataLoader pin_memory=True).
     torch.Tensor.pin_memory = lambda self, *args, **kwargs: self
 
@@ -133,6 +150,19 @@ def install():
             weights = functional.dropout(weights, dropout_p)
         return weights.to(value.dtype) @ value
 
+    def query_rows(mask, length, start, step):
+        return mask[..., start:start + step, :] if mask is not None and mask.dim() >= 2 and mask.shape[-2] == length else mask
+
+    def unfused(query, key, value, attn_mask, dropout_p, is_causal, scale, kwargs):
+        # Plain attention holds fp32 scores, their softmax and a cast at once; 64 MiB query pieces
+        # keep that small beside the caller's chunk (VGGT's are 1 GiB and ran out at 10 GiB).
+        length = query.shape[-2]
+        step = max(1, (64 << 20) // (query.numel() // query.shape[-1] // length * key.shape[-2] * 4))
+        if is_causal or step >= length:
+            return plain_attention(query, key, value, attn_mask, dropout_p, is_causal, scale, **kwargs)
+        return torch.cat([plain_attention(query[..., start:start + step, :], key, value, query_rows(attn_mask, length, start, step),
+                                          dropout_p, False, scale, **kwargs) for start in range(0, length, step)], dim=-2)
+
     def attend(query, key, value, attn_mask, dropout_p, is_causal, scale, kwargs):
         # MPS keeps scratch memory for every new attention shape (about 1.5x its fp32 scores) and
         # never frees it, so a growing memory bank (SAM 3.1) exhausts memory. Past a fixed
@@ -142,7 +172,7 @@ def install():
         if signature not in seen:
             cost = query.numel() // query.shape[-1] * key.shape[-2] * 6
             if retained[0] + cost > allowance:
-                return plain_attention(query, key, value, attn_mask, dropout_p, is_causal, scale, **kwargs)
+                return unfused(query, key, value, attn_mask, dropout_p, is_causal, scale, kwargs)
             seen.add(signature)
             retained[0] += cost
         return sdpa(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, scale=scale, **kwargs)
@@ -170,13 +200,8 @@ def install():
         if is_causal or scores <= budget:
             return attend(query, key, value, attn_mask, dropout_p, is_causal, scale, kwargs)
         step = max(1, budget * length // scores)
-        parts = []
-        for start in range(0, length, step):
-            mask = attn_mask
-            if mask is not None and mask.dim() >= 2 and mask.shape[-2] == length:
-                mask = mask[..., start:start + step, :]
-            parts.append(attend(query[..., start:start + step, :], key, value, mask, dropout_p, False, scale, kwargs))
-        return torch.cat(parts, dim=-2)
+        return torch.cat([attend(query[..., start:start + step, :], key, value, query_rows(attn_mask, length, start, step),
+                                 dropout_p, False, scale, kwargs) for start in range(0, length, step)], dim=-2)
     functional.scaled_dot_product_attention = chunked_attention
 
     # MPS has no fused linear + activation (SAM 3's ViT MLP calls it). CUDA's epilogue uses tanh GELU.
@@ -213,8 +238,8 @@ def install():
     cuda.device_count = lambda: 1
     cuda.current_device = lambda: 0
     cuda.get_device_name = lambda *args: 'Apple MPS'
-    cuda.get_device_capability = lambda *args: (0, 0)
-    cuda.get_device_properties = lambda *args: types.SimpleNamespace(name='Apple MPS', total_memory=total(), major=0, minor=0)
+    cuda.get_device_properties = lambda *args: types.SimpleNamespace(
+        name='Apple MPS', total_memory=total(), major=cuda.get_device_capability()[0], minor=0)
     cuda.mem_get_info = mem_get_info
     cuda.memory_allocated = lambda *args: torch.mps.current_allocated_memory()
     cuda.memory_reserved = lambda *args: torch.mps.driver_allocated_memory()
@@ -258,6 +283,12 @@ def install():
             return torch.utils._pytree.tree_map(
                 lambda value: value.to(device) if torch.is_tensor(value) else value, self.module(*args, **kwargs))
 
+    # Tensors saved on CUDA restore to MPS whatever map_location says (HaMeR's checkpoint gives none).
+    serialization = torch.serialization
+    restore = serialization.default_restore_location
+    serialization.default_restore_location = lambda storage, location: restore(
+        storage, 'mps' if location.startswith('cuda') else location)
+
     # map_location='cuda' loads onto MPS instead.
     for owner in (torch, torch.jit):
         def load(*args, _load=owner.load, _script=owner is torch.jit, **kwargs):
@@ -279,6 +310,9 @@ def install():
         except (RuntimeError, TypeError):
             return False
     cuda.is_bf16_supported = bf16
+    # CUDA code reads capability 8 as native BF16. Below it FlowHMR runs SAM 3D Body in FP16,
+    # whose tokens on MPS drift far from the CPU's (cosine 0.8) and flatten the motion.
+    cuda.get_device_capability = lambda *args: (8, 0) if bf16() else (0, 0)
 
     # autocast('cuda') would be disabled without CUDA; run it on MPS so models keep their
     # CUDA precision (VGGT-Omega OPT needs BF16 autocast with its BF16 weights).

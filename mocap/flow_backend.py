@@ -199,6 +199,9 @@ def identity(project,stage):
     signature = dict(version=VERSION,stage=stage,inputs=files,camera_interval=selected if stage=='flow_camera' else None,
         models={key:file_stat(BY_KEY[key].path) for key in STAGE_REQUIREMENTS[stage] if not (stage=='flow_camera' and selected==-1)},
         code=code,runtime=[str(torch.__version__),torch.version.cuda],frames=state['frames'],fps=state['fps'],take=state.get('person_frames'))
+    if sys.platform=='darwin' and stage!='flow_export':
+        # On macOS the MPS layer picks kernels and precision (SAM 3D Body in BF16): part of the result.
+        signature['mps_compat']=sha256(ROOT/'mocap/mps_compat.py')
     if native:
         signature['fps_rate']=[state['fps_num'],state['fps_den']]
     if stage == 'flow_camera' and selected != -1:
