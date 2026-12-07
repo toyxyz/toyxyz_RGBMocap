@@ -1,14 +1,17 @@
 """Apple Silicon: let CUDA-written inference code run on PyTorch MPS.
 
 The models and their vendored sources address the GPU as CUDA. On a Mac without
-CUDA, install() redirects device moves (.cuda(), .to('cuda')) to MPS and answers
+CUDA, install() redirects device moves (.cuda(), .to('cuda')) and tensors created
+with device='cuda' (factories, *_like, new_*, Module.to_empty) to MPS, and answers
 the torch.cuda memory queries used for batch plans and Resource Safety from
 torch.mps. Nothing changes where CUDA exists. There is no CPU fallback here.
 
-Limits: tensors created directly with device='cuda' are not redirected, MPS has
-no peak-memory counters (current figures are reported instead), and MPS raises a
-plain RuntimeError when memory runs out, so CUDA OOM recovery paths do not run.
+Limits: MPS has no peak-memory counters (current figures are reported instead),
+and MPS raises a plain RuntimeError when memory runs out, so CUDA OOM recovery
+paths do not run.
 """
+import contextlib
+import functools
 import sys
 
 ACTIVE = False
@@ -44,6 +47,27 @@ def install():
             return _to(self, *map(fix, args), **{key: fix(value) for key, value in kwargs.items()})
         cls.to = to
         cls.cuda = lambda self, *args, **kwargs: self.to(mps)
+
+    def remap(function):
+        @functools.wraps(function)
+        def call(*args, **kwargs):
+            if 'device' in kwargs:
+                kwargs['device'] = fix(kwargs['device'])
+            return function(*args, **kwargs)
+        return call
+
+    # Factories such as torch.zeros(..., device='cuda') never pass through .to().
+    from torch.utils._device import _device_constructors
+    likes = ('zeros_like', 'ones_like', 'empty_like', 'full_like', 'rand_like', 'randn_like', 'randint_like')
+    for function in (*_device_constructors(), *(getattr(torch, name) for name in likes)):
+        name = getattr(function, '__name__', None)
+        if name and getattr(torch, name, None) is function:
+            setattr(torch, name, remap(function))
+    for name in ('new_zeros', 'new_ones', 'new_empty', 'new_full', 'new_tensor'):
+        setattr(torch.Tensor, name, remap(getattr(torch.Tensor, name)))
+    torch.nn.Module.to_empty = remap(torch.nn.Module.to_empty)
+    # Unified memory: pinned host buffers buy nothing, and pinning for MPS fails (DataLoader pin_memory=True).
+    torch.Tensor.pin_memory = lambda self, *args, **kwargs: self
 
     # MPS convolution rejects some strided views (the models crop with x[:, :, :, 32:-32]).
     conv_forward = torch.nn.Conv2d._conv_forward
@@ -96,5 +120,9 @@ def install():
     cuda.set_per_process_memory_fraction = set_fraction
     cuda.empty_cache = torch.mps.empty_cache
     cuda.synchronize = lambda *args: torch.mps.synchronize()
+    # One GPU: device selection is a no-op. BF16 fast paths stay on their FP32 fallbacks.
+    cuda.device = lambda *args, **kwargs: contextlib.nullcontext()
+    cuda.set_device = lambda *args: None
+    cuda.is_bf16_supported = lambda *args, **kwargs: False
     ACTIVE, DEVICE = True, 'mps'
     return True
