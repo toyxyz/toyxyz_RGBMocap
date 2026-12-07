@@ -43,6 +43,29 @@ def manifest(project):
     return json.loads((project/'project.json').read_text(encoding='utf8'))
 
 
+# Optional Track Face behaviour, all off by default. Only the capture options
+# enter the capture identity; Steady Blinks applies when curves are smoothed.
+FACE_OPTIONS = ('sensitive_detection', 'jaw_from_lips', 'steady_blinks')
+CAPTURE_OPTIONS = ('sensitive_detection', 'jaw_from_lips')
+
+
+def face_options(value=None):
+    value = value if isinstance(value, dict) else {}
+    return {key: value.get(key) is True for key in FACE_OPTIONS}
+
+
+def save_options(root, options):
+    """Store only the enabled options, so projects that never use them keep their manifest."""
+    from .storage import atomic_json
+    state = manifest(root)
+    enabled = {key: True for key, on in face_options(options).items() if on}
+    if state.get('face_options', {}) != enabled:
+        state.pop('face_options', None)
+        if enabled:
+            state['face_options'] = enabled
+        atomic_json(root/'project.json', state)
+
+
 def capture_inputs(root):
     media = root/'input.mp4'
     info = manifest(root)
@@ -76,6 +99,10 @@ def fingerprint(root, media, info, tracks):
                  for key, takes in sorted(tracks.items()) if isinstance(takes, tuple)]
     if projected:
         data.append(projected)
+    options = face_options(info.get('face_options'))
+    capture = [key for key in CAPTURE_OPTIONS if options[key]]
+    if capture:
+        data.append({'options': capture})
     return json.dumps(data)
 
 
@@ -118,6 +145,7 @@ class FaceArchive:
                 or self.channels != CHANNELS):
             raise ValueError('Invalid face tracking data.')
         self.index = {person: slot for slot, person in enumerate(self.ids)}
+        self.options = face_options(self.info.get('face_options'))
         self.held = np.array([last_success(v) for v in self.valid])
 
     def resolve(self, project, frame, person=None, state=None):
