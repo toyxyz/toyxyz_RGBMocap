@@ -305,6 +305,14 @@ and Person track generations. The project view stores **Track Face** separately
 from the archive. Restore the checkbox with its signal blocked so opening a
 project can reuse the archive without launching capture. **Save Project As**
 copies the archive and preserves the timestamps used to validate it.
+Track Face options live in the model folder's `project.json` as `face_options`,
+holding only the enabled keys; `face_capture.py --face-options` saves them
+before capture. Sensitive Detection (MediaPipe confidences 0.1) and Jaw from
+Lips (jawOpen raised to the inner-lip gap over eye width) join the capture
+fingerprint only when on, so a capture without them keeps its identity and
+`face_data.VERSION`. Steady Blinks is applied by `smooth_face_values`, so
+toggling it never recaptures and raw exports are unchanged. The GUI restores
+the options of the saved capture, or the local defaults when there is none.
 Per-person validity determines a deterministic
 last-observation hold on the viewport and in exports, including backward seeks.
 Keep capture off the GUI thread and never feed it into body inference or contact
@@ -1031,7 +1039,7 @@ lists the proposed values and updates local settings only after **OK**.
 `project_workspace_ui.DEFAULT_SETTINGS` maps the stored keys to the editor controls
 and display labels. Starting options include GVHMR add-ons, FlowHMR and ExMR
 options and camera rotation refinement, PromptHMR camera and interaction,
-VGGT-Ω OPT for FlowHMR and MAMMA, correction mode/preset/locks, Track Face and
+VGGT-Ω OPT for FlowHMR and MAMMA, correction mode/preset/locks, Track Face and its options and
 Resource Mode. MainWindow startup and new single- or multi-camera inputs apply
 these preferences after the built-in resets. An explicit reset restores **Automatic** for the next clip alongside the
 other built-in values. Resource Mode stays local and is passed to workers as

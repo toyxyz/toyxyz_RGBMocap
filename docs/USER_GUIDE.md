@@ -259,6 +259,18 @@ Projects save the **Track Face** checkbox. Reopening a project restores the
 setting and reuses any current face tracking data. **Save Project As** includes
 the facial data even when **Track Face** is off.
 
+Three options under **Track Face** help with dance and other footage where
+faces are small, turned or looking down. All are off by default, and a project
+that leaves them off keeps its saved face tracking.
+
+| Option | Effect |
+|---|---|
+| **Sensitive Detection** | Accepts faces that MediaPipe finds with low confidence. Each face must still belong to the person track. Tracks faces again. |
+| **Jaw from Lips** | Opens the jaw by the inner-lip gap when the tracked jaw stays near closed. Tracks faces again. |
+| **Steady Blinks** | Smoothed curves blink both eyes together, by the less closed eye above its resting level over the surrounding second. A lowered gaze no longer reads as half-closed eyes. Raw face exports keep the tracked values. |
+
+A project shows the options its saved face tracking used.
+
 For a People scene, check the people to track. MAMMA and PromptHMR use the
 saved actor motion and camera to locate each face in the primary camera.
 The landmarks follow the visible source mesh for each person, including
@@ -1048,7 +1060,7 @@ and the next app launch. The confirmation window lists GVHMR's **HTD Refine**,
 **FootMR** and **HandFlow**, FlowHMR's sampling, Fast SAM and HaMeR options, ExMR's
 camera and smoothing, both models' **Refine Camera Rotation**, PromptHMR's camera
 and interaction, GEM-X's **Smoothing**, **VGGT-Ω OPT** for FlowHMR and MAMMA, correction mode and locks,
-**Track Face** and **Resource Mode**.
+**Track Face** with its three options and **Resource Mode**.
 The saved **Automatic** or **Low Memory** mode applies to new MAMMA inputs too.
 Project data such as trim, floor height, pelvis offset, people counts and MAMMA
 calibration belong to the project. Its saved model settings and result selections
