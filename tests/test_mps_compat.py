@@ -45,6 +45,25 @@ except RuntimeError as error:
 print('ok')
 '''
 
+STAGE_OOM = SETUP + '''
+from mocap import memory_mode
+calls = []
+
+def operation(low_memory):
+    calls.append(low_memory)
+    if not low_memory:
+        raise RuntimeError('MPS backend out of memory (MPS allocated: 6 GiB)')
+    return 'done'
+
+assert memory_mode.run('test', operation, 0.01, lambda *args, **kwargs: None) == 'done'
+assert calls == [False, True], calls
+try:
+    memory_mode.run('test', lambda low_memory: 1 / 0, 0.01, lambda *args, **kwargs: None)
+except ZeroDivisionError:
+    pass
+print('ok')
+'''
+
 DEFAULT_DEVICE = SETUP + '''
 with torch.device('cuda'):
     assert torch.empty(1).device.type == 'mps'
@@ -56,6 +75,15 @@ torch.set_default_device(None)
 # FlowHMR keeps SAM 3D Body in BF16 only on capability 8 or newer.
 assert torch.cuda.get_device_capability() == ((8, 0) if torch.cuda.is_bf16_supported() else (0, 0))
 assert torch.cuda.get_device_properties(0).major == torch.cuda.get_device_capability()[0]
+print('ok')
+'''
+
+FREE_MEMORY = SETUP + '''
+import psutil, subprocess
+level = int(subprocess.run(['sysctl', '-n', 'kern.memorystatus_level'], capture_output=True, text=True).stdout)
+free, total = torch.cuda.mem_get_info()
+expected = min(total - torch.mps.driver_allocated_memory(), psutil.virtual_memory().total * level // 100)
+assert 0 < free <= total and abs(free - expected) < 1 << 30, (free, expected)
 print('ok')
 '''
 
@@ -86,8 +114,14 @@ class MpsCompatTests(unittest.TestCase):
     def test_mps_out_of_memory_reaches_cuda_handlers(self):
         self.run_snippet(OOM)
 
+    def test_mps_out_of_memory_outside_modules_retries_the_stage(self):
+        self.run_snippet(STAGE_OOM)
+
     def test_cuda_default_device_runs_on_mps(self):
         self.run_snippet(DEFAULT_DEVICE)
+
+    def test_free_memory_follows_the_macos_pressure_level(self):
+        self.run_snippet(FREE_MEMORY)
 
     def test_cuda_checkpoint_loads_on_mps(self):
         self.run_snippet(CUDA_CHECKPOINT)

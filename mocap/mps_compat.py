@@ -34,6 +34,7 @@ def install():
     import torch
     if torch.cuda.is_available() or not torch.backends.mps.is_available():
         return False
+    import ctypes
     import types
     import psutil
     mps = torch.device('mps')
@@ -66,16 +67,24 @@ def install():
     torch.Tensor.copy_ = lambda self, src, non_blocking=False: copy(self, src)
 
     # Low Memory retries and batch halving catch torch.cuda.OutOfMemoryError, which MPS never raises.
-    module_call = torch.nn.Module.__call__
+    def converting(function):
+        @functools.wraps(function)
+        def call(*args, **kwargs):
+            try:
+                return function(*args, **kwargs)
+            except RuntimeError as error:
+                if type(error) is not RuntimeError or not str(error).startswith('MPS backend out of memory'):
+                    raise
+                raise torch.OutOfMemoryError(str(error)).with_traceback(error.__traceback__) from None
+        return call
+    torch.nn.Module.__call__ = converting(torch.nn.Module.__call__)
 
-    def call_module(self, *args, **kwargs):
-        try:
-            return module_call(self, *args, **kwargs)
-        except RuntimeError as error:
-            if type(error) is not RuntimeError or not str(error).startswith('MPS backend out of memory'):
-                raise
-            raise torch.OutOfMemoryError(str(error)).with_traceback(error.__traceback__) from None
-    torch.nn.Module.__call__ = call_module
+    # Stage retries also see it when it is raised outside any module call (a bare Tensor.to in
+    # SAM 3D Body's ray conditioning stopped ExMR's body features instead of retrying).
+    from . import memory_mode
+    stage_run = memory_mode.run
+    memory_mode.run = functools.wraps(stage_run)(
+        lambda stage, operation, fast_gib, emit=None: stage_run(stage, converting(operation), fast_gib, emit))
 
     def remap(function):
         @functools.wraps(function)
@@ -224,9 +233,19 @@ def install():
     def total():
         return torch.mps.recommended_max_memory()
 
+    libc = ctypes.CDLL(None)
+
+    def reclaimable():
+        # What macOS can hand out without swapping (memory_pressure's free percentage). psutil
+        # counts only free and inactive pages: half of that, which capped ExMR below its need.
+        level, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
+        if libc.sysctlbyname(b'kern.memorystatus_level', ctypes.byref(level), ctypes.byref(size), None, 0):
+            return psutil.virtual_memory().available
+        return psutil.virtual_memory().total * level.value // 100
+
     def mem_get_info(*args):
         # Unified memory: other applications' use of system RAM also limits the GPU.
-        return max(0, min(total() - torch.mps.driver_allocated_memory(), psutil.virtual_memory().available)), total()
+        return max(0, min(total() - torch.mps.driver_allocated_memory(), reclaimable())), total()
 
     def set_fraction(value, *args):
         fraction[0] = float(value)
