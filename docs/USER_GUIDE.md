@@ -313,6 +313,18 @@ frames use zeros. `tongueOut` and the nine standalone head/eye rotation fields
 are zero. The `eyeLook…` expression channels still carry tracked weights. Use
 the exported body animation for head motion.
 
+In **Export Character...**, FBX output can instead use **Character shape keys
+(FBX)**. It animates the character's own shape keys named after the 52 ARKit
+channels, for example `eyeBlinkLeft` and `jawOpen`, so one FBX carries body,
+fingers and face. Case and a `blendShape1.` style prefix are ignored. VRoid
+models with perfect-sync blend shapes have such keys. It needs **Include
+character mesh** and Track Face for that person. **Smooth Face** and the saved
+neutral frame apply as for the face files; tracked and held frames match the
+Live Link CSV of the same take. A frame without a detected face holds the last
+tracked expression, and frames before the first detection use the first one. A character
+without matching shape keys stops the export with an error, and channels
+without a key are listed in the log.
+
 ### Face streaming to MetaHuman
 
 Saved Track Face data can accompany each checked Unreal Live Link person. Enable **Face** on that source row in the separately installed RGB MoCap Connect plugin. No capture is started by streaming. Missing detections hold the last expression; missing face data do not block body motion. See [face streaming setup and limitations](UNREAL_LIVE_LINK.md#optional-metahuman-face-streaming).

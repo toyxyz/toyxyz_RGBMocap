@@ -325,6 +325,13 @@ UI enables **Smooth Face** by default. The worker uses an adaptive One Euro
 filter on each actor's valid capture samples before resolving export frames.
 Keep unfiltered captures reusable and use the same filtered values for TXT and
 CSV. Missing and held frame behavior follows the existing export rules.
+The character export window adds a third face format, `shape_keys`, for FBX
+with the mesh. The character worker writes each take's weights with
+`face_export.character_weights` (same filtering, neutral frame and hold rules,
+plus the first expression before the first detection) and
+`retarget/blender_face.py` keys the target's ARKit-named shape keys with the
+layered action API used by `ue5_fbx_scene.py`. It writes no sidecar. The CLI
+equivalent is `character --face`, with `--raw-face` for unsmoothed weights.
 
 ### PromptHMR setup and verification
 
