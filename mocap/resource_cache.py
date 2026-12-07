@@ -51,8 +51,17 @@ CAMERA_ALIGNMENT_COMPAT = {
     "5eb2b7e0dd378767aab348bb318dfaf7a6ab198f1ef92ee63189e93c88d4d923": "feec558f7957911972a548ac104d45bee277ef91fe998486dc19d9c4f65df8d3",  # mesh_data.py
 }
 
+
+# Finger smoothing is opt-in. Smoothed export bones follow the new corrected result.
+FINGER_SMOOTHING_COMPAT = {
+    "61a75f5de5cc14b9b2ce36fd8f3c44063ee42a0962a7ad4bf51b4f59f40f0902": "35be7304c000c4ee9eb68b6f8d9538134cd8a40f33583ab4c336c70f056fa6d5",  # worker.py
+    "e7011b3bff42b904a8f4afadbb8bb3d8fb6ce49cdc101cef6d5b355228644981": "bb049095a7188ddc31b5d5ab6133aaefb761c180f8e01c7b7dda36d7fb086c02",  # correction_settings.py
+    "9dca043851da4059ab6c7026bec94b7ec9518bf4728acbc052d491546613876b": "6293c315aa11ab0bee8481d004bb77e0ffc1d05a193b40b29c2dd342ae511529",  # mixamo_data.py
+}
+
 def code_hash(path):
     actual=sha256(path)
+    actual=FINGER_SMOOTHING_COMPAT.get(actual,actual)
     actual=CAMERA_ALIGNMENT_COMPAT.get(actual,actual)
     actual=DEFAULT_VIDEO_PREPARATION.get(actual,actual)
     return DOWNLOAD_PROGRESS_ONLY.get(actual,LOGGING_ONLY.get(actual,POLICY_ONLY.get(actual,actual)))

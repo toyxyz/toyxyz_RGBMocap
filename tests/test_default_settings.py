@@ -21,7 +21,8 @@ BUILT_IN = dict(flow_options=dict(camera_interval=0, vggt_opt=True, fast_sam=Tru
                 exmr_options=dict(static_camera=True, smoothing='global'),
                 prompthmr_options=dict(people=2, interaction=True),
                 correction=dict(auto_floor=True, floor=0.0, preset='normal', pelvis_offset=0.0, mode='flat',
-                                foot_lock=True, hand_lock=False, body_contact=False, hand_floor_guard=False, knee_pin=False, stay_in_place=False),
+                                foot_lock=True, hand_lock=False, body_contact=False, hand_floor_guard=False, knee_pin=False, stay_in_place=False,
+                                finger_smoothing=False),
                 track_face=False)
 
 

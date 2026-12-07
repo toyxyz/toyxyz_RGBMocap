@@ -40,7 +40,8 @@ def correction_options(options=None):
     return {'auto_floor': auto, 'floor': floor, 'preset': preset, 'pelvis_offset': pelvis, 'mode':mode, 'foot_lock':bool(options.get('foot_lock',True)), 'hand_lock':bool(options.get('hand_lock',False)),
             'body_contact':bool(options.get('body_contact',False)),'hand_floor_guard':bool(options.get('hand_floor_guard',False)),
             'knee_pin':bool(options.get('knee_pin',False)),
-            'stay_in_place':bool(options.get('stay_in_place',False))}
+            'stay_in_place':bool(options.get('stay_in_place',False)),
+            'finger_smoothing':bool(options.get('finger_smoothing',False))}
 
 
 def effective_options(project,state):
