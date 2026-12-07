@@ -2,9 +2,10 @@
 
 The models and their vendored sources address the GPU as CUDA. On a Mac without
 CUDA, install() redirects device moves (.cuda(), .to('cuda')) and tensors created
-with device='cuda' (factories, *_like, new_*, Module.to_empty) to MPS, and answers
-the torch.cuda memory queries used for batch plans and Resource Safety from
-torch.mps. Nothing changes where CUDA exists. There is no CPU fallback here.
+with device='cuda' (factories, *_like, new_*, Module.to_empty) and autocast('cuda')
+to MPS, and answers the torch.cuda memory and BF16 queries used for batch plans,
+Resource Safety and precision choices from torch.mps. Nothing changes where CUDA
+exists. There is no CPU fallback here.
 
 Limits: MPS has no peak-memory counters (current figures are reported instead),
 and MPS raises a plain RuntimeError when memory runs out, so CUDA OOM recovery
@@ -89,6 +90,25 @@ def install():
         return grid_sample(input, grid, mode=mode, padding_mode=padding_mode, align_corners=align_corners)
     functional.grid_sample = border_grid_sample
 
+    # MPS attention materializes the whole score matrix (VGGT's global attention over 51 frames
+    # asks for 54 GB). Query chunks bound it; softmax rows are independent, so results match.
+    sdpa = functional.scaled_dot_product_attention
+    budget = 1 << 30
+
+    def chunked_attention(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, **kwargs):
+        rows, length, width = query.numel() // query.shape[-1], query.shape[-2], key.shape[-2]
+        if query.device.type != 'mps' or is_causal or rows * width * 4 <= budget:
+            return sdpa(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, scale=scale, **kwargs)
+        step = max(1, budget * length // (rows * width * 4))
+        parts = []
+        for start in range(0, length, step):
+            mask = attn_mask
+            if mask is not None and mask.dim() >= 2 and mask.shape[-2] == length:
+                mask = mask[..., start:start + step, :]
+            parts.append(sdpa(query[..., start:start + step, :], key, value, attn_mask=mask, dropout_p=dropout_p, scale=scale, **kwargs))
+        return torch.cat(parts, dim=-2)
+    functional.scaled_dot_product_attention = chunked_attention
+
     fraction = [1.0]
 
     def total():
@@ -120,9 +140,26 @@ def install():
     cuda.set_per_process_memory_fraction = set_fraction
     cuda.empty_cache = torch.mps.empty_cache
     cuda.synchronize = lambda *args: torch.mps.synchronize()
-    # One GPU: device selection is a no-op. BF16 fast paths stay on their FP32 fallbacks.
+    # One GPU: device selection is a no-op.
     cuda.device = lambda *args, **kwargs: contextlib.nullcontext()
     cuda.set_device = lambda *args: None
-    cuda.is_bf16_supported = lambda *args, **kwargs: False
+
+    @functools.lru_cache(maxsize=1)
+    def bf16(*args, **kwargs):
+        try:
+            one = torch.ones(2, 2, device=mps, dtype=torch.bfloat16)
+            return (one @ one).sum().item() == 8
+        except (RuntimeError, TypeError):
+            return False
+    cuda.is_bf16_supported = bf16
+
+    # autocast('cuda') would be disabled without CUDA; run it on MPS so models keep their
+    # CUDA precision (VGGT-Omega OPT needs BF16 autocast with its BF16 weights).
+    from torch.amp import autocast_mode
+    autocast_init = autocast_mode.autocast.__init__
+
+    def autocast_on_mps(self, device_type, *args, **kwargs):
+        autocast_init(self, 'mps' if device_type == 'cuda' else device_type, *args, **kwargs)
+    autocast_mode.autocast.__init__ = autocast_on_mps
     ACTIVE, DEVICE = True, 'mps'
     return True
