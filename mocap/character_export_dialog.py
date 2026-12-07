@@ -1,5 +1,5 @@
 """Export choices for an already baked character."""
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QComboBox,QCheckBox,QLabel,QDialogButtonBox
+from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QComboBox,QCheckBox,QLabel,QDialogButtonBox,QMessageBox
 
 from .face_export_ui import FaceExportControls
 from .local_choices import apply_choices, control_values, remember, restore
@@ -41,7 +41,7 @@ class CharacterExportDialog(QDialog):
         self.mesh=QCheckBox('Include character mesh');self.mesh.setChecked(True)
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')
         layout.addWidget(self.mesh)
-        self.face_export = FaceExportControls()
+        self.face_export = FaceExportControls(shape_keys=True)
         layout.addWidget(self.face_export)
         self.note=QLabel();self.note.setWordWrap(True);layout.addWidget(self.note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel)
@@ -53,6 +53,9 @@ class CharacterExportDialog(QDialog):
         self.format.currentIndexChanged.connect(self.update_format);self.update_format()
 
     def accept(self):
+        options=self.options()
+        if options['export_face'] and options['face_format']=='shape_keys' and not options['include_mesh']:
+            QMessageBox.warning(self,'Export Character','Character shape keys need FBX with the character mesh.');return
         try:remember(self.remembered_controls(),CHOICES,self.kept_choices)
         except (OSError,ValueError) as error:
             log=getattr(self.parent(),'log',None)

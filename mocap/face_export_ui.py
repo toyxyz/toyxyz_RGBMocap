@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QWidget
 
 
 class FaceExportControls(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, shape_keys=False):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -13,8 +13,11 @@ class FaceExportControls(QWidget):
         self.format = QComboBox()
         self.format.addItem('RGB MoCap Face (.txt)', 'txt')
         self.format.addItem('Unreal Live Link Face (.csv)', 'livelink_csv')
+        if shape_keys:
+            self.format.addItem('Character shape keys (FBX)', 'shape_keys')
         self.format.setAccessibleName('Face export format')
-        self.format.setToolTip('TXT includes tracking status and source timing. Unreal CSV is imported as a Level Sequence.')
+        self.format.setToolTip('TXT includes tracking status and source timing. Unreal CSV is imported as a Level Sequence.'
+                               + (' Character shape keys animates the character\'s shape keys named after the 52 ARKit channels inside the FBX.' if shape_keys else ''))
         self.format.hide()
         self.checkbox.toggled.connect(self.format.setVisible)
         layout.addWidget(self.format, 1)

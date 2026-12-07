@@ -308,6 +308,22 @@ class LocalChoicesTest(unittest.TestCase):
         dialog.reject()
         self.assertIs(self.read()['character_export']['include_mesh'], False)
 
+    def test_character_shape_keys_are_opt_in_and_need_the_mesh(self):
+        self.assertEqual(self.dialog().face_export.format.findData('shape_keys'), -1)
+        dialog = self.dialog(CharacterExportDialog, 'fbx')
+        self.assertFalse(dialog.options()['export_face'])
+        dialog.face_export.checkbox.setChecked(True)
+        dialog.face_export.format.setCurrentIndex(dialog.face_export.format.findData('shape_keys'))
+        dialog.mesh.setChecked(False)
+        with patch('mocap.character_export_dialog.QMessageBox.warning') as warning:
+            dialog.accept()
+        warning.assert_called_once()
+        self.assertNotEqual(dialog.result(), QDialog.Accepted)
+        dialog.mesh.setChecked(True)
+        dialog.accept()
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        self.assertEqual(self.dialog(CharacterExportDialog, 'fbx').options()['face_format'], 'shape_keys')
+
 
 if __name__ == '__main__':
     unittest.main()
