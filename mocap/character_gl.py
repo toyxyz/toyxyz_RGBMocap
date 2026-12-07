@@ -1,4 +1,8 @@
-"""GPU skinning for imported characters; only a compact bone palette changes per frame."""
+"""GPU skinning for imported characters; only a compact bone palette changes per frame.
+
+Below OpenGL 4.3 (macOS) the palette skinning runs in NumPy, and textured triangles read
+their skinned corners from a per-corner vertex buffer instead of a storage buffer.
+"""
 import numpy as np
 from PySide6.QtOpenGL import QOpenGLShader,QOpenGLBuffer,QOpenGLTexture
 from PySide6.QtGui import QImage,QMatrix4x4,QVector4D
@@ -38,6 +42,10 @@ layout(location=0) in vec3 corner;
 uniform mat4 mvp;uniform mat4 sceneTransform;out vec3 n;out vec2 uv;
 void main(){Vertex v=vertices[int(corner.x)];gl_Position=mvp*sceneTransform*v.position;
 n=mat3(sceneTransform)*v.normal.xyz;uv=corner.yz;}'''
+TEXTURE_CORNER_VERTEX='''#version 430 core
+layout(location=0) in vec3 position;layout(location=1) in vec3 normal;layout(location=2) in vec2 corner;
+uniform mat4 mvp;uniform mat4 sceneTransform;out vec3 n;out vec2 uv;
+void main(){gl_Position=mvp*sceneTransform*vec4(position,1);n=mat3(sceneTransform)*normal;uv=corner;}'''
 TEXTURE_FRAGMENT='''#version 430 core
 in vec3 n;in vec2 uv;out vec4 color;
 uniform sampler2D baseTexture;uniform bool hasTexture;uniform vec4 baseColor;
@@ -49,21 +57,24 @@ color=vec4(c.rgb*light,1);}'''
 class CharacterRenderer(MeshRenderer):
     def __init__(self):
         super().__init__()
-        if self.cpu:raise RuntimeError('Imported character preview requires OpenGL 4.3; the OpenGL 4.1 fallback is not implemented yet.')
-        self.skin.removeAllShaders();self.surface.removeAllShaders()
-        self.skin=self.program(((QOpenGLShader.Compute,SKIN),))
+        if self.skin is not None:self.skin.removeAllShaders()
+        self.surface.removeAllShaders()
+        self.skin=self.compute_program(SKIN)
         self.surface=self.program(((QOpenGLShader.Vertex,VERTEX),(QOpenGLShader.Fragment,FRAGMENT)))
-        self.textured=self.program(((QOpenGLShader.Vertex,TEXTURE_VERTEX),(QOpenGLShader.Fragment,TEXTURE_FRAGMENT)))
+        self.textured=self.program(((QOpenGLShader.Vertex,TEXTURE_CORNER_VERTEX if self.cpu else TEXTURE_VERTEX),(QOpenGLShader.Fragment,TEXTURE_FRAGMENT)))
         self.textures={};self.batches=[]
 
     def load(self,asset,palette):
         if self.asset_key==asset['key']:return
         self.release_buffers();self.vertex_count=len(asset['vertices']);self.index_count=asset['faces'].size
         self.vao.bind()
-        self.model=self.buffer(np.concatenate([asset['vertices'].ravel(),asset['rows'].ravel(),asset['weights'].ravel()]).astype('float32'))
-        self.vertices=self.buffer(self.vertex_count*32)
-        self.offsets=self.buffer(asset['offsets']);self.neighbors=self.buffer(asset['neighbors'])
-        self.frame=self.buffer(palette*16*4)
+        if self.cpu:
+            self.cpu_character(asset);self.vertices=self.buffer(self.vertex_count*32)
+        else:
+            self.model=self.buffer(np.concatenate([asset['vertices'].ravel(),asset['rows'].ravel(),asset['weights'].ravel()]).astype('float32'))
+            self.vertices=self.buffer(self.vertex_count*32)
+            self.offsets=self.buffer(asset['offsets']);self.neighbors=self.buffer(asset['neighbors'])
+            self.frame=self.buffer(palette*16*4)
         self.indices=self.buffer(asset['faces'],QOpenGLBuffer.IndexBuffer);self.indices.bind()
         self.surface.bind();self.vertices.bind()
         for i,offset in [(0,0),(1,16)]:
@@ -75,8 +86,15 @@ class CharacterRenderer(MeshRenderer):
             if asset.get('textures'):
                 data=asset['textures']
                 self.vao.bind();self.textured.bind()
-                self.corners=self.buffer(data['corners'])
-                self.textured.enableAttributeArray(0);self.textured.setAttributeBuffer(0,0x1406,0,3,12)
+                if self.cpu:
+                    # Position, normal and UV per triangle corner, rewritten after each skinning.
+                    self.cpu_corners=data['corners'][:,0].astype(np.int64);self.cpu_uv=np.asarray(data['corners'][:,1:3],np.float32)
+                    self.corners=self.buffer(len(self.cpu_corners)*32)
+                    for i,(offset,size) in enumerate(((0,3),(12,3),(24,2))):
+                        self.textured.enableAttributeArray(i);self.textured.setAttributeBuffer(i,0x1406,offset,size,32)
+                else:
+                    self.corners=self.buffer(data['corners'])
+                    self.textured.enableAttributeArray(0);self.textured.setAttributeBuffer(0,0x1406,0,3,12)
                 self.vao.release();self.textured.release()
                 for name,pixels in data['images'].items():
                     h,w=pixels.shape[:2]
@@ -97,6 +115,30 @@ class CharacterRenderer(MeshRenderer):
         self.asset_key=asset['key'];self.frame_key=None
         self.check('character load')
 
+    def cpu_character(self,asset):
+        """Flat influence lists for SKIN on the CPU: owner vertex, bone and weight."""
+        count=self.vertex_count
+        self.cpu_template=np.asarray(asset['vertices'],np.float32).reshape(count,3)
+        rows=np.asarray(asset['rows']).reshape(count,2).astype(np.int64)
+        pairs=np.asarray(asset['weights'],np.float32).reshape(-1,2)
+        first,counts=rows[:,0],rows[:,1]
+        self.cpu_owner=np.repeat(np.arange(count),counts)
+        pair=np.repeat(first-np.cumsum(counts)+counts,counts)+np.arange(counts.sum())
+        self.cpu_bone=pairs[pair,0].astype(np.int64);self.cpu_weight=pairs[pair,1]
+        self.cpu_topology(asset)
+
+    def cpu_skin(self,frame):
+        bones=frame.reshape(-1,4,4)[self.cpu_bone,:3]
+        moved=(np.einsum('kij,kj->ki',bones[:,:,:3],self.cpu_template[self.cpu_owner])+bones[:,:,3])*self.cpu_weight[:,None]
+        return np.stack([np.bincount(self.cpu_owner,weights=moved[:,axis],minlength=self.vertex_count) for axis in range(3)],axis=1),None
+
+    def cpu_upload(self,positions,normals):
+        super().cpu_upload(positions,normals)
+        if self.batches:
+            corners=np.empty((len(self.cpu_corners),8),np.float32)
+            corners[:,:6]=self.cpu_vertices[self.cpu_corners][:,[0,1,2,4,5,6]];corners[:,6:]=self.cpu_uv
+            self.corners.bind();self.corners.write(0,corners.tobytes(),corners.nbytes)
+
     def draw(self,eye,basis,width,height,color=(.71,.71,.71),transform=None,clear_depth=True):
         if not self.batches:
             return super().draw(eye,basis,width,height,color,transform,clear_depth)
@@ -106,7 +148,7 @@ class CharacterRenderer(MeshRenderer):
         shader.setUniformValue('mvp',projection*QMatrix4x4(*view.ravel().tolist()))
         shader.setUniformValue('sceneTransform',QMatrix4x4(*np.asarray(transform if transform is not None else np.eye(4)).ravel().tolist()))
         gl.glUniform1i(shader.uniformLocation('baseTexture'),0)
-        gl.glBindBufferBase(0x90D2,1,self.vertices.bufferId())
+        if not self.cpu:gl.glBindBufferBase(0x90D2,1,self.vertices.bufferId())
         gl.glEnable(0x0B71);gl.glDepthMask(True);gl.glDepthFunc(0x0201)
         for flag in (0x0B90,0x0C11,0x0B44,0x0BE2):gl.glDisable(flag)
         if clear_depth:gl.glClear(0x100)
