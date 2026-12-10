@@ -1,4 +1,6 @@
 """Git launcher: RGBMoCap.exe compiles from installer/Launcher.cs with the app icon."""
+from contextlib import redirect_stdout
+from io import StringIO
 import os
 from pathlib import Path
 import shutil
@@ -13,9 +15,11 @@ COMPILER = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'Microsoft.NET/Fra
 
 @unittest.skipUnless(COMPILER.is_file(), 'Windows .NET Framework C# compiler not available')
 class LauncherBuildTest(unittest.TestCase):
+    LOCALIZED_FOLDER = 'Café Łódź Київ 日本語 中文 한글'
+
     def test_builds_windows_executable(self):
         with tempfile.TemporaryDirectory() as work:
-            root = Path(work)
+            root = Path(work) / self.LOCALIZED_FOLDER
             for name in ('installer/Launcher.cs', 'assets/rgbmocap.ico'):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, root / name)
@@ -25,8 +29,16 @@ class LauncherBuildTest(unittest.TestCase):
 
     def test_prepare_reports_failure_without_raising(self):
         with tempfile.TemporaryDirectory() as work:
-            build_launcher.prepare(Path(work))  # no sources: must only print a message
-            self.assertFalse((Path(work) / 'RGBMoCap.exe').exists())
+            root = Path(work) / self.LOCALIZED_FOLDER
+            (root / 'installer').mkdir(parents=True)
+            shutil.copy2(ROOT / 'installer/Launcher.cs', root / 'installer/Launcher.cs')
+            output = StringIO()
+            with redirect_stdout(output):
+                build_launcher.prepare(root)  # Missing icon forces a compiler diagnostic.
+            self.assertIn('RGBMoCap.exe could not be built; use RGBMoCap.cmd.', output.getvalue())
+            self.assertIn('CS1567', output.getvalue())
+            self.assertIn(self.LOCALIZED_FOLDER, output.getvalue())
+            self.assertFalse((root / 'RGBMoCap.exe').exists())
 
 
 if __name__ == '__main__':
