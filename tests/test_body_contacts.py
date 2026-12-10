@@ -173,11 +173,11 @@ def lift_left_knee(quat, frames, degrees=-70.):
 class BodyContactOptionsTest(unittest.TestCase):
     """Hand Floor Guard and Knee Pin: Body Contact sub-options, off by default."""
 
-    def grounded(self, n=60, config=None, knees=None):
+    def grounded(self, n=60, config=None, knees=None, fps=30.):
         rest, root, quat, soles, active, kn = kneel(n)
-        plan = BodyContacts(kn if knees is None else knees, [('knee', 0), ('knee', 1)], 30., level=(kn if knees is None else knees)[..., 1],
+        plan = BodyContacts(kn if knees is None else knees, [('knee', 0), ('knee', 1)], fps, level=(kn if knees is None else knees)[..., 1],
                             config=config)
-        plan.ground(rest, root, quat, soles, active, np.zeros((n, 3)), 0., 30., 'flat')
+        plan.ground(rest, root, quat, soles, active, np.zeros((n, 3)), 0., fps, 'flat')
         return plan, rest, root, quat
 
     def test_sub_options_off_leave_the_pose_unchanged(self):
@@ -318,6 +318,66 @@ class BodyContactOptionsTest(unittest.TestCase):
         self.assertFalse(plan.hand_floor(root, quat, 0., points))
         np.testing.assert_array_equal(quat, before)
         self.assertEqual(plan.report()['hand_floor_residual_max_m'], 0.)       # only the frames inside are reported
+
+    def test_hand_floor_guard_ranges_are_independent(self):
+        for fps in (30, 60, 120):
+            scale = fps // 30
+            n = 200 * scale
+            early = (10 * scale, 60 * scale)
+            for late in ((120 * scale, 134 * scale), (early[1] + 1, 74 * scale)):
+                with self.subTest(fps=fps, late=late):
+                    outputs = []
+                    for ranges in ([late], [early, late]):
+                        plan, rest, _, quat = self.grounded(n, fps=fps, config=dict(
+                            hand_floor_guard=True, hand_floor_ranges=ranges))
+                        root = np.tile(rest[0] - [0, 1.37, 0], (n, 1)).astype(np.float32)
+                        points = np.tile([[[0, .2, 0]]], (n, 2, 1, 1))
+                        points[slice(*early), 0, 0, 1] = -.25
+                        points[slice(*late), 0, 0, 1] = -.06
+                        base, _ = correction.fk(rest, root, quat)
+                        plan.hand_floor(root, quat, 0., points)
+                        raised, _ = correction.fk(rest, root, quat)
+                        outputs.append(raised[slice(*late), 20, 1] - base[slice(*late), 20, 1])
+                    self.assertGreater(outputs[0].max(), .01)
+                    np.testing.assert_array_equal(*outputs)
+
+    def test_ranged_stay_in_place_preserves_the_incoming_foot_locks(self):
+        try:
+            correction.backend()
+        except (ImportError, OSError, RuntimeError) as exc:
+            self.skipTest(str(exc))
+        from mocap.stay_in_place import prepare
+
+        for fps in (24, 30, 60, 120):
+            n = round(160 * fps / 30)
+            first, end = round(50 * fps / 30), round(145 * fps / 30)
+            travel = np.arange(n) * .15 / fps
+            for mode in ('flat', 'multi_level'):
+                with self.subTest(fps=fps, mode=mode):
+                    rest, root, quat, _, _, _ = kneel(n)
+                    root[:, 0] += travel
+                    probes = np.broadcast_to(travel[:, None, None] * [1, 0, 0],
+                                             (n, 4, 3)).copy()
+                    probes[:, :, 0] += [-.1, -.1, .1, .1]
+                    probes[:, :, 2] = [0., .2, 0., .2]
+                    scores = np.ones((n, 4))
+                    manual = [[(0, n)], [(0, n)]]
+                    settings = dict(fps=fps, floor=0., contact_ranges=manual, mode=mode)
+                    baseline = correction.correct_arrays(rest, root, quat, probes, scores, **settings)
+                    shifted_root, shifted_probes = root.copy(), probes.copy()
+                    plan = prepare(correction_options({'stay_in_place': True, 'mode': mode}),
+                                   shifted_root, shifted_probes, scores, fps, 0., manual, track=[(first, end)])
+                    reference = correction.prepare_contacts(probes, scores, fps, 0., contact_ranges=manual, mode=mode)
+                    np.testing.assert_array_equal(plan.contacts[1], reference[1])
+                    ranged = correction.correct_arrays(rest, shifted_root, quat, shifted_probes, scores,
+                                                       stay_plan=plan, **settings)
+                    np.testing.assert_array_equal(ranged[0][:first, [0, 2]], baseline[0][:first, [0, 2]])
+                    self.assertLess(abs(ranged[0][end - 1, 0] - ranged[0][first, 0]), .01)
+                    if fps == 30:
+                        original_joints, _ = correction.fk(rest, baseline[0], baseline[1])
+                        ranged_joints, _ = correction.fk(rest, ranged[0], ranged[1])
+                        prefix_delta = np.linalg.norm(ranged_joints[:first] - original_joints[:first], axis=-1)
+                        self.assertLess(prefix_delta.max(), .001)
 
     def test_empty_hand_floor_guard_track_acts_on_no_frame(self):
         config = options_config(correction_options({'body_contact': True, 'hand_floor_guard': True}), {'hand_floor_guard': []})

@@ -142,17 +142,26 @@ def taper(mask, radius):
 
 
 def edge_ease(inside, height, step, shortest, longest):
-    """Weight of a correction limited to the ``inside`` frames: 0 outside, 1 inside, and a cosine ease inside at each
-    edge between them (none at the clip's ends) over at least ``shortest`` frames, longer where the correction's
-    ``height`` [n] near the edge would otherwise change by more than ``step`` a frame; at most ``longest``."""
-    outside = ~np.asarray(inside, bool)
-    radius = shortest
-    while True:
-        near = ~outside & (taper(outside, radius + 1) > 0)                    # the ease's frames and the first full one
-        wider = int(np.clip(np.ceil(np.pi * np.max(height[near], initial=0.) / (2 * step)) - 1, shortest, longest))
-        if wider <= radius:
-            return 1. - taper(outside, radius)
-        radius = wider
+    """Ease inside each edge, using only the heights in that edge's own interval."""
+    def ramp(heights):
+        radius = shortest
+        while True:
+            peak = heights[:radius + 1].max()
+            wider = min(longest, int(np.ceil(np.pi * peak / (2 * step))) - 1)
+            if wider <= radius:
+                samples = np.arange(1, min(len(heights), radius) + 1)
+                return .5 * (1. - np.cos(np.pi * samples / (radius + 1)))
+            radius = wider
+
+    weight = np.asarray(inside, dtype=np.float64).copy()
+    for start, end in intervals(inside):
+        if start > 0:
+            left = ramp(height[start:end])
+            weight[start:start + len(left)] = left
+        if end < len(weight):
+            right = ramp(height[start:end][::-1])[::-1]
+            weight[end - len(right):end] = np.minimum(weight[end - len(right):end], right)
+    return weight
 
 
 def region_vertices(rest_vertices, weights, rest, knee_radius=.09, elbow_radius=.08):
@@ -832,11 +841,13 @@ class BodyContacts:
         need = np.maximum(floor - low, 0.)
         outside = np.zeros(n, bool) if cfg['hand_floor_ranges'] is None else ~range_mask(cfg['hand_floor_ranges'], n)
         need[outside] = 0.
+        spans = intervals(~outside)
         rate = cfg['hand_step'] * 30. / self.fps
-        for t in range(1, n):
-            need[t] = np.maximum(need[t], need[t - 1] - rate)
-        for t in range(n - 2, -1, -1):
-            need[t] = np.maximum(need[t], need[t + 1] - rate)
+        for start, end in spans:
+            for t in range(start + 1, end):
+                need[t] = np.maximum(need[t], need[t - 1] - rate)
+            for t in range(end - 2, start - 1, -1):
+                need[t] = np.maximum(need[t], need[t + 1] - rate)
         active = need > 1e-4
         if active.any():
             targets = j[:, [20, 21]].copy()
@@ -851,10 +862,12 @@ class BodyContacts:
                 shoulder, elbow, wrist = 16 + h, 18 + h, 20 + h
                 weight = np.ones(n)
                 if locked.any():
-                    distance = np.linalg.norm(moved[:, elbow] - j[:, elbow], axis=1).max()
-                    radius = int(np.clip(np.ceil(np.pi * distance / (2 * rate)) - 1, 2,
-                                         8 * max(2, round(self.fps * cfg['ramp']))))
-                    weight -= taper(locked, radius)
+                    distance = np.linalg.norm(moved[:, elbow] - j[:, elbow], axis=1)
+                    for start, end in spans:
+                        radius = int(np.clip(np.ceil(np.pi * distance[start:end].max() / (2 * rate)) - 1, 2,
+                                             8 * max(2, round(self.fps * cfg['ramp']))))
+                        left, right = max(0, start - radius), min(n, end + radius)
+                        weight[start:end] -= taper(locked[left:right], radius)[start-left:end-left]
                 if outside.any():
                     shortest = max(2, round(self.fps * cfg['ramp']))
                     weight = np.minimum(weight, edge_ease(~outside, need[:, h], cfg['hand_edge_step'] * 30. / self.fps,

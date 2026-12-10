@@ -197,6 +197,21 @@ def ground_target(support_height,support,floor,fps):
     return target
 
 
+
+def horizontal_contact_shift(anchors, offsets, active, fps):
+    """Plan the bounded flat-ground pelvis shift from the chosen foot anchors."""
+    shift = np.zeros((len(active), 2), np.float32)
+    support = active.any(axis=1)
+    if support.any():
+        drift = np.sum((anchors-offsets)*active[...,None], axis=1)/np.maximum(active.sum(1,keepdims=True), 1)
+        for column, axis in enumerate((0, 2)):
+            values = np.interp(np.arange(len(active)), np.flatnonzero(support), drift[support, axis])
+            shift[:, column] = gaussian_filter1d(values, max(1., fps*.06), mode='nearest')
+        norms = np.linalg.norm(shift, axis=1)
+        shift *= np.minimum(1., .12/np.maximum(norms, 1e-8))[:, None]
+    return shift
+
+
 def prepare_contacts(probes, probabilities, fps, floor=None, preset='normal', contact_ranges=None,mode='flat', *, automatic_plan=None):
     """Resolve contact phases and grounded sole anchors once, before windowing.
 
@@ -291,13 +306,7 @@ airborne intervals, and split anchors when the source intentionally travels.
     if not all(manual_feet):
         smooth_auto_handoffs(anchors,probes,weights,[s for s in segments if not manual_feet[s['foot']]],fps)
     shift=np.zeros((n,3),np.float32);shift[:,1]=np.clip(target,-.75,.75)
-    if support.any():
-        drift=np.sum((anchors-offsets)*active[...,None],axis=1)/np.maximum(active.sum(1,keepdims=True),1)
-        for axis in (0,2):
-            values=np.interp(np.arange(n),np.flatnonzero(support),drift[support,axis])
-            shift[:,axis]=gaussian_filter1d(values,max(1.,fps*.06),mode='nearest')
-        norms=np.linalg.norm(shift[:,[0,2]],axis=1)
-        shift[:,[0,2]]*=np.minimum(1.,.12/np.maximum(norms,1e-8))[:,None]
+    shift[:, [0, 2]] = horizontal_contact_shift(anchors, offsets, active, fps)
     return active,anchors,offsets,shift,floor,segments
 
 

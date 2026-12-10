@@ -596,17 +596,17 @@ unlimited option.
   drift edges with both frames inside an interval, so the offset is zero
   before the first interval and held after each one. An empty track returns
   no plan, as with the option off. The report adds the intervals as `ranges`.
-  The foot-lock anchors and the rest of the correction still see the whole
-  clip, so a stance that crosses an interval's start moves as one piece and
-  frames before the interval can move (up to 1.1 cm measured; see
-  [VALIDATION](VALIDATION.md#stay-in-place-and-hand-floor-guard-over-frame-ranges-2026-12-05)).
-- Hand Floor Guard: `hand_floor()` drops the need outside the intervals before
-  spreading it at `hand_step`, keeps the input arm outside, and limits each
-  arm's weight by `edge_ease()`: a cosine ease inside each interval edge over
-  at least `ramp` (0.2 s), longer where the raise there would otherwise change
-  by more than `hand_edge_step` a frame (5 mm at 30 fps), at most 8 x `ramp`.
-  None of this runs without a track. `hand_floor_residual_max_m` counts only
-  frames inside.
+  For a partial track, keep the original anchors of stances established
+  before the offset begins and the original pelvis shift before that boundary.
+  A stance that spans the boundary retains its anchor without changing foot
+  lock timing. The temporal pose solver can still affect earlier frames.
+- Hand Floor Guard: `hand_floor()` spreads the required lift at `hand_step`
+  independently within each selected interval and keeps the input arm outside.
+  `edge_ease()` fits each edge separately from heights in that interval. The
+  cosine ease lasts at least `ramp` (0.2 s), with a longer ramp for deeper
+  penetration and a cap of 8 x `ramp`. The `hand_edge_step` target is 5 mm
+  per frame at 30 fps. An absent track uses the whole clip, and
+  `hand_floor_residual_max_m` counts only frames inside the track.
 
 ### Treadmill and walking-pad root motion
 

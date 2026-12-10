@@ -197,14 +197,10 @@ On Windows 11 with Smart App Control set to **On**, see
    The AI runtimes remain
    separate; model weights/body data are not included. Downloads and free disk
    space are needed, and the install can take time.
-3. Run `RGBMoCap.exe`, which `install.cmd` and `update.cmd` build from
-   `installer/Launcher.cs` with the Windows .NET Framework compiler. It opens the
-   GUI without a console window and writes launch output to
-   `RGBMoCap-launcher.log`; if the app exits with an error, it shows the last lines
-   and the log path. `RGBMoCap.cmd` still works and keeps its console open while
-   the GUI runs; launch errors and exit codes are displayed there. Processing
-   messages and app **Console** output are also sent there, but very long or
-   high-volume output can be truncated or dropped. Use **Help > Check System** if needed.
+3. Run `RGBMoCap.cmd`. Keep its console open while the GUI runs; launch errors
+   and exit codes are displayed there. Processing messages and app **Console** output
+   are also sent there, but very long or high-volume output can be truncated or
+   dropped. Use **Help > Check System** if needed.
 4. In **Model Manager**, download or import the selected AI model files. Some
    models require registration and agreement to their provider's terms and must
    be downloaded manually.
@@ -1212,11 +1208,9 @@ intended movement.
 To use **Stay in Place** on part of the clip, edit its row under **Options**
 (see above). Only the drift inside the intervals is removed. After an interval,
 the whole body stays moved by the amount removed inside it, so nothing jumps at
-its edges. Frames before the first interval can still move a little, because
-foot locks are solved over the whole clip. A foot lock that crosses the start of
-an interval moves as one piece, so its frames before the interval move with it.
-On a deadlift clip this was up to 1.1 cm with FlowHMR and 0.15 cm with ExMR.
-Frames more than 10 frames before such a lock moved by at most 0.01 cm.
+its edges. Foot locks already active when the correction starts keep their
+existing anchors, including when one lock spans the start of the interval.
+The temporal solve can still make small pose adjustments before the interval.
 
 Apply pending changes before export; stale corrected export is blocked. Automatic
 hand detection is intended for stable support such as a floor, or raised supports
