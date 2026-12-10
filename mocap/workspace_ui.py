@@ -348,7 +348,8 @@ def build_workspace(w):
         "Alt+[ / Alt+]: reset the start / end to the original clip edge.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
-        "Select a person for their foot, hand and body tracks.\n"
+        "For the selected person, only enabled Motion Correction tracks are shown.\n"
+        "Expand Options to edit the frame ranges of enabled correction options.\n"
         "Select an object for its two hand contact tracks and choose the person under Contact with.\n"
         "Body: the red row combines the 12 body regions. Click it to seek.\n"
         "Use the arrow to the right of Body to expand its tracks, then scroll over them to see more. Ctrl+wheel zooms.\n"
@@ -441,6 +442,15 @@ def build_workspace(w):
     workspace_split.setSizes([650, 150])
     workspace_split.setStretchFactor(0, 1)
     workspace_split.setStretchFactor(1, 0)
+
+    def shrink_timeline(previous, minimum):
+        if minimum < previous:
+            top, bottom = workspace_split.sizes()
+            change = min(previous - minimum, bottom)
+            if change:
+                workspace_split.setSizes([top + change, bottom - change])
+
+    w.slider.contact_height_changed.connect(shrink_timeline)
     main.addWidget(workspace_split)
 
     sidebar = QWidget()

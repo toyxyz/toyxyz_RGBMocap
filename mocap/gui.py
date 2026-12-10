@@ -769,9 +769,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.slider.trim_enabled = not self.busy and self.info is not None
         object_contacts=self.slider.object_contact_bounds is not None
         self.slider.contact_edit_enabled=not self.busy and not self.contact_saving and (object_contacts or self.motion_correction.isChecked()) and self.slider.contacts_available
-        self.slider.contact_track_enabled=(
+        self.slider.set_correction_tracks(
             (self.foot_lock.isChecked(),)*2+(self.hand_lock.isChecked(),)*2+
-            (self.body_contact.isChecked() and flat,)*len(self.slider.body_tracks)+self.option_rows_enabled())
+            (self.body_contact.isChecked() and flat,)*len(self.slider.body_tracks)+self.option_rows_enabled(),
+            visible=self.motion_correction.isChecked())
         self.slider.update()
         self.reset_footlocks_button.setEnabled(self.slider.contact_edit_enabled)
         self.reset_footlocks_button.setText('Reset Contacts' if object_contacts else 'Reset Locks')

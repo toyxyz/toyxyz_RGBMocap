@@ -90,8 +90,9 @@ class ContactTimelineTests(unittest.TestCase):
         self.assertIsNone(timeline.overrides[0])
         self.assertEqual(timeline.contacts[0], automatic[0])
 
-        timeline.contact_track_enabled = (True, True, False, True) + (False,) * 12
-        self.choose_contact_menu(timeline, QPoint(8, timeline._row_y(2) + 8))
+        timeline.set_correction_tracks((True, True, False, True) + (False,) * 12)
+        self.assertFalse(timeline._row_shown(2))
+        self.assertEqual(timeline._row_y(3), timeline._row_y(1) + timeline.TRACK_HEIGHT)
         self.choose_contact_menu(timeline, QPoint(8, timeline.contact_summary_y() + 8))
 
     def test_full_contact_edits_target_one_body_region_or_the_object_interval(self):
@@ -99,7 +100,7 @@ class ContactTimelineTests(unittest.TestCase):
         self.addCleanup(timeline.close)
         timeline.resize(900, 310)
         timeline.setRange(0, 99)
-        timeline.contact_track_enabled = (True,) * 16
+        timeline.set_correction_tracks((True,) * 16)
         tracks = [[] for _ in range(16)]
         tracks[4] = [(10, 20)]
         timeline.set_contacts(tracks, tracks, editable=True, identity='person')
@@ -129,8 +130,10 @@ class ContactTimelineTests(unittest.TestCase):
         self.addCleanup(timeline.close)
         timeline.resize(900, 280)
         timeline.setRange(0, 99)
+        timeline.set_correction_tracks((True,) * 16)
         timeline.contacts_toggle.setChecked(True)
         timeline.set_object_contact_bounds((10, 50))
+        timeline.set_correction_tracks((True,) * 16, visible=False)
         hands = [[], [], [], [(22, 27)]]
         timeline.set_contacts(hands, hands, editable=True, identity='object')
         timeline.show()
@@ -151,6 +154,8 @@ class ContactTimelineTests(unittest.TestCase):
         self.assertEqual(timeline.contacts[2], [])
         self.assertEqual(timeline.contacts[3], [(22, 27)])
         timeline.set_object_contact_bounds(None)
+        self.assertFalse(timeline.contacts_toggle.isVisible())
+        timeline.set_correction_tracks((True,) * 16)
         self.assertTrue(timeline.contacts_toggle.isVisible())
         self.assertTrue(timeline.contacts_toggle.isChecked())
 
@@ -159,7 +164,7 @@ class ContactTimelineTests(unittest.TestCase):
         self.addCleanup(timeline.close)
         timeline.resize(900, timeline.minimumHeight())
         timeline.setRange(0, 99)
-        timeline.contact_track_enabled = (True,) * 16
+        timeline.set_correction_tracks((True,) * 16)
         tracks = [[] for _ in range(16)]
         tracks[0], tracks[15] = [(1, 10)], [(7, 15)]
         timeline.set_contacts(tracks, tracks, editable=True)
@@ -217,6 +222,9 @@ class ContactTimelineTests(unittest.TestCase):
         window.show()
         APP.processEvents()
         timeline = window.slider
+        window.motion_correction.setChecked(True)
+        window.body_contact.setChecked(True)
+        APP.processEvents()
         detail_start = timeline.contact_detail_y()
         self.assertFalse(timeline.contacts_toggle.isChecked())
         self.assertFalse(window.motion_view.show_body_contact_labels)
@@ -400,13 +408,13 @@ class OptionsGroupTests(unittest.TestCase):
         APP.processEvents()
         return words
 
-    def option_timeline(self, enabled_options=(True, False)):
+    def option_timeline(self, enabled_options=(True, True)):
         from mocap.footlock_editor import CONTACT_LABELS, OPTION_ROW
         timeline = TimelineSlider()
         self.addCleanup(timeline.close)
         timeline.resize(900, timeline.minimumHeight())
         timeline.setRange(0, 99)
-        timeline.contact_track_enabled = (True,) * 16 + enabled_options
+        timeline.set_correction_tracks((True,) * 16 + enabled_options)
         tracks = [[] for _ in CONTACT_LABELS]
         tracks[OPTION_ROW] = tracks[OPTION_ROW + 1] = [(0, 100)]
         timeline.set_contacts(tracks, tracks, editable=True)
@@ -451,8 +459,8 @@ class OptionsGroupTests(unittest.TestCase):
         self.assertEqual(self.menu_words(timeline, QPoint(8, row_y)),
                          ['Apply Range to Entire Track', 'Clear Entire Track', 'Undo', 'Redo'])
         self.assertEqual(self.menu_words(timeline, QPoint(8, timeline.options_summary_y() + 8)),   # enabled rows only
-                         [('Stay in Place', ['Apply Range to Entire Track', 'Clear Entire Track']), 'Undo', 'Redo'])
-        self.assertEqual(self.menu_words(timeline, QPoint(8, timeline._row_y(OPTION_ROW + 1) + 8)), [])  # off: no menu
+                         [('Stay in Place', ['Apply Range to Entire Track', 'Clear Entire Track']),
+                          ('Hand Floor Guard', ['Apply Range to Entire Track', 'Clear Entire Track']), 'Undo', 'Redo'])
         timeline._set_full_contact_track(OPTION_ROW, False)                      # Clear Entire Track: Off
         self.assertEqual(timeline.overrides[OPTION_ROW], [])
         self.menu_words(timeline, QPoint(round(timeline.frame_x(50)), row_y), press='Reset This Track to Whole Clip')
@@ -460,7 +468,7 @@ class OptionsGroupTests(unittest.TestCase):
         self.assertEqual(timeline.contacts[OPTION_ROW], [(0, 100)])
         timeline._set_full_contact_track(OPTION_ROW, True)                       # Apply Range to Entire Track
         self.assertEqual(timeline.overrides[OPTION_ROW], [(0, 100)])
-        # A drag, Delete, Ctrl+Z and Ctrl+Y on an option row; an option that is off takes no edit.
+        # A drag, Delete, Ctrl+Z and Ctrl+Y on an option row.
         QTest.mousePress(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(0)), row_y))
         QTest.mouseMove(timeline, QPoint(round(timeline.frame_x(30)), row_y))
         QTest.mouseRelease(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(30)), row_y))
@@ -472,9 +480,6 @@ class OptionsGroupTests(unittest.TestCase):
         QTest.keyClick(timeline, Qt.Key_Y, Qt.ControlModifier)
         self.assertEqual(timeline.overrides[OPTION_ROW], [])
         QTest.keyClick(timeline, Qt.Key_Z, Qt.ControlModifier)
-        disabled = QPoint(round(timeline.frame_x(50)), timeline._row_y(OPTION_ROW + 1) + 8)
-        QTest.mouseDClick(timeline, Qt.LeftButton, pos=disabled)
-        self.assertIsNone(timeline.overrides[OPTION_ROW + 1])
         # Closing the group drops its selection, so Delete cannot reach a row out of sight.
         QTest.mousePress(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(60)), row_y))
         QTest.mouseRelease(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(60)), row_y))
@@ -482,10 +487,59 @@ class OptionsGroupTests(unittest.TestCase):
         QTest.mouseClick(timeline.options_toggle, Qt.LeftButton)
         self.assertIsNone(timeline._selected_contact)
         self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y() + track)
-        # No Options group without body rows: object contacts and first-person clips.
+        # Object contacts use their own rows.
         timeline.set_object_contact_bounds((0, 50))
         self.assertFalse(timeline.options_toggle.isVisible())
         self.assertEqual(timeline.contact_summary_y(), timeline.options_summary_y())
+
+    def test_hides_disabled_rows_and_preserves_saved_ranges(self):
+        from mocap.footlock_editor import OPTION_ROW
+        from mocap.option_tracks import OPTION_TRACKS
+
+        timeline = self.option_timeline()
+        timeline.options_toggle.setChecked(True)
+        track = timeline.TRACK_HEIGHT
+        both_height = timeline.minimumHeight()
+        timeline._set_full_contact_track(OPTION_ROW + 1, False)
+        enabled = (True, True, False, False) + (False,) * 12 + (False, True)
+        timeline.set_correction_tracks(enabled)
+
+        self.assertEqual(timeline._fixed_rows(), (0, 1))
+        self.assertEqual(timeline._option_rows(), (OPTION_ROW + 1,))
+        self.assertFalse(timeline._row_shown(OPTION_ROW))
+        self.assertFalse(timeline.contacts_toggle.isVisible())
+        self.assertEqual(timeline._row_y(OPTION_ROW + 1), timeline.options_detail_y())
+        self.assertLess(timeline.minimumHeight(), both_height)
+        self.assertEqual(self.menu_words(timeline, QPoint(8, timeline.options_summary_y() + 8)),
+                         [('Hand Floor Guard', ['Apply Range to Entire Track', 'Clear Entire Track']), 'Undo', 'Redo'])
+        y = timeline._row_y(OPTION_ROW + 1) + track // 2
+        self.assertEqual(timeline.contact_tooltip(QPoint(8, y)), OPTION_TRACKS[1].tip)
+        self.menu_words(timeline, QPoint(8, y), press='Apply Range to Entire Track')
+        self.assertEqual(timeline.overrides[OPTION_ROW + 1], [(0, 100)])
+        self.assertIsNone(timeline.overrides[OPTION_ROW])
+
+        timeline.set_correction_tracks(enabled, visible=False)
+        self.assertFalse(timeline.options_toggle.isVisible())
+        self.assertEqual(timeline.minimumHeight(), timeline._fixed_contact_y())
+        timeline.set_correction_tracks(enabled)
+        self.assertTrue(timeline.options_toggle.isVisible())
+        self.assertEqual(timeline.contacts[OPTION_ROW + 1], [(0, 100)])
+        self.assertIsNone(timeline.overrides[OPTION_ROW])
+
+    def test_correction_option_bars_have_distinct_colors(self):
+        from mocap.footlock_editor import BODY_COLORS, CONTACT_COLORS, OPTION_ROW
+        from mocap.option_tracks import OPTION_TRACKS
+        from unittest.mock import patch
+
+        timeline = self.option_timeline()
+        timeline.options_toggle.setChecked(True)
+        with patch.object(timeline, '_paint_intervals', wraps=timeline._paint_intervals) as paint:
+            timeline._cache_key = None
+            timeline.grab()
+        colors = [call.args[2] for call in paint.call_args_list if len(call.args) == 7 and call.args[6] >= OPTION_ROW]
+        self.assertEqual(colors, [track.color for track in OPTION_TRACKS])
+        self.assertEqual(len(set(colors)), 2)
+        self.assertFalse(set(colors) & set((*BODY_COLORS, *CONTACT_COLORS, '#6289ad', '#6aa186')))
 
     def test_options_open_by_themselves_with_a_project_where_an_option_is_on(self):
         from unittest import mock
@@ -576,7 +630,7 @@ from mocap.gui import MainWindow
 from mocap.timeline_editor import TimelineSlider
 out = dict(labels=CONTACT_LABELS[OPTION_ROW:], keys=TRACK_KEYS[-3:])
 timeline = TimelineSlider(); timeline.resize(900, 300); timeline.setRange(0, 99)
-timeline.contact_track_enabled = (True,) * len(CONTACT_LABELS)
+timeline.set_correction_tracks((True,) * len(CONTACT_LABELS))
 tracks = [[] for _ in CONTACT_LABELS]
 timeline.set_contacts(tracks, tracks, editable=True); timeline.show(); app.processEvents()
 timeline.options_toggle.setChecked(True); timeline.resize(900, timeline.minimumHeight()); app.processEvents()

@@ -14,13 +14,14 @@ class OptionTrack(NamedTuple):
     label: str    # the row's name in the timeline
     needs: tuple  # other settings the option only acts with, as (setting, value) pairs
     tip: str      # the row's tooltip in the timeline
+    color: str = '#af92b5'
 
 
 OPTION_TRACKS = (
     OptionTrack('stay_in_place', 'stay-in-place', 'Stay in Place', (('foot_lock', True),),
-                'Frames Stay in Place works on. Enabled while Stay in Place and Foot are on.'),
+                'Frames Stay in Place works on. Enabled while Stay in Place and Foot are on.', '#e1c658'),
     OptionTrack('hand_floor_guard', 'hand-floor-guard', 'Hand Floor Guard', (('body_contact', True), ('mode', 'flat')),
-                'Frames Hand Floor Guard works on. Enabled while Hand Floor Guard, Body and Flat Ground are on.'),
+                'Frames Hand Floor Guard works on. Enabled while Hand Floor Guard, Body and Flat Ground are on.', '#8dc76b'),
 )
 
 

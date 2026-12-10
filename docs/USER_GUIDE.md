@@ -1177,8 +1177,12 @@ all regions for the selected take. Click **Apply Correction** to update the
 motion and 3D markers. You can use this on an existing reconstruction to
 generate the new head and shoulder contacts.
 
-The **Options** group, between the hand tracks and **Body**, has a row for
-**Stay in Place** and one for **Hand Floor Guard**. Each row sets the frames its
+The timeline shows only the Motion Correction tracks enabled for the current
+project. Turning an option on again restores its saved intervals. Object hand
+contact tracks are shown when you select an object.
+
+The **Options** group shows the enabled **Stay in Place** and **Hand Floor Guard**
+tracks in gold and green, respectively. Each row sets the frames its
 option works on. Use the arrow to the right of **Options** to open or close the
 group. It opens with a project when one of the two options is on. A row is
 enabled while its option is on. It starts as one interval over the whole clip,

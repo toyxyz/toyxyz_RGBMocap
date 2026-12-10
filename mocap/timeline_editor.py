@@ -14,6 +14,7 @@ class TimelineSlider(FootLockEditor,QSlider):
     contacts_edit_started=Signal()
     contacts_reset=Signal()
     contacts_preview_changed=Signal()
+    contact_height_changed = Signal(int, int)
 
     def __init__(self, orientation=Qt.Horizontal, parent=None):
         super().__init__(orientation, parent)
@@ -245,7 +246,7 @@ class TimelineSlider(FootLockEditor,QSlider):
         key = (current_appearance(), self.size(), self.devicePixelRatioF(), self.minimum(), self.maximum(), self.view_start,
                self.span(), self.fps, self.has_motion, self.clip_in, self.clip_out,self.contact_revision,self.contact_edit_enabled,self.contact_track_enabled,
                self.person_color,self.person_name,self.video_track_label,self.contacts_toggle.isChecked(),self.contact_scroll.value(),self.object_contact_bounds,
-               self.options_toggle.isChecked(),
+               self.options_toggle.isChecked(),self.contacts_supported,self.correction_tracks_visible,
                (self._foot_drag['foot'],self._foot_drag['index']) if self._foot_drag else None,self._selected_contact,
                self._contact_menu_row)
         if key != self._cache_key:
