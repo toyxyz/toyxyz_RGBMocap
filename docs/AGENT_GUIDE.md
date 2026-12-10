@@ -420,6 +420,9 @@ body transform with the registered pelvis pivot, and commits the native camera
 track for overlays/gizmos/Blender export. The common scene/floor anchor remains
 constant; never independently rotate/space actors or derive camera motion from
 the corrected pose. Older projects without a camera option stay fixed.
+Publish partial actor clips through the shared CFR writer at 30 fps or the
+saved Original FPS rate. Verify frame count and rate before replacing the
+take clip. Recheck any existing partial clip before reusing it after a retry.
 
 ### MAMMA setup and verification
 

@@ -1,5 +1,7 @@
 """Publish PromptHMR's joint scene without independent actor placement/refitting."""
+from fractions import Fraction
 from pathlib import Path
+from subprocess import SubprocessError
 import json,os,uuid
 import numpy as np
 from .storage import atomic_json,sha256
@@ -40,8 +42,35 @@ def convert(params,body,indices,*,neutral_hands=False):
     return result
 
 
+def publish_take_video(source, clip, rate, first, end, frames, *, reuse):
+    """Publish a complete take clip and check legacy partial clips before reuse."""
+    from .mamma_publish import media_link
+    from .video import probe, write_original_clip
+
+    full_span = first == 0 and end == frames
+    if clip.is_file():
+        if full_span and file_stat(clip) == file_stat(source):
+            return
+        if not full_span and reuse:
+            try:
+                info = probe(clip, include_rate=True)
+                if info['frames'] == end - first and info['rate'] == rate:
+                    return
+            except (OSError, ValueError, RuntimeError, SubprocessError):
+                pass
+    temporary = clip.with_name(f'input-{uuid.uuid4().hex[:8]}.mp4')
+    try:
+        if full_span:
+            media_link(source, temporary)
+        else:
+            write_original_clip(source, temporary, rate, first, end)
+        temporary.replace(clip)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def publish(job,emit):
-    import torch,joblib,smplx,subprocess
+    import torch,joblib,smplx
     from scipy.spatial.transform import Rotation
     from .prompthmr_pipeline import work_for,validate_inputs
     from .models import BY_KEY
@@ -49,7 +78,6 @@ def publish(job,emit):
     from .scene_camera import VERSION,camera_sources
     from .engines import save_tensor
     from .mamma_publish import media_link
-    from .video import executable, write_original_clip
     from .motion_fps import ORIGINAL, rate_fields, saved_mode, saved_rate
     from .project_workspace import set_active,read
     torch.set_num_threads(4);work=work_for(job);root=job['root'];n=job['frames']
@@ -62,7 +90,7 @@ def publish(job,emit):
     if not 1<=len(record['people'])<=8:raise ValueError('PromptHMR returned an unsupported actor count.')
     selected='corrected_initial' if job['correction_enabled'] else 'initial'
     native=saved_mode(job)==ORIGINAL
-    rate=saved_rate(job) if native else None
+    rate=saved_rate(job) if native else Fraction(30)
     fps=float(rate) if native else 30
     common=dict(version=1,source=job['source'],start=job['start'],end=job['start']+n/fps,fps=fps,frames=n,
         width=media['width'],height=media['height'],camera=job['options'].get('camera','static'),stages={},timeline=dict(start=job['start'],step=1/fps,frames=n),
@@ -118,13 +146,15 @@ def publish(job,emit):
             state=dict(common,frames=end-first,start=job['start']+first/fps,end=job['start']+end/fps,
                 timeline=dict(start=job['start']+first/fps,step=1/fps,frames=end-first),people_root=os.path.relpath(group,project),
                 person_id=number,person_frames=[first,end],workspace_root=os.path.relpath(root,project))
-            # Receipt of the native PromptHMR source. Kept apart from the boolean `native` (Original FPS mode),
-            # which the input-clip branch below still needs.
             source_stamp=dict(raw=file_stat(work/'results.pkl'),range=[first,end],track_id=str(track_id),body=file_stat(BY_KEY['smplx'].path),adapter=sha256(Path(__file__)),hand_pose_policy=hands)
-            receipt=project/'prompthmr_source.json';reuse=False
+            receipt=project/'prompthmr_source.json';reuse=False;reuse_clip=False
             try:
-                old=json.loads(receipt.read_text(encoding='utf8'));reuse=old['native']==source_stamp and old['output']==file_stat(project/'hmr4d_results.pt')
+                old=json.loads(receipt.read_text(encoding='utf8'))
+                reuse_clip=old['native']['range']==[first,end]
+                reuse=old['native']==source_stamp and old['output']==file_stat(project/'hmr4d_results.pt')
             except (OSError,ValueError,KeyError):pass
+            # Keep the previous range in the receipt until its replacement clip is ready.
+            publish_take_video(group/'input.mp4',project/'input.mp4',rate,first,end,n,reuse=reuse_clip)
             atomic_json(project/'project.json',state)
             if not reuse:
                 params=convert(person['smplx_world'],body,positions,neutral_hands=hands!='native');incam={k:v.clone() for k,v in params.items()}
@@ -138,18 +168,6 @@ def publish(job,emit):
                 save_tensor(dict(smpl_params_global=params,smpl_params_incam=incam,
                     net_outputs=dict(static_conf_logits=torch.from_numpy(logits[positions].copy())[None]),source_model='prompthmr',hand_pose_policy=hands),project/'hmr4d_results.pt')
                 atomic_json(receipt,dict(version=1,native=source_stamp,output=file_stat(project/'hmr4d_results.pt')))
-            if not (project/'input.mp4').exists():
-                if first==0 and end==n:media_link(group/'input.mp4',project/'input.mp4')
-                elif native:
-                    target=project/'input.partial.mp4'
-                    try:
-                        write_original_clip(group/'input.mp4',target,rate,first,end)
-                        target.replace(project/'input.mp4')
-                    finally:
-                        target.unlink(missing_ok=True)
-                else:
-                    subprocess.run([executable('ffmpeg'),'-v','error','-i',str(group/'input.mp4'),'-vf',f'trim=start_frame={first}:end_frame={end},setpts=PTS-STARTPTS',
-                        '-an','-c:v','libx264','-crf','18','-preset','fast','-threads','2',str(project/'input.mp4')],check=True,creationflags=0x08000000)
             cam_record=dict(version=VERSION,sources=camera_sources(project),model=file_stat(BY_KEY['smplx'].path),
                 world_to_camera=transform.tolist(),K=K.tolist(),htd_compatible=False,source_model='prompthmr',method='Native shared PromptHMR world; no independent actor alignment')
             if moving:cam_record['camera_track']={**camera_track,'path':os.path.relpath(group/'camera_track.npz',project)}
