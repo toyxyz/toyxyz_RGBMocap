@@ -16,4 +16,7 @@ if __name__ == '__main__':
     except (OSError, RuntimeError, ValueError) as error:
         emit('failed', message=str(error))
         raise SystemExit(1)
+    if sys.platform == 'darwin':
+        from mocap.sam31_runtime import use_mps
+        use_mps()
     raise SystemExit(main(emit))

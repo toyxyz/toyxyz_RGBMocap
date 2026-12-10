@@ -199,6 +199,9 @@ def identity(project,stage):
     signature = dict(version=VERSION,stage=stage,inputs=files,camera_interval=selected if stage=='flow_camera' else None,
         models={key:file_stat(BY_KEY[key].path) for key in STAGE_REQUIREMENTS[stage] if not (stage=='flow_camera' and selected==-1)},
         code=code,runtime=[str(torch.__version__),torch.version.cuda],frames=state['frames'],fps=state['fps'],take=state.get('person_frames'))
+    if sys.platform=='darwin' and stage!='flow_export':
+        # On macOS the MPS layer picks kernels and precision (SAM 3D Body in BF16): part of the result.
+        signature['mps_compat']=sha256(ROOT/'mocap/mps_compat.py')
     if native:
         signature['fps_rate']=[state['fps_num'],state['fps_den']]
     if stage == 'flow_camera' and selected != -1:
@@ -221,6 +224,29 @@ def validate_motion(output,n):
             raise ValueError('FlowHMR returned invalid '+key)
     if tuple(output['shapes'].shape)!=(1,1,16) or not torch.isfinite(output['shapes']).all():
         raise ValueError('FlowHMR requires 16 finite SMPL-H shape coefficients')
+
+
+def _fit_camera(frames, interval, samples, optimize, estimate_gib, emit):
+    """On Apple GPUs, sample fewer camera frames until the estimate fits the GPU budget.
+
+    Memory there is shared with the CPU, so Low Memory offload saves almost nothing and an
+    oversized global attention thrashes swap for hours instead of failing.
+    """
+    from . import mps_compat
+    if not mps_compat.ACTIVE:
+        return interval, samples, estimate_gib
+    from .memory_mode import GIB, available_vram
+    base, per = (4., .065) if optimize else (6., .1)  # vggt_camera_opt.select's estimate
+    budget = available_vram() / GIB
+    if estimate_gib <= budget or budget - base < 16 * per:
+        return interval, samples, estimate_gib
+    wider = interval
+    while len(set(range(0, frames, wider)) | {frames - 1}) > (budget - base) / per:
+        wider += 1
+    count = len(set(range(0, frames, wider)) | {frames - 1})
+    emit('info', message=f'GPU budget {budget:.1f} GiB: the camera samples every {wider} frames '
+                         f'({count} frames) instead of every {interval}.')
+    return wider, count, base + per * count
 
 
 def camera(project,emit,force=False):
@@ -252,6 +278,8 @@ def camera(project,emit,force=False):
     from .vggt_camera_opt import enabled, select
     samples=len(set(range(0,n,interval))|{n-1})
     optimize, estimated_gib = select(enabled(state.get('flow_options', {})), samples, emit)
+    if not state.get('flow_options',{}).get('camera_interval',0):
+        interval,samples,estimated_gib=_fit_camera(n,interval,samples,optimize,estimated_gib,emit)
     def estimate(low):
         models=[]
         def loader(path,device,camera_only=True):

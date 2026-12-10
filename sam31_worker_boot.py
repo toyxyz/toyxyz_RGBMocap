@@ -17,6 +17,9 @@ def run_worker(arguments, force_offload):
     except (OSError, RuntimeError, ValueError) as error:
         emit('failed', stage='sam31_people', message=str(error))
         return 1
+    if sys.platform == 'darwin':
+        from mocap.sam31_runtime import use_mps
+        use_mps()
     return main(arguments, emit, force_offload=force_offload)
 
 
