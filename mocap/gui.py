@@ -703,7 +703,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     @read_only_checks
     def update_readiness(self):
         self.export_preview_action.setEnabled(self.preview_export_available())
-        self.track_face.setEnabled(not self.busy and not self.contact_saving)
+        face_controls_enabled = not self.busy and not self.contact_saving
+        self.track_face.setEnabled(face_controls_enabled)
+        self.face_options_panel.setEnabled(face_controls_enabled)
         cache = getattr(self, '_face_playback', None)
         self.update_neutral_face_controls(cache.archive if cache else None)
         if getattr(self,'_readiness_depth',0):
@@ -1207,9 +1209,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.seek(self.slider.value())
         self.update_readiness()
         self.mamma_project_loaded(project,manifest)
-        if workspace is not None:
+        if workspace is not None and not keep_current_options:
             self.restore_track_face(workspace.get('track_face',False))
         else:
+            if not keep_current_options:
+                self.restore_face_options(self.saved_face_options())
             self.update_face_overlay()
         if not self._workspace_loading:
             from .recent_projects import record
@@ -1787,6 +1791,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             completion_message=self.status.text()
             self.finish_people_jobs()
             if self.failed or self.cancelled:self.status.setText(completion_message)
+            if self.current_stage == 'face_track' and (self.failed or self.cancelled):
+                self.restore_face_options(self.saved_face_options())
+                self.update_face_overlay(refresh=True)
             if not self.failed and not self.cancelled:
                 if self.current_stage == "diagnose" and self.hardware_summary:
                     self.status.setText(self.hardware_summary)

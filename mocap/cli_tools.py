@@ -88,6 +88,10 @@ def face_command(args, report):
         flags = ['--project', str(root)]
         for ident in ids:
             flags += ['--person', str(ident)]
+        from .face_data import FACE_OPTIONS, saved_options
+        options = saved_options(root)
+        options.update({key: getattr(args, key) for key in FACE_OPTIONS if getattr(args, key, None) is not None})
+        flags += ['--face-options', json.dumps(options)]
         run_worker('face_track', flags, environment('auto'), report)
         archive = FaceArchive(root)
         return {'project': str(root), 'people': list(archive.ids)}

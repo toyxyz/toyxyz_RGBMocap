@@ -43,6 +43,49 @@ def manifest(project):
     return json.loads((project/'project.json').read_text(encoding='utf8'))
 
 
+# Optional Track Face behaviour, all off by default. Only the capture options
+# enter the capture identity; Steady Blinks applies when curves are smoothed.
+FACE_OPTIONS = ('sensitive_detection', 'jaw_from_lips', 'steady_blinks')
+CAPTURE_OPTIONS = ('sensitive_detection', 'jaw_from_lips')
+
+
+def face_options(value=None):
+    value = value if isinstance(value, dict) else {}
+    return {key: value.get(key) is True for key in FACE_OPTIONS}
+
+
+def _applied_options(info, archive):
+    options = face_options(info.get('face_options'))
+    if 'capture_options' in archive:
+        enabled = archive['capture_options']
+        if enabled.ndim != 1 or not set(enabled.tolist()).issubset(CAPTURE_OPTIONS):
+            raise ValueError('Invalid saved face capture options.')
+        options.update({key: key in enabled for key in CAPTURE_OPTIONS})
+    return options
+
+
+def saved_options(root, info=None):
+    """Read capture choices from the committed archive and playback choices from the project."""
+    info = manifest(root) if info is None else info
+    try:
+        with np.load(root/FILE, allow_pickle=False) as archive:
+            return _applied_options(info, archive)
+    except (OSError, ValueError, KeyError, EOFError, BadZipFile):
+        return face_options(info.get('face_options'))
+
+
+def save_options(root, options):
+    """Store only the enabled options, so projects that never use them keep their manifest."""
+    from .storage import atomic_json
+    state = manifest(root)
+    enabled = {key: True for key, on in face_options(options).items() if on}
+    if state.get('face_options', {}) != enabled:
+        state.pop('face_options', None)
+        if enabled:
+            state['face_options'] = enabled
+        atomic_json(root/'project.json', state)
+
+
 def capture_inputs(root):
     media = root/'input.mp4'
     info = manifest(root)
@@ -68,7 +111,7 @@ def capture_inputs(root):
     return media, info, tracks
 
 
-def fingerprint(root, media, info, tracks):
+def fingerprint(root, media, info, tracks, *, options=None):
     files = sorted((key, str(path.relative_to(root)), file_stat(path))
                    for key,path in tracks.items() if isinstance(path, Path))
     data = [VERSION, file_stat(media), info['frames'], info['fps'], info['start'], files]
@@ -76,6 +119,10 @@ def fingerprint(root, media, info, tracks):
                  for key, takes in sorted(tracks.items()) if isinstance(takes, tuple)]
     if projected:
         data.append(projected)
+    options = face_options(info.get('face_options') if options is None else options)
+    capture = [key for key in CAPTURE_OPTIONS if options[key]]
+    if capture:
+        data.append({'options': capture})
     return json.dumps(data)
 
 
@@ -98,9 +145,10 @@ class FaceArchive:
     def __init__(self, root, verify=True):
         self.root = Path(root).resolve()
         self.media, self.info, tracks = capture_inputs(self.root)
-        self.identity = fingerprint(self.root, self.media, self.info, tracks)
         try:
             with np.load(self.root/FILE, allow_pickle=False) as z:
+                self.options = _applied_options(self.info, z)
+                self.identity = fingerprint(self.root, self.media, self.info, tracks, options=self.options)
                 if str(z['identity']) != self.identity and verify:
                     raise ValueError('Face tracking is out of date. Run Track Face again.')
                 self.ids = z['ids'].tolist()

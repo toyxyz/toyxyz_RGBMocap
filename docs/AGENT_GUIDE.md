@@ -305,6 +305,15 @@ and Person track generations. The project view stores **Track Face** separately
 from the archive. Restore the checkbox with its signal blocked so opening a
 project can reuse the archive without launching capture. **Save Project As**
 copies the archive and preserves the timestamps used to validate it.
+Track Face keeps enabled options in the model folder's `project.json` after
+a successful job. The face archive records the applied capture options with
+the arrays so it stays readable if saving the preferences is interrupted.
+Sensitive Detection (MediaPipe confidences 0.1) and Jaw from Lips (jawOpen
+raised to the inner-lip gap over eye width) join the capture fingerprint only
+when enabled. Captures with both off keep the existing identity and format
+version. Recomputing a capture includes previously archived people alongside
+the checked people. Steady Blinks affects smoothed curves and reuses the
+existing face capture. The GUI restores saved options or local defaults.
 Per-person validity determines a deterministic
 last-observation hold on the viewport and in exports, including backward seeks.
 Keep capture off the GUI thread and never feed it into body inference or contact
@@ -1080,7 +1089,7 @@ lists the proposed values and updates local settings only after **OK**.
 `project_workspace_ui.DEFAULT_SETTINGS` maps the stored keys to the editor controls
 and display labels. Starting options include GVHMR add-ons, FlowHMR and ExMR
 options and camera rotation refinement, PromptHMR camera and interaction,
-VGGT-Ω OPT for FlowHMR and MAMMA, correction mode/preset/locks, Track Face and
+VGGT-Ω OPT for FlowHMR and MAMMA, correction mode/preset/locks, Track Face and its options and
 Resource Mode. MainWindow startup and new single- or multi-camera inputs apply
 these preferences after the built-in resets. An explicit reset restores **Automatic** for the next clip alongside the
 other built-in values. Resource Mode stays local and is passed to workers as

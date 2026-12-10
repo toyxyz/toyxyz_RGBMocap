@@ -62,7 +62,8 @@ def expression_values(archive, slot, *, smooth, frames=None):
 
     values = archive.values[slot]
     if smooth:
-        values = smooth_face_values(values, archive.valid[slot], float(archive.info['fps']), archive.channels)
+        values = smooth_face_values(values, archive.valid[slot], float(archive.info['fps']), archive.channels,
+                                    steady_blinks=archive.options['steady_blinks'])
     frames = neutral_frames(archive) if frames is None else frames
     frame = frames.get(archive.ids[slot])
     return relative_values(values, frame) if frame is not None else values

@@ -24,6 +24,7 @@ class FirstPersonWorkspace:
     def sync_first_person_controls(self):
         selected=self.model_choice.currentData()=="vidihand2"
         self.track_face.setVisible(not selected)
+        self.face_options_panel.setVisible(not selected)
         self.rife_interpolation.setVisible(not selected)
         self.mesh_button.setVisible(not selected)
         self.face_overlay.setVisible(not selected)

@@ -1,10 +1,15 @@
 """Track expressions in a prepared clip, separately for each existing person."""
 import argparse
+import json
 from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic
 
-from .face_data import CHANNELS, FaceArchive, POINTS, capture_inputs, fingerprint, write
+from .face_data import CAPTURE_OPTIONS, CHANNELS, FaceArchive, POINT_INDEX, POINTS, capture_inputs, face_options, fingerprint, saved_options, save_options, write
+
+# Sensitive Detection: small or turned faces often score under MediaPipe's 0.5
+# default. Identity is still checked against the person's track.
+SENSITIVE = dict(min_face_detection_confidence=.1, min_face_presence_confidence=.1, min_tracking_confidence=.1)
 
 
 def crop(image, box, cv2, np):
@@ -104,7 +109,21 @@ def duplicates(landmarks, np):
     return rejected
 
 
-def capture(project, requested, emit):
+def lips_open(geometry, values, valid, channels, np):
+    """Jaw from Lips: raise jawOpen to the inner-lip gap, which MediaPipe's jawOpen misses on small faces."""
+    p = [POINT_INDEX[n] for n in (13, 14, 33, 263)]
+    jaw = list(channels).index('jawOpen')
+    for i, mask in enumerate(valid):
+        if not mask.any():
+            continue
+        g = geometry[i, mask]
+        gap = np.linalg.norm(g[:, p[0]]-g[:, p[1]], axis=-1)/np.maximum(np.linalg.norm(g[:, p[2]]-g[:, p[3]], axis=-1), 1e-6)
+        # Resting lips differ per person; 0.35 eye widths over the resting gap reads as fully open.
+        lips = np.clip((gap-np.percentile(gap, 20))/.35, 0, 1)
+        values[i, mask, jaw] = np.maximum(values[i, mask, jaw], lips)
+
+
+def capture(project, requested, emit, *, options=None):
     import numpy as np
 
     from . import face_runtime
@@ -112,7 +131,6 @@ def capture(project, requested, emit):
 
     project = project.resolve()
     media,info,tracks = capture_inputs(project)
-    identity = fingerprint(project,media,info,tracks)
     wanted = [key for key in tracks if not requested or key in requested]
     if not wanted:
         raise ValueError('Check a person in the People list to track their face.')
@@ -120,10 +138,13 @@ def capture(project, requested, emit):
         previous = FaceArchive(project)
     except (ValueError,OSError,KeyError):
         previous = None
-    if previous is not None and set(wanted) <= set(previous.ids):
+    chosen = saved_options(project, info) if options is None else face_options(options)
+    identity = fingerprint(project,media,info,tracks,options=chosen)
+    if previous is not None and previous.identity == identity and set(wanted) <= set(previous.ids):
         return len(wanted), True
 
     count, fps = info['frames'], info['fps']
+    sensitive = SENSITIVE if chosen['sensitive_detection'] else {}
     # Analyze the whole checked overlapping group together if a face is
     # missing. Independently labeling the same face in separate runs can mix IDs.
     actors = sorted(set(wanted) | (set(previous.ids) if previous else set()))
@@ -150,7 +171,7 @@ def capture(project, requested, emit):
     options = task.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(folder/'face_landmarker.task'),
                                          delegate=mp.tasks.BaseOptions.Delegate.CPU),
-        running_mode=task.RunningMode.VIDEO,num_faces=1,output_face_blendshapes=True)
+        running_mode=task.RunningMode.VIDEO,num_faces=1,output_face_blendshapes=True,**sensitive)
     geometry = np.zeros((len(actors),count,len(POINTS),3),np.float32)
     values = np.zeros((len(actors),count,52),np.float32)
     valid=np.zeros((len(actors),count),bool)
@@ -161,7 +182,7 @@ def capture(project, requested, emit):
         latest = {}
         if any(actor not in boxes for actor in actors):
             still = task.FaceLandmarkerOptions(base_options=options.base_options,
-                       running_mode=task.RunningMode.IMAGE,num_faces=1,output_face_blendshapes=True)
+                       running_mode=task.RunningMode.IMAGE,num_faces=1,output_face_blendshapes=True,**sensitive)
             scout=stack.enter_context(task.FaceLandmarker.create_from_options(still))
         reader=cv2.VideoCapture(str(media))
         stack.callback(reader.release)
@@ -203,6 +224,8 @@ def capture(project, requested, emit):
                 valid[slot,frame]=True
             if frame%15==0 or frame==count-1:
                 emit('progress',current=frame+1,total=count,message='Tracking faces')
+    if chosen['jaw_from_lips']:
+        lips_open(geometry,values,valid,channels,np)
     offsets=np.zeros(geometry.shape[:-1]+(2,),dtype=np.float32)
     channel = {key:i for i,key in enumerate(channels)}
     for i,mask in enumerate(valid):
@@ -217,10 +240,11 @@ def capture(project, requested, emit):
     for i, mask in enumerate(valid):
         emit('info',message=f'Face tracking Person {actors[i]}: {int(mask.sum())}/{count} frames detected.')
     media,info,tracks=capture_inputs(project)
-    if fingerprint(project,media,info,tracks)!=identity:
+    if fingerprint(project,media,info,tracks,options=chosen)!=identity:
         raise ValueError('The input or Person tracks changed during face capture.')
     write(project,identity=identity,ids=np.asarray(actors,dtype=np.int32),channels=np.asarray(channels),
-          valid=valid,values=values,offsets=offsets,indices=indices,weights=weights,binding_type=binding)
+          valid=valid,values=values,offsets=offsets,indices=indices,weights=weights,binding_type=binding,
+          capture_options=np.asarray([key for key in CAPTURE_OPTIONS if chosen[key]],dtype=str))
     return len(wanted),False
 
 
@@ -228,10 +252,13 @@ def main(arguments, emit):
     parser=argparse.ArgumentParser()
     parser.add_argument('--project',type=Path,required=True)
     parser.add_argument('--person',type=int,action='append',default=[])
+    parser.add_argument('--face-options',type=json.loads,help='Track Face options as JSON; saved after successful capture.')
     args=parser.parse_args(arguments)
     began=monotonic()
     try:
-        count,cached=capture(args.project,set(args.person),emit)
+        count,cached=capture(args.project,set(args.person),emit,options=args.face_options)
+        if args.face_options is not None:
+            save_options(args.project.resolve(),args.face_options)
     except Exception as error:
         import traceback
         traceback.print_exc()

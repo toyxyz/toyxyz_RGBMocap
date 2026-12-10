@@ -66,9 +66,28 @@ def smooth_valid(values, valid, fps, profiles, *, vector=False, cancelled=None):
     return filtered
 
 
-def smooth_face_values(values, valid, fps, channels, *, cancelled=None):
-    return smooth_valid(values, valid, fps, [expression_profile(n) for n in channels],
-                        cancelled=cancelled)
+def smooth_face_values(values, valid, fps, channels, *, steady_blinks=False, cancelled=None):
+    smooth = smooth_valid(values, valid, fps, [expression_profile(n) for n in channels],
+                          cancelled=cancelled)
+    return steady_eyes(smooth, valid, fps, list(channels)) if steady_blinks else smooth
+
+
+def steady_eyes(values, valid, fps, channels):
+    """Steady Blinks: both eyes blink by the less closed eye, above its resting level over the surrounding second.
+
+    MediaPipe raises eyeBlink while the gaze is lowered and often reads one eye
+    closed for long stretches. Real blinks close both eyes briefly.
+    """
+    from scipy.ndimage import percentile_filter
+    index = np.flatnonzero(valid)
+    if not len(index):
+        return values
+    eyes = [channels.index('eyeBlinkLeft'), channels.index('eyeBlinkRight')]
+    blink = values[index][:, eyes].min(1)
+    rest = percentile_filter(blink, 20, size=2*round(fps)+1, mode='nearest')
+    out = values.copy()
+    out[index[:, None], eyes] = np.clip((blink-rest)/np.maximum(1.-rest, .1), 0., 1.)[:, None]
+    return out
 
 
 def smooth_face_offsets(offsets, valid, fps, *, cancelled=None):
@@ -91,8 +110,9 @@ def prepare_archive(root, cancelled=None):
     for slot, valid in enumerate(archive.valid):
         if cancelled is not None and cancelled():
             raise InterruptedError('Face smoothing cancelled.')
-        archive.values[slot] = smooth_face_values(archive.values[slot], valid, fps,
-                                                  archive.channels, cancelled=cancelled)
+        archive.values[slot] = smooth_face_values(archive.values[slot], valid, fps, archive.channels,
+                                                  steady_blinks=archive.options['steady_blinks'],
+                                                  cancelled=cancelled)
         archive.offsets[slot] = smooth_face_offsets(archive.offsets[slot], valid, fps,
                                                     cancelled=cancelled)
         frame = archive.neutral_frames.get(archive.ids[slot])

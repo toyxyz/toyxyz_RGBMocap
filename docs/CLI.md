@@ -132,6 +132,7 @@ Camera centers, body motion, and the source camera files stay unchanged.
 
 ```powershell
 .\RGBMoCapCLI.cmd face track "D:\projects\walk" --model flowhmr
+.\RGBMoCapCLI.cmd face track "D:\projects\dance" --model exmr --sensitive-detection --jaw-from-lips --steady-blinks
 .\RGBMoCapCLI.cmd face neutral "D:\projects\walk" --model flowhmr --person 1 --frame 5
 .\RGBMoCapCLI.cmd export "D:\projects\walk" --model flowhmr --face livelink_csv --output "D:\out\walk_face.fbx"
 .\RGBMoCapCLI.cmd character "D:\projects\walk" --model flowhmr --asset "D:\rigs\character.fbx" --output "D:\out\character.fbx"
@@ -145,6 +146,11 @@ Camera centers, body motion, and the source camera files stay unchanged.
   export. Facial export and Unreal streaming use smoothed curves by
   default. `export --raw-face` selects raw curves. The export result lists
   face files and reports any face-export errors alongside saved body files.
+- `face track --sensitive-detection`, `--jaw-from-lips` and `--steady-blinks`
+  turn on the Track Face options; the `--no-` forms turn them off. Omitted
+  options keep the project's saved choice, and a new project starts with all
+  three off. The first two track faces again; Steady Blinks only changes
+  smoothed curves.
 - `character` retargets one take to an FBX, VRM or PMX character. The output
   extension selects FBX or, for a PMX character, VMD. For VMD, use
   `--vmd-placement origin` to center the start and keep travel, or
