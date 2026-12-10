@@ -197,10 +197,14 @@ On Windows 11 with Smart App Control set to **On**, see
    The AI runtimes remain
    separate; model weights/body data are not included. Downloads and free disk
    space are needed, and the install can take time.
-3. Run `RGBMoCap.cmd`. Keep its console open while the GUI runs; launch errors
-   and exit codes are displayed there. Processing messages and app **Console** output
-   are also sent there, but very long or high-volume output can be truncated or
-   dropped. Use **Help > Check System** if needed.
+3. Run `RGBMoCap.exe`, which `install.cmd` and `update.cmd` build from
+   `installer/Launcher.cs` with the Windows .NET Framework compiler. It opens the
+   GUI without a console window and writes launch output to
+   `RGBMoCap-launcher.log`; if the app exits with an error, it shows the last lines
+   and the log path. `RGBMoCap.cmd` still works and keeps its console open while
+   the GUI runs; launch errors and exit codes are displayed there. Processing
+   messages and app **Console** output are also sent there, but very long or
+   high-volume output can be truncated or dropped. Use **Help > Check System** if needed.
 4. In **Model Manager**, download or import the selected AI model files. Some
    models require registration and agreement to their provider's terms and must
    be downloaded manually.
