@@ -5,6 +5,8 @@
 A native Windows app that turns video into editable human animation. Review and
 export motion with AI processing running locally.
 
+[User Guide](docs/USER_GUIDE.md) · [Model Guides](docs/models/README.md) · [CLI Guide](docs/CLI.md)
+
 [Object tracking and object FBX export](docs/USER_GUIDE.md#object-tracking)
 are experimental. Tracking accuracy is limited, results can be unstable,
 and these features may be removed in a future release.
@@ -134,9 +136,15 @@ RAM when VRAM is tight and retry once after CUDA runs out of memory.
 See the [SAM 3.1 tracker guide](docs/models/SAM31.md#vram-use).
 
 **Track Face** adds CPU face tracking for saved video. The 3D viewport shows
-facial landmarks on SMPL-X, SMPL-H and SOMA surfaces. **Export Face** saves
-ARKit-style coefficients alongside the chosen motion as TXT or Unreal Live Link Face CSV.
-Face preview landmarks and Unreal-streamed expression coefficients use One Euro smoothing automatically. **Set Neutral** beside Track Face calibrates the selected person from the current frame, with saved per-person baselines and Reset. Saved face coefficients can also accompany Unreal Live Link body streaming; enable **Face** in the separately installed RGB MoCap Connect plugin. See [Face capture](docs/USER_GUIDE.md#face-capture) and [face streaming](docs/UNREAL_LIVE_LINK.md#optional-metahuman-face-streaming).
+facial landmarks on SMPL-X, SMPL-H and SOMA surfaces. **Sensitive Detection**,
+**Jaw from Lips** and **Steady Blinks** help with difficult face footage.
+**Set Neutral** calibrates the selected person from the current frame.
+**Export Face** saves ARKit-style coefficients as TXT or Unreal Live Link
+Face CSV. When exporting a compatible character with its mesh, choose
+**Character shape keys (FBX)** to bake captured expressions into the FBX.
+See [Face capture](docs/USER_GUIDE.md#face-capture),
+[character retargeting](docs/USER_GUIDE.md#character-retargeting) and
+[face streaming](docs/UNREAL_LIVE_LINK.md#optional-metahuman-face-streaming).
 
 ### Install with an AI agent
 
@@ -184,8 +192,9 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 
 - Manage model files across workflows in one window. See which workflows share each file, filter to dedicated models, and remove installed files after reviewing the affected workflows. [Model Manager guide](docs/USER_GUIDE.md#prepare-models)
 - Reconstruct one or several people and preview the body mesh and animation bones.
-- Edit foot, hand and body contact timing in the timeline. Body Contact adds 12 regions for flat-ground support and rolls. See the [Body Contact guide](docs/USER_GUIDE.md#body-contact).
-- Retarget motion to Mixamo FBX, VRM and PMX humanoid characters.
+- Edit foot, hand and body contact timing, including applying or clearing a whole track. The timeline shows enabled correction tracks. Stay in Place and Hand Floor Guard can each be limited to selected frames. See [Motion Correction](docs/USER_GUIDE.md#motion-correction).
+- Reduce finger jitter in corrected ExMR, MAMMA and GVHMR with HandFlow using [Finger Smoothing](docs/USER_GUIDE.md#finger-smoothing).
+- Retarget motion to Mixamo FBX, VRM and PMX humanoid characters. PMX VMD supports [experimental Foot IK and Center root motion](docs/USER_GUIDE.md#character-retargeting).
 - Export source animation as FBX or BVH (Generic/Blender or 3ds Max Biped), with FBX A/T reference poses, an optional leading reference frame, per-person origin placement and symmetrical rest pose; export characters as FBX with or without meshes,
   or PMX character motion as VMD for MMD.
 - Export portable Blender projects with source animation, video and saved cameras; MAMMA can include animated body meshes and every camera.
@@ -195,7 +204,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Stream motion to UE5 Manny, Quinn or MetaHuman through Unreal Live Link. RGB MoCap Connect can bake a paused take straight to an Unreal Animation Sequence and save a synchronized expression sequence for a Face-enabled MetaHuman. [Prebuilt Windows bundles](docs/UNREAL_LIVE_LINK.md#prebuilt-downloads) · [Bake and Sequencer setup](docs/UNREAL_LIVE_LINK.md#bake-a-connected-take)
 - Preview and correct GEM-X's native SOMA motion, retarget to humanoid characters, and export the Native77 skeleton as FBX or BVH. The Blender bundle includes the evaluated surface and input video.
 - Save side-by-side input video and the current 3D viewport as MP4 with **File > Export Preview...** (offline models).
-- **Pixelate / Hide video** applies only to the on-screen preview and source thumbnails. Tracking and 3D reconstruction use unobscured video frames. [Preview controls](docs/USER_GUIDE.md#people-preview-and-navigation)
+- **Pixelate / Hide video** obscures on-screen previews and source thumbnails. Tracking, reconstruction and **Export Preview** use unobscured video. [Preview controls](docs/USER_GUIDE.md#people-preview-and-navigation)
 - Inspect source-video/bone alignment in Camera Preview and display saved cameras in 3D, with optional background rotation refinement for FlowHMR/ExMR.
 - Capture hands and camera-driven head motion from first-person video with ViDiHand2. Preview MANO hands, optionally fit arms with IK, and export the first-person skeleton as FBX. [ViDiHand2 guide](docs/FIRST_PERSON_ARMS.md)
 - Save projects with separate results for each AI model.
@@ -206,8 +215,10 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 ## How it works
 
 1. Select an AI model and prepare its files in **Model Manager**, then use
-   **File > Open Video**. For MAMMA, select it before opening synchronized camera
-   videos; thumbnails switch the preview and one timeline trim applies to all views.
+   **File > Open Video...**, click the empty **Movie Clip** panel or drop a video
+   onto the workspace. **File > Open Recent Projects** lists available saved projects.
+   For MAMMA, select it before opening synchronized camera videos. Thumbnails
+   switch the preview and one timeline trim applies to all views.
    Press `[` or `]` at the playhead to set the trim start or inclusive end.
    `Alt+[` and `Alt+]` reset each edge. [Timeline trimming](docs/USER_GUIDE.md#trim-the-clip-from-the-timeline)
 2. For ExMR, FlowHMR or GVHMR, optionally use **Find person** to select people.

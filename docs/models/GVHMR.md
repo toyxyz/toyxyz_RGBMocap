@@ -63,6 +63,8 @@ scene, one adjustment applies to all reconstructed people. See the
 3. Prepare models for enabled add-ons and run **Reconstruct 3D**.
 4. Review the selected result and correction. Foot contacts and palm support
    are edited on the timeline; **Apply Correction** reuses inferred motion.
+   If the selected result includes HandFlow, [Finger Smoothing](../USER_GUIDE.md#finger-smoothing)
+   can reduce jitter in the corrected export skeleton.
 5. **File > Export...** (FBX, BVH or Blender) follows the displayed applied result, including its
    enabled add-ons. [Character retargeting](../USER_GUIDE.md#character-retargeting)
    uses that source motion and applied contact timings.

@@ -29,6 +29,8 @@ and [model guides](models/README.md) for setup and required files.
 
 Run ViDiHand2 reconstruction in the desktop workspace. Its checkpoints
 are available under `models list --workflow vidihand2`. [ViDiHand2 guide](FIRST_PERSON_ARMS.md)
+The [Track Object dialog](USER_GUIDE.md#object-tracking) and its object FBX export
+also use the desktop workspace.
 
 Without `--project`, reconstruction uses the desktop's default project
 location. An existing workspace must match the source video. `--start` and
@@ -135,7 +137,8 @@ Camera centers, body motion, and the source camera files stay unchanged.
 .\RGBMoCapCLI.cmd face track "D:\projects\dance" --model exmr --sensitive-detection --jaw-from-lips --steady-blinks
 .\RGBMoCapCLI.cmd face neutral "D:\projects\walk" --model flowhmr --person 1 --frame 5
 .\RGBMoCapCLI.cmd export "D:\projects\walk" --model flowhmr --face livelink_csv --output "D:\out\walk_face.fbx"
-.\RGBMoCapCLI.cmd character "D:\projects\walk" --model flowhmr --asset "D:\rigs\character.fbx" --output "D:\out\character.fbx"
+.\RGBMoCapCLI.cmd character "D:\projects\walk" --model flowhmr --asset "D:\rigs\character.fbx" --face --output "D:\out\character.fbx"
+.\RGBMoCapCLI.cmd character "D:\projects\walk" --model flowhmr --asset "D:\rigs\character.pmx" --vmd-root-bone root --output "D:\out\character.vmd"
 .\RGBMoCapCLI.cmd reference-fbx "D:\projects\walk" --model flowhmr --output "D:\out\reference.fbx"
 .\RGBMoCapCLI.cmd stream "D:\projects\walk" --model flowhmr --target unreal --face --wait 15 --loop
 ```
@@ -152,7 +155,8 @@ Camera centers, body motion, and the source camera files stay unchanged.
   three off. The first two track faces again; Steady Blinks only changes
   smoothed curves.
 - `character` retargets one take to an FBX, VRM or PMX character. The output
-  extension selects FBX or, for a PMX character, VMD. For VMD, use
+  extension selects FBX or, for a PMX character, VMD. Use a new filename in
+  an existing directory. For VMD, use
   `--vmd-placement origin` to center the start and keep travel, or
   `--vmd-placement in-place` to remove horizontal travel. The default keeps the
   original placement. Use `--vmd-root-bone center` to put root translation and
@@ -164,15 +168,15 @@ Camera centers, body motion, and the source camera files stay unchanged.
   the export before editing in MMD.
   See the [VMD import notes](USER_GUIDE.md#character-retargeting) when verifying
   the master root in Blender.
-  `character --face` also bakes the take's tracked face onto the character's
-  shape keys named after the 52 ARKit channels (for example `eyeBlinkLeft`,
-  `jawOpen`; a `blendShape1.` style prefix is ignored), like **Character shape
-  keys (FBX)** in the export window. It is off by default, needs FBX output with
-  the mesh and Track Face for that person. Curves are smoothed and use the saved
-  neutral frame, like face export; add `--raw-face` to skip smoothing. A frame
-  without a detected face holds the last tracked expression. The export
-  skips non-armature modifiers on meshes receiving face weights to preserve
-  their shape keys. `--dry-run` shows the `face` choice.
+  `character --face` bakes the take's tracked face into character FBX shape
+  keys named after ARKit channels such as `eyeBlinkLeft` and `jawOpen`. The
+  FBX needs the mesh and the take needs Track Face. Face export is off by
+  default. Curves are smoothed and use the saved neutral calibration. Add `--raw-face` with `--face` to skip smoothing. A detection
+  gap holds the last tracked expression. Earlier frames use the first valid
+  expression. FBX face baking skips non-armature modifiers on meshes receiving
+  face weights to preserve their shape keys. For separate TXT or CSV files,
+  use `export --face txt` or `export --face livelink_csv`. `--dry-run` shows
+  the requested `face` choice.
   `reference-fbx` exports the body streaming reference rig.
 - For SMPL takes corrected with Flat Ground and Auto Floor Height, FBX, BVH
   and VMD export and streaming align the estimated motion floor to zero. Manual floor

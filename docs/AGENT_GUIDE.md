@@ -39,7 +39,7 @@ or [macos_support](https://github.com/toyxyz/toyxyz_RGBMocap/blob/macos_support/
   archive needs a Git checkout to use `update.cmd`.
 - Windows 64-bit, compatible NVIDIA GPU/driver and OpenGL 4.3 are required for the documented inference workflow. Other systems and GPUs were not comprehensively verified; see [validation](VALIDATION.md).
 - In a writable checkout, run `install.cmd` once. It sets up separate pinned profiles for ExMR, FlowHMR and GVHMR and their supported add-ons, MAMMA camera alignment support over the Flow runtime, Blender 4.5, FFmpeg and the prebuilt native motion-correction module. It does not install only the selected model's runtime or obtain AI weights/body data. Downloading and disk space are required. Models are obtained separately. MAMMA, PromptHMR, GEM-X and ViDiHand2 have separate setup commands.
-- Run `RGBMoCap.cmd`. Keep its command window open; launch errors, processing messages and app Console output are also sent there, but long messages can be truncated and a saturated output queue can drop messages. Within the GUI, **Help > Check System** checks the system.
+- Setup builds the console-free `RGBMoCap.exe` launcher. Use `RGBMoCap.cmd` from an open Command Prompt for startup diagnostics. Processing messages and app Console output are also sent there, but long messages can be truncated and a saturated output queue can drop messages. Use **Help > Check System** to check the installed runtimes.
 - On Windows 11, Smart App Control in **On** mode can block the unsigned app-local Python at setup or launch. Check the blocked filename and CodeIntegrity events **3077** and **3089**. See the [installation troubleshooting guide](USER_GUIDE.md#smart-app-control-on-windows-11).
 - Base worker commands use explicit `-X utf8`, including isolated `-I` launches. Isolated mode ignores `PYTHONIOENCODING`/`PYTHONUTF8` from the parent environment. Any redirected/discarded text log stream must also specify UTF-8.
 - Close the app before `update.cmd`. The updater requires a clean tracked worktree and the `main` branch, uses `git pull --ff-only`, then verifies/repairs runtime configuration. It refuses tracked local edits. A plain `git pull` does not perform runtime repair; use `install.cmd` after dependency changes when needed. Do not discard local edits or force an update.
@@ -334,19 +334,19 @@ UI enables **Smooth Face** by default. The worker uses an adaptive One Euro
 filter on each actor's valid capture samples before resolving export frames.
 Keep unfiltered captures reusable and use the same filtered values for TXT and
 CSV. Missing and held frame behavior follows the existing export rules.
-The character export window adds a third face format, `shape_keys`, for FBX
-with the mesh. The character worker writes each take's weights with
+Character export supports `shape_keys` for FBX with the mesh. The character
+worker writes each take's weights with
 `face_export.character_weights` (same filtering, neutral frame and hold rules,
 plus the first expression before the first detection) and
 `retarget/blender_face.py` keys the target's ARKit-named shape keys with the
-layered action API used by `ue5_fbx_scene.py`. It writes no sidecar. The CLI
-equivalent is `character --face`, with `--raw-face` for unsmoothed weights.
+layered action API used by `ue5_fbx_scene.py`. The CLI equivalent is
+`character --face`, with `--raw-face` for unsmoothed weights.
 The Blender worker bypasses non-armature modifiers on meshes with baked
 ARKit keys and mutes drivers targeting their baked values for the export.
 It checks the temporary FBX for the expected blend shape channels and changing
 curves before passing it to the character worker. The character worker checks
-face data for every take, stages all FBXs beside their destinations, and
-restores existing outputs if publication fails.
+face data for every take, stages all FBXs with embedded faces beside their
+destinations, and restores existing outputs if publication fails.
 
 ### PromptHMR setup and verification
 
@@ -520,7 +520,14 @@ exclusive end is one frame after the playhead. `Alt+[` and `Alt+]` restore the
 corresponding timeline edge. Keep the minimum duration and the conversion from
 selected frame bounds to source timestamps. See [timeline trimming](USER_GUIDE.md#trim-the-clip-from-the-timeline).
 
-See [the full workflow and controls](USER_GUIDE.md#start-here). Do not confuse viewport toggles, automatic detection and applied motion corrections. No general scene geometry or collision reconstruction is implied.
+The empty Movie Clip opens the video picker while it is idle. **Open Recent
+Projects** validates each stored workspace when building the menu and uses
+the same project open path as **Open Project...**. Its paths belong to local
+preferences.
+
+See [the full workflow and controls](USER_GUIDE.md#start-here). Viewport toggles
+affect display. Automatic detection supplies timing that **Apply Correction**
+uses to update the motion.
 
 **Object tracking and object FBX export are experimental and may be removed
 in a future release.** Tracking accuracy is limited, and results can be unstable.
@@ -535,7 +542,8 @@ track interpolates 3D position and rotation across internal tracking gaps
 after any Rod fit. Automatic contacts use the original observations. FBX
 shares the interpolated track, holds edge poses outside that interval and
 retains the object's frame rate. Publish the file only after Blender finishes. Check mesh dimensions and transforms
-after reimport. See [Object Tracking](USER_GUIDE.md#object-tracking).
+after reimport. **Delete Object…** removes the saved object and its hand
+contact edits after confirmation. See [Object Tracking](USER_GUIDE.md#object-tracking).
 
 Contact correction v9 joins free-foot transitions to the final planned root
 and evaluates floor clearance continuously inside the bounded trajectory plan.
@@ -594,7 +602,7 @@ after the upper-body clearance.
   selected intervals. Frames that worsen sampled knee/shin floor penetration or
   turn the local ankle more than 25 degrees keep their incoming pose. The
   report adds `pin_segments` and `pin_*` statistics.
-- Finger Smoothing: a correction option that no correction solver reads.
+- Finger Smoothing is handled by export-skeleton preparation after correction.
   `mixamo_data.prepare` reads it from the corrected report and passes
   `finger_smoothing.smoothed_hands` to `apply_fingers` for ExMR, MAMMA and
   GVHMR with HandFlow. Use a 50 ms Gaussian standard deviation on sign-aligned
@@ -1039,7 +1047,7 @@ Qt palette, fonts, widget styles, and timeline geometry when the user clicks
 - The SMPL-family PMX pipeline initializes the pelvis in the captured pelvis orientation before solving contacts. The PMX pelvis and first torso bone can be siblings with nearly coincident pivots, so their position difference is unreliable as a pelvis axis. Use the same pelvis rotation when preserving the hip joint positions during characterization. Verify a standing pose, a jump and a landing with correction enabled, plus a take without foot contacts. Measure the baked foot mesh against the source floor and confirm the source contact timings.
 - The source's applied contact timings are used. **Apply Correction** refreshes linked characters; after other source changes retarget again. Targets that cannot be reached do not cause bone stretching. Different limb lengths can change travel distance, and editing may be required in a 3D tool.
 - The app defaults to **Automatic** for VMD **Root Motion Bone**. With Foot IK enabled, Automatic tries **Center (センター)** on rigs with foot IK goals outside the Center hierarchy. A Center compatibility failure falls back to **Current root**. Explicit selections and the CLI's Current root default are preserved. **Center** applies the final placed root transform at the native Center pivot and omits the original root track. Preserve Center's existing motion, and reject incompatible hierarchy, weights, constraints or PMX grants. Verify that the new VMD preserves the body transform and composes with each **Position** preset. Check the native VMD bone and IK records, then reimport on a fresh PMX. MMD Tools can reuse an existing Blender Action and retain an earlier master-root F-Curve.
-- **Export Character...** offers FBX with or without character mesh, and VMD for PMX characters. VMD is sampled at 30 fps for the same PMX model; facial motion and hair/clothing physics are not generated. VMD **Position** changes the final root's planar translation after applying take placement and PMX waist-grant compensation. Keep height, root rotation and the original PMX bone names and hierarchy. **Place at origin** uses a constant offset per VMD. **In Place** removes planar root translation per sample. Character FBX preserves its imported rest hierarchy and keys body bones, not the armature object. The character viewport uses original-resolution base-color textures with simplified lighting. Texture caches are prepared off the GUI thread, independently of motion; existing characters prepare them on first display.
+- **Export Character...** offers FBX with or without character mesh, and VMD for PMX characters. VMD is sampled at 30 fps for the same PMX model. Face data for a VMD export uses a separate TXT or Live Link Face CSV. VMD **Position** changes the final root's planar translation after applying take placement and PMX waist-grant compensation. Keep height, root rotation and the original PMX bone names and hierarchy. **Place at origin** uses a constant offset per VMD. **In Place** removes planar root translation per sample. Character FBX preserves its imported rest hierarchy and keys body bones, not the armature object. The character viewport uses original-resolution base-color textures with simplified lighting. Texture caches are prepared off the GUI thread, independently of motion; existing characters prepare them on first display.
 - A separate Blender runtime is used for character import, rig evaluation and baking/export; the user need not open Blender for the app workflow. Mixamo FBX import uses Blender 4.5's `bpy.ops.wm.fbx_import` for both binary and ASCII files, including FBX 6.1. Preserve upstream licenses and the bundled Blender environment. See [character retargeting](USER_GUIDE.md#character-retargeting) and [FBX/Blender](USER_GUIDE.md#fbx-and-blender).
 - Mixamo FBX exports with a mesh map the existing Principled BSDF specular tint image to FBX `SpecularColor` during export. The legacy Blender importer restores the texture. The newer Blender importer may skip it in Blender-written FBX files.
 - MAMMA retargeting must use `mocap.mamma_body.body_path(project)`, including its actor-specific folded shape data. Never substitute the standard SMPL-X body used by ExMR/GVHMR, or require that extra model for a MAMMA-only workflow.

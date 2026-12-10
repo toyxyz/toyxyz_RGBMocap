@@ -41,6 +41,9 @@ for the SAM 3.1 prerequisite and setup steps.
 **Track Object and its FBX export are experimental and may be removed in a
 future release.** Tracking accuracy is limited, and results can be unstable.
 Objects that appear small or move quickly in the video are particularly difficult to track.
+Run **Track Object** after saving a FlowHMR reconstruction. Moving footage needs a
+reconstruction with **VGGT-Ω OPT**. You can export the tracked primitive mesh and
+its baked motion from the object's context menu.
 
 ## Controls
 
