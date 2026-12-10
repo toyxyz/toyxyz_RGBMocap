@@ -1181,12 +1181,42 @@ all regions for the selected take. Click **Apply Correction** to update the
 motion and 3D markers. You can use this on an existing reconstruction to
 generate the new head and shoulder contacts.
 
+The **Options** group, between the hand tracks and **Body**, has a row for
+**Stay in Place** and one for **Hand Floor Guard**. Each row sets the frames its
+option works on. Use the arrow to the right of **Options** to open or close the
+group. It opens with a project when one of the two options is on. A row is
+enabled while its option is on. It starts as one interval over the whole clip,
+which is what the option does without the row. To use the option on some frames
+only, drag the interval's edges to shorten it. For a second part, drag a new
+interval on the empty part of the row. An empty row says **Off**: the option
+then works on no frame. Right-click a row for **Add Range Here**, **Delete
+Selected Range** and **Reset This Track to Whole Clip**, or its name for
+**Apply Range to Entire Track** and **Clear Entire Track**. From the **Options**
+name you can choose the row directly. These rows are not part of the red
+**Body** row. **Reset Locks** leaves them as they are, like the command line's
+`contacts reset`: use **Reset This Track to Whole Clip** on a row instead.
+
+The two rows are saved with the contact timing. A version of RGB MoCap without
+them opens the project and uses each option on the whole clip. If that version
+saves a contact edit in the project, the two rows are dropped: back in this
+version they show the whole clip again, and nothing says so. Check them before
+you click **Apply Correction**.
+
 Use **Stay in Place (Experimental)** for standing motion when an inferred foot
 slides. The option uses the left and right foot contact tracks, including manual
 timing edits. It offsets horizontal movement shared by the grounded feet before
 the regular contact solve. Between contacts it preserves relative travel.
 Review the result on steps, turns, and weight shifts, where this can also remove
 intended movement.
+
+To use **Stay in Place** on part of the clip, edit its row under **Options**
+(see above). Only the drift inside the intervals is removed. After an interval,
+the whole body stays moved by the amount removed inside it, so nothing jumps at
+its edges. Frames before the first interval can still move a little, because
+foot locks are solved over the whole clip. A foot lock that crosses the start of
+an interval moves as one piece, so its frames before the interval move with it.
+On a deadlift clip this was up to 1.1 cm with FlowHMR and 0.15 cm with ExMR.
+Frames more than 10 frames before such a lock moved by at most 0.01 cm.
 
 Apply pending changes before export; stale corrected export is blocked. Automatic
 hand detection is intended for stable support such as a floor, or raised supports
@@ -1235,7 +1265,14 @@ changing them. With both off, the result is the same as Body Contact alone.
   Hand Lock. Only the arm changes, and the lift eases in and out. The elbow
   correction is limited to 30 degrees, and the guard reduces lift when needed
   to avoid sudden elbow movement. Some penetration can remain. Hand Lock
-  contacts keep priority.
+  contacts keep priority. To use it on some frames only, edit its row under
+  **Options** in the timeline. Outside the intervals it does not lift the
+  arms. At each edge the lift eases in or out inside the interval over at least
+  0.2 seconds, and longer when the hand is deep in the floor there. Put the edges
+  where the hands are off the floor. At an edge placed while a hand rests on the
+  floor, you see that hand rise onto the floor or sink back into it over those
+  frames, and it stays partly below the floor while it does (up to 4 cm on a
+  push-up clip).
 - **Knee Pin (Experimental)** holds each resting knee or shin on one floor point
   for the length of its contact, to reduce knee sliding in kneeling and
   crawling. Only the hip and knee rotate. The foot keeps its orientation, and

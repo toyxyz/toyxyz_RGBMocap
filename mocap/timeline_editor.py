@@ -1,10 +1,10 @@
 """Frame ruler with bounded cached tracks and direct seeking."""
 import math
-from PySide6.QtCore import Qt, QRectF, QPointF, Signal
+from PySide6.QtCore import QEvent, Qt, QRectF, QPointF, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import QSlider, QSizePolicy, QStyle
+from PySide6.QtWidgets import QSlider, QSizePolicy, QStyle, QToolTip
 from .theme import current_appearance, theme_color, ui_px
-from .footlock_editor import BODY_SUMMARY_LABEL, FootLockEditor
+from .footlock_editor import BODY_SUMMARY_LABEL, CONTACT_LABELS, OPTIONS_SUMMARY_LABEL, FootLockEditor
 
 
 class TimelineSlider(FootLockEditor,QSlider):
@@ -41,8 +41,8 @@ class TimelineSlider(FootLockEditor,QSlider):
 
     def refresh_appearance(self):
         metrics=self.fontMetrics()
-        self.LEFT=max(ui_px(95),metrics.horizontalAdvance('R thigh / seat')+ui_px(16),
-                      metrics.horizontalAdvance(BODY_SUMMARY_LABEL)+ui_px(34))
+        self.LEFT=max(ui_px(95),max(map(metrics.horizontalAdvance,CONTACT_LABELS))+ui_px(16),
+                      metrics.horizontalAdvance(BODY_SUMMARY_LABEL)+ui_px(34),metrics.horizontalAdvance(OPTIONS_SUMMARY_LABEL)+ui_px(34))
         self.RIGHT= max(ui_px(14), self.contact_scroll.style().pixelMetric(QStyle.PM_ScrollBarExtent))
         self.TRACK_TOP, self.TRACK_HEIGHT = ui_px(28), ui_px(26)
         self.RULER_HEIGHT = ui_px(25)
@@ -213,6 +213,14 @@ class TimelineSlider(FootLockEditor,QSlider):
         else:
             super().mouseReleaseEvent(event)
 
+    def event(self, event):
+        if event.type()==QEvent.ToolTip:  # the Options group's words on its name and on each row's name
+            text=self.contact_tooltip(QPointF(event.pos()))
+            if text:QToolTip.showText(event.globalPos(),text,self)
+            else:QToolTip.hideText();event.ignore()
+            return True
+        return super().event(event)
+
     def wheelEvent(self, event):
         if (self.contact_scroll.isVisible() and event.position().y()>=self.contact_detail_y()
                 and not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)):
@@ -237,6 +245,7 @@ class TimelineSlider(FootLockEditor,QSlider):
         key = (current_appearance(), self.size(), self.devicePixelRatioF(), self.minimum(), self.maximum(), self.view_start,
                self.span(), self.fps, self.has_motion, self.clip_in, self.clip_out,self.contact_revision,self.contact_edit_enabled,self.contact_track_enabled,
                self.person_color,self.person_name,self.video_track_label,self.contacts_toggle.isChecked(),self.contact_scroll.value(),self.object_contact_bounds,
+               self.options_toggle.isChecked(),
                (self._foot_drag['foot'],self._foot_drag['index']) if self._foot_drag else None,self._selected_contact,
                self._contact_menu_row)
         if key != self._cache_key:
