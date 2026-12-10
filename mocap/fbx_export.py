@@ -13,19 +13,34 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
     from .gemx_result import is_project
     from .first_person.rig import is_project as is_first_person_take, export_rig, sampled
     from .scene_export import context
-    from .export_options import align_auto_floor, centered_transform, recorded_auto_floor
+    from .export_options import align_auto_floor, centered_transform, recorded_auto_floor, companion_paths
     request=Path(request)
     if request.stat().st_size>4*1024**2:raise ValueError('Export request is too large')
     rows=json.loads(request.read_text(encoding='utf-8'))
     if not isinstance(rows,list) or not 1<=len(rows)<=4096:raise ValueError('Invalid export request')
     staged=[];origins={};committed=[];native_checks=[]
-    work_dirs=[];compatibility_dirs=[]
+    work_dirs=[];compatibility_dirs=[];cascadeur_dirs=[]
     try:
         destinations = {Path(row['target']).resolve() for row in rows}
         if len(destinations) != len(rows):raise ValueError('Duplicate export destination')
         profile_names = [row.get('fbx_profile', 'generic') for row in rows]
-        if any(name not in ('generic', 'ue5_mannequin') for name in profile_names):
+        if any(name not in ('generic', 'ue5_mannequin', 'cascadeur') for name in profile_names):
             raise ValueError('Unknown FBX profile.')
+        for row, profile in zip(rows, profile_names):
+            if profile == 'cascadeur' and (row.get('fbx_compatibility') or row.get('prepend_tpose')):
+                raise ValueError('The Cascadeur profile writes its own rest pose through Blender; '
+                                 'turn off FBX Compatibility and the leading T-pose.')
+        companions = [companion_paths(row['target'], dict(format='fbx', fbx_profile=profile))
+                      for row, profile in zip(rows, profile_names)]
+        for row, extra in zip(rows, companions):
+            if any(path.resolve() in destinations for path in extra):
+                raise ValueError('Duplicate export destination')
+            if not row.get('replace_existing', True):
+                existing = [path for path in (Path(row['target']), *extra) if path.exists()]
+                if existing:
+                    raise ValueError('Destination exists: ' + ', '.join(str(path) for path in existing))
+        if len({str(path.resolve()).casefold() for extra in companions for path in extra}) != sum(map(len, companions)):
+            raise ValueError('Duplicate export destination')
         mannequin_profiles = {}
         if 'ue5_mannequin' in profile_names:
             from .ue5_reference import TARGETS, load_profiles, skin_for
@@ -50,8 +65,9 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
             output=temporary
             work=None
             compatible = row.get('fbx_compatibility', False)
+            cascadeur = profile_names[i] == 'cascadeur'
             if is_first_person_take(project):
-                if compatible or mannequin is not None:
+                if compatible or cascadeur or mannequin is not None:
                     raise ValueError('ViDiHand2 exports its native first-person skeleton.')
                 if source.resolve() in destinations:
                     raise ValueError('An export destination overlaps the saved take.')
@@ -71,7 +87,7 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
                       rig_name=row.get('rig_name','ViDiHand2'),expected_bones=count,
                       animated_joint_positions=True)
                 continue
-            if compatible or mannequin is not None:
+            if compatible or cascadeur or mannequin is not None:
                 work=temporary
                 work.mkdir()
                 owner=work/'.rgbmocap-owner'
@@ -86,6 +102,10 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
                     compatibility_dirs.append(work)
                     temporary=work/'source.fbx'
                     output=work/'compatible.fbx'
+                elif cascadeur:
+                    cascadeur_dirs.append(work)
+                    temporary=work/'source.fbx'
+                    output=work/'cascadeur.fbx'
                 else:
                     temporary=output=work/'mannequin.fbx'
             if is_project(project):
@@ -115,6 +135,14 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
                 needed=('parents','fbx_rest','fbx_rest_frames','fbx_display_frames','fbx_tip_local')
                 if not all(k in data for k in needed):raise ValueError('FBX rest pose is unavailable. Use Prepare Preview first.')
                 a={k:data[k] for k in needed}
+                if cascadeur and 'export_basis' in data and not row.get('symmetric_rest',False):
+                    # Mesh-calibrated elbow/knee hinge axes in each FBX upper bone's frame
+                    # (FBX bone frame = exported frame @ display, exported frame = anatomical world @ basis).
+                    from .mixamo_rig import BODY_NAMES, HINGES
+                    basis=data['export_basis']
+                    axes={BODY_NAMES[middle]:(a['fbx_display_frames'][upper].T@basis[upper].T@np.asarray(axis,float)).tolist()
+                          for upper,middle,_,axis in HINGES}
+                    (work/'hinge_axes.json').write_text(json.dumps(axes),encoding='utf-8')
                 symmetric=None
                 if row.get('symmetric_rest',False):
                     if not all(k in data for k in ('rest','ends')):raise ValueError('Symmetric rest data is unavailable. Use Prepare Preview first.')
@@ -150,14 +178,23 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
             if not (work/'compatible.fbx').is_file():
                 raise RuntimeError('Blender did not create the compatible FBX.')
             (work/'source.fbx').unlink()
+        for work in cascadeur_dirs:
+            build(work,'fbx_cascadeur_scene.py',emit,'save_fbx')
+            if not (work/'cascadeur.fbx').is_file() or not (work/'cascadeur.qrigcasc').is_file():
+                raise RuntimeError('Blender did not create the Cascadeur FBX and rig template.')
+            (work/'source.fbx').unlink()
         for verify in native_checks:verify()
         for project,kind,paths,stamps,scene in committed:
             if [file_stat(p) for p in paths]!=stamps or selected_export(project,kind)!=paths[1]:
                 raise ValueError('Motion generation changed during export. Retry.')
             if scene is not None and context(scene['root'],project)!=scene:raise ValueError('Scene placement changed during export. Retry.')
         from .workflow_jobs import publish_output
-        for (temporary, target, *_), row in zip(staged, rows):
-            publish_output(temporary, target, replace=row.get('replace_existing', True))
+        for (temporary, target, work), row, extra in zip(staged, rows, companions):
+            replace = row.get('replace_existing', True)
+            # The FBX first: if it cannot be published, an existing template is left untouched.
+            publish_output(temporary, target, replace=replace)
+            if work is not None and work in cascadeur_dirs:
+                publish_output(work/'cascadeur.qrigcasc', extra[0], replace=replace)
         return len(staged)
     finally:
         for output,_,work in staged:

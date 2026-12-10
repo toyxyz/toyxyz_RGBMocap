@@ -84,7 +84,7 @@ def parser():
     exp.add_argument('--model', default='exmr', choices=OFFLINE_MODELS)
     take_flags(exp)
     exp.add_argument('--format', default='fbx', choices=('fbx','bvh','blend'))
-    exp.add_argument('--fbx-profile', default='generic', choices=('generic', 'ue5_mannequin'))
+    exp.add_argument('--fbx-profile', default='generic', choices=('generic', 'ue5_mannequin', 'cascadeur'))
     exp.add_argument('--ue5-target', choices=('manny', 'quinn'))
     for option in ('--in-place', '--include-mesh', '--fbx-compatibility', '--prepend-tpose',
                    '--place-at-origin', '--symmetric-rest', '--overwrite'):

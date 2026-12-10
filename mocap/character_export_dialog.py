@@ -16,6 +16,14 @@ class CharacterExportDialog(QDialog):
         self.format=QComboBox();self.format.addItem('FBX (.fbx)','fbx')
         if kind=='pmx':self.format.addItem('VMD (.vmd)','vmd')
         form.addRow('Format',self.format)
+        self.fbx_profile=QComboBox()
+        self.fbx_profile.addItem('Generic / Blender','generic')
+        self.fbx_profile.addItem('Cascadeur (Quick Rigging)','cascadeur')
+        self.fbx_profile.setToolTip('Cascadeur makes elbows, knees and the middle neck joint bend on one axis, shows a '
+                                    'slightly bent rest pose and writes a matching .qrigcasc template beside the file '
+                                    'for the Quick Rigging Tool. The character mesh keeps its bind pose.')
+        self.fbx_profile_label=QLabel('FBX profile')
+        form.addRow(self.fbx_profile_label,self.fbx_profile)
         self.position_label = QLabel('Position')
         self.vmd_placement = QComboBox()
         self.vmd_placement.addItem('Keep original position', 'original')
@@ -50,7 +58,8 @@ class CharacterExportDialog(QDialog):
         self.defaults_button.clicked.connect(self.reset_defaults)
         self.initial_choices = control_values(self.remembered_controls())
         self.kept_choices=restore(self.remembered_controls(),CHOICES)
-        self.format.currentIndexChanged.connect(self.update_format);self.update_format()
+        self.format.currentIndexChanged.connect(self.update_format)
+        self.fbx_profile.currentIndexChanged.connect(self.update_format);self.update_format()
 
     def accept(self):
         try:remember(self.remembered_controls(),CHOICES,self.kept_choices)
@@ -64,17 +73,27 @@ class CharacterExportDialog(QDialog):
         self.kept_choices.clear()
 
     def remembered_controls(self):
-        return dict(format=self.format, include_mesh=self.mesh, vmd_placement=self.vmd_placement,
+        return dict(format=self.format, fbx_profile=self.fbx_profile, include_mesh=self.mesh, vmd_placement=self.vmd_placement,
                     vmd_root_bone=self.vmd_root_bone, vmd_foot_ik=self.vmd_foot_ik, **self.face_export.controls())
 
     def update_format(self):
         vmd=self.format.currentData()=='vmd';self.mesh.setVisible(not vmd)
+        self.fbx_profile_label.setVisible(not vmd)
+        self.fbx_profile.setVisible(not vmd)
         self.position_label.setVisible(vmd)
         self.vmd_placement.setVisible(vmd)
         self.root_motion_label.setVisible(vmd)
         self.vmd_root_bone.setVisible(vmd)
         self.vmd_foot_ik.setVisible(vmd)
-        self.note.setText('Motion only, sampled at 30 fps for the same PMX model. Body and finger animation is saved; facial animation and physics are not generated.' if vmd else 'Save the retargeted motion. Each take is saved as a separate file.')
+        if vmd:
+            note='Motion only, sampled at 30 fps for the same PMX model. Body and finger animation is saved; facial animation and physics are not generated.'
+        elif self.fbx_profile.currentData()=='cascadeur':
+            note=('Save the retargeted motion and a .qrigcasc template with the same name. In Cascadeur, import the FBX '
+                  'as a model, load the template in the Quick Rigging Tool, generate the rig, then import the same FBX '
+                  'as animation.')
+        else:
+            note='Save the retargeted motion. Each take is saved as a separate file.'
+        self.note.setText(note)
         self.layout().activate()
         self.fit_note()
         self.adjustSize()
@@ -89,6 +108,8 @@ class CharacterExportDialog(QDialog):
     def options(self):
         fmt = self.format.currentData()
         options = dict(format=fmt, include_mesh=fmt=='fbx' and self.mesh.isChecked(), **self.face_export.options())
+        if fmt == 'fbx':
+            options['fbx_profile'] = self.fbx_profile.currentData()
         if fmt == 'vmd':
             options['vmd_placement'] = self.vmd_placement.currentData()
             options['vmd_root_bone'] = self.vmd_root_bone.currentData()
