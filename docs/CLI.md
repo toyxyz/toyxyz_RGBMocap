@@ -164,6 +164,15 @@ Camera centers, body motion, and the source camera files stay unchanged.
   the export before editing in MMD.
   See the [VMD import notes](USER_GUIDE.md#character-retargeting) when verifying
   the master root in Blender.
+  `character --face` also bakes the take's tracked face onto the character's
+  shape keys named after the 52 ARKit channels (for example `eyeBlinkLeft`,
+  `jawOpen`; a `blendShape1.` style prefix is ignored), like **Character shape
+  keys (FBX)** in the export window. It is off by default, needs FBX output with
+  the mesh and Track Face for that person. Curves are smoothed and use the saved
+  neutral frame, like face export; add `--raw-face` to skip smoothing. A frame
+  without a detected face holds the last tracked expression. The export
+  skips non-armature modifiers on meshes receiving face weights to preserve
+  their shape keys. `--dry-run` shows the `face` choice.
   `reference-fbx` exports the body streaming reference rig.
 - For SMPL takes corrected with Flat Ground and Auto Floor Height, FBX, BVH
   and VMD export and streaming align the estimated motion floor to zero. Manual floor

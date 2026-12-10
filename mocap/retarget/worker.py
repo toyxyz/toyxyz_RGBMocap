@@ -1,7 +1,9 @@
 """Transactional import/retarget jobs. A failed job never replaces a usable character."""
 import json,os,shutil,subprocess,sys,time
 from pathlib import Path
+from uuid import uuid4
 from mocap.storage import atomic_json
+from .file_paths import io_path
 from .runtime import blender
 
 def report(text):print('CHARACTER: '+text,flush=True)
@@ -17,6 +19,136 @@ def invoke(mode,out,*args):
             if line.startswith('CHARACTER:'):print(line.strip(),flush=True)
         p.stdout.close()
         if p.wait():raise RuntimeError('Character processing failed:\n'+''.join(tail)[-2500:])
+
+def face_weights(take,path,smooth):
+    """Write the take's tracked ARKit weights for baking onto the character's shape keys."""
+    import numpy as np
+    from ..face_export import character_weights
+    if not take.get('source'):
+        raise ValueError('Character face needs the source take. Retarget the character again.')
+    channels,weights=character_weights(take['source'],smooth=smooth)
+    np.savez(path,channels=np.asarray(channels),weights=weights)
+    return str(path)
+
+
+def export_take(job, out, take, target, weights=None):
+    folder = Path(job['animation']) / take['folder']
+    options = dict(format=job.get('format', 'fbx'), include_mesh=job.get('include_mesh', True))
+    if weights is not None:
+        options['face_weights'] = weights
+    if options['format'] == 'vmd':
+        options['vmd_placement'] = job.get('vmd_placement', 'original')
+        options['vmd_root_bone'] = job.get('vmd_root_bone', 'root')
+        options['vmd_foot_ik'] = job.get('vmd_foot_ik', False)
+    transform = take.get('transform')
+    receipt_path = folder / 'receipt.json'
+    if take.get('source') and receipt_path.is_file():
+        from ..export_options import align_auto_floor, recorded_auto_floor
+        from ..result_artifacts import file_stat
+
+        receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+        kind = receipt.get('result')
+        source = Path(take['source'])
+        from ..scene_floor import scene_root
+        root = scene_root(source)
+        if root is not None:
+            from ..camera_alignment import SCENE_FILENAME, read_scene
+            if (root / SCENE_FILENAME).is_file():
+                from ..motion_tools import result_is_current
+                if kind and not result_is_current(source, kind):
+                    raise ValueError('Scene motion changed. Retarget the character again before exporting.')
+                if read_scene(root) is not None:
+                    from ..scene_export import context
+                    transform = context(root, source)['transform']
+        correction_report = source / f'{kind}_correction.json'
+        expected = receipt.get('source_stats', {}).get(str(correction_report))
+        if correction_report.is_file():
+            if expected is not None and file_stat(correction_report) != expected:
+                raise ValueError('Motion Correction changed. Retarget the character again before exporting.')
+            if root is not None and not receipt.get('shared_camera_contacts'):
+                correction = json.loads(correction_report.read_text(encoding='utf-8'))
+                if (correction.get('shared_floor') or {}).get('camera_aligned'):
+                    raise ValueError('This character uses an outdated adjusted floor. Retarget it again before exporting.')
+            if expected is not None:
+                aligned = align_auto_floor(transform, recorded_auto_floor(source, kind))
+                if aligned is not transform:
+                    transform = aligned.tolist()
+    invoke('export',out,folder,target,json.dumps(transform),job['source_name'],json.dumps(options))
+
+
+def remove_export_temp(path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as error:
+        report(f'Could not remove temporary export file {path}: {error}')
+
+
+def publish_face_takes(staged, targets):
+    """Preserve every existing FBX if publishing any take fails."""
+    backups = {}
+    published = []
+    try:
+        for target in targets:
+            if target.exists() or target.is_symlink():
+                backup = target.with_name(f'.rgbmocap-{uuid4().hex}.backup')
+                try:
+                    os.link(target, backup, follow_symlinks=False)
+                except OSError:
+                    try:
+                        shutil.copy2(target, backup, follow_symlinks=False)
+                    except OSError:
+                        remove_export_temp(backup)
+                        raise
+                backups[target] = backup
+        for pending, target in zip(staged, targets):
+            pending.replace(target)
+            published.append(target)
+    except OSError as error:
+        recovery_paths = []
+        for target in reversed(published):
+            backup = backups.pop(target, None)
+            try:
+                if backup is None:
+                    target.unlink()
+                else:
+                    backup.replace(target)
+            except OSError:
+                recovery_paths.append(str(backup if backup is not None else target))
+        if recovery_paths:
+            raise RuntimeError(f'Could not roll back the FBX export. Recovery files: {", ".join(recovery_paths)}') from error
+        raise
+    finally:
+        for backup in backups.values():
+            remove_export_temp(backup)
+
+
+def export_takes(job, out):
+    takes, files = job['takes'], job['files']
+    if not (job.get('export_face') and job.get('face_format') == 'shape_keys'):
+        for i, (take, target) in enumerate(zip(takes, files), 1):
+            report(f'Exporting character take {i}/{len(takes)}')
+            export_take(job, out, take, target)
+        return
+
+    if job.get('format', 'fbx') != 'fbx' or not job.get('include_mesh', True):
+        raise ValueError('Character shape keys require FBX export with the mesh included.')
+    targets = [Path(io_path(file)) for file in files]
+    if len(takes) != len(targets) or len(set(targets)) != len(targets):
+        raise ValueError('Character export requires a distinct output file for each take.')
+    weights = [
+        face_weights(take, out / f'face-{i}.npz', job.get('smooth_face', False))
+        for i, take in enumerate(takes)
+    ]
+    staged = [target.with_name(f'.rgbmocap-{uuid4().hex}.fbx') for target in targets]
+    try:
+        for i, (take, pending, face) in enumerate(zip(takes, staged, weights), 1):
+            report(f'Exporting character take {i}/{len(takes)}')
+            export_take(job, out, take, pending, face)
+        publish_face_takes(staged, targets)
+    finally:
+        for pending in staged:
+            remove_export_temp(pending)
+
 
 def main(args):
     # Packaged workers run with -I, which ignores PYTHONIOENCODING/PYTHONUTF8.
@@ -37,49 +169,8 @@ def main(args):
         invoke('import',out,job['file'])
         result=json.loads((out/'import.json').read_text(encoding='utf8'))
     elif job['mode']=='export':
-        for i,(take,target) in enumerate(zip(job['takes'],job['files'])):
-            report(f'Exporting character take {i+1}/{len(job["takes"])}')
-            folder=Path(job['animation'])/take['folder']
-            options=dict(format=job.get('format','fbx'),include_mesh=job.get('include_mesh',True))
-            if options['format'] == 'vmd':
-                options['vmd_placement'] = job.get('vmd_placement', 'original')
-                options['vmd_root_bone'] = job.get('vmd_root_bone', 'root')
-                options['vmd_foot_ik'] = job.get('vmd_foot_ik', False)
-            transform = take.get('transform')
-            receipt_path = folder / 'receipt.json'
-            if take.get('source') and receipt_path.is_file():
-                from ..export_options import align_auto_floor, recorded_auto_floor
-                from ..result_artifacts import file_stat
-
-                receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
-                kind = receipt.get('result')
-                source = Path(take['source'])
-                from ..scene_floor import scene_root
-                root = scene_root(source)
-                if root is not None:
-                    from ..camera_alignment import SCENE_FILENAME, read_scene
-                    if (root / SCENE_FILENAME).is_file():
-                        from ..motion_tools import result_is_current
-                        if kind and not result_is_current(source, kind):
-                            raise ValueError('Scene motion changed. Retarget the character again before exporting.')
-                        if read_scene(root) is not None:
-                            from ..scene_export import context
-                            transform = context(root, source)['transform']
-                correction_report = source / f'{kind}_correction.json'
-                expected = receipt.get('source_stats', {}).get(str(correction_report))
-                if correction_report.is_file():
-                    if expected is not None and file_stat(correction_report) != expected:
-                        raise ValueError('Motion Correction changed. Retarget the character again before exporting.')
-                    if root is not None and not receipt.get('shared_camera_contacts'):
-                        correction = json.loads(correction_report.read_text(encoding='utf-8'))
-                        if (correction.get('shared_floor') or {}).get('camera_aligned'):
-                            raise ValueError('This character uses an outdated adjusted floor. Retarget it again before exporting.')
-                    if expected is not None:
-                        aligned = align_auto_floor(transform, recorded_auto_floor(source, kind))
-                        if aligned is not transform:
-                            transform = aligned.tolist()
-            invoke('export',out,folder,target,json.dumps(transform),job['source_name'],json.dumps(options))
-        if job.get('export_face'):
+        export_takes(job, out)
+        if job.get('export_face') and job.get('face_format')!='shape_keys':
             from ..face_export import publish
             rows=[(dict(project=take['source'],target=target,rig_name=job['source_name'],
                         face_format=job.get('face_format','txt'),smooth_face=job.get('smooth_face',False)),None,False)

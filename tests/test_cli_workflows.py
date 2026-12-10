@@ -23,6 +23,13 @@ class SharedWorkflowTests(unittest.TestCase):
         self.assertFalse(parser().parse_args(args).vmd_foot_ik)
         self.assertTrue(parser().parse_args(args + ['--vmd-foot-ik']).vmd_foot_ik)
 
+    def test_character_face_is_opt_in(self):
+        args = ['character', 'take', '--asset', 'rig.vrm', '--output', 'motion.fbx']
+        parsed = parser().parse_args(args)
+        self.assertFalse(parsed.face or parsed.raw_face)
+        parsed = parser().parse_args(args + ['--face', '--raw-face'])
+        self.assertTrue(parsed.face and parsed.raw_face)
+
     def test_gui_single_stage_parameters_are_kept(self):
         jobs = video_jobs('video.mp4', 0.0, 3.0, 'exmr',
                          ['track', 'exmr_preprocess', 'exmr_features', 'exmr', 'correct', 'export'],

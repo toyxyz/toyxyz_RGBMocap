@@ -228,6 +228,10 @@ def main(args):
         options=json.loads(rest[4]) if len(rest)>4 else {}
         fmt=options.get('format','fbx')
         if fmt not in {'fbx','vmd'}:raise ValueError('Unsupported character export format')
+        include_mesh = options.get('include_mesh', True)
+        face_weights = options.get('face_weights')
+        if face_weights and (fmt != 'fbx' or not include_mesh):
+            raise ValueError('Character shape keys require FBX export with the mesh included.')
         kind=json.loads(Path(io_path(folder/'import.json')).read_text(encoding='utf8'))['kind']
         if fmt=='vmd':
             if kind!='pmx':raise ValueError('VMD export requires a PMX character')
@@ -246,20 +250,28 @@ def main(args):
             for obj in bpy.context.scene.objects:
                 if obj.parent is None:obj.matrix_world=M@obj.matrix_world
         bpy.ops.object.select_all(action='DESELECT')
-        include_mesh = options.get('include_mesh', True)
         types={'ARMATURE','MESH'} if include_mesh else {'ARMATURE'}
         for obj in bpy.context.scene.objects:
             if obj.type in types:obj.select_set(True)
         bpy.context.view_layer.objects.active=arm
+        if face_weights:
+            from .blender_face import bake_face, verify_fbx_face
+            scene = bpy.context.scene
+            face_channels = bake_face(bpy.context.selected_objects, Path(face_weights),
+                                      scene.frame_start, scene.frame_end, report)
         temp=target.with_name('.'+target.stem+'-'+uuid.uuid4().hex+'.partial.fbx')
         try:
             allowed = set(info['keyed_bones']) | body_dependencies(kind, arm)
             with body_only_sampler(arm, allowed), preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
                 # Explicit terminal markers keep Blender's Ignore Leaf Bones
                 # option from removing real terminal finger bones.
-                bpy.ops.export_scene.fbx(filepath=io_path(temp),use_selection=True,object_types=types,add_leaf_bones=True,
+                status = bpy.ops.export_scene.fbx(filepath=io_path(temp),use_selection=True,object_types=types,add_leaf_bones=True,
                     bake_anim=True,bake_anim_use_all_bones=False,bake_anim_use_all_actions=False,bake_anim_use_nla_strips=False,
                     bake_anim_simplify_factor=0.,use_mesh_modifiers=True,path_mode='COPY',embed_textures=True)
+            if 'FINISHED' not in status:
+                raise RuntimeError('Blender could not export the character FBX.')
+            if face_weights:
+                verify_fbx_face(temp, *face_channels)
             Path(io_path(temp)).replace(io_path(target))
         finally:Path(io_path(temp)).unlink(missing_ok=True)
     else:raise ValueError('Unknown character operation')

@@ -92,6 +92,9 @@ def option_parsers(commands, models, take_flags):
     character.add_argument('--asset', type=Path, required=True, help='FBX, VRM or PMX character.')
     character.add_argument('--output', type=Path, required=True, help='New FBX or VMD output.')
     character.add_argument('--no-mesh', action='store_true')
+    character.add_argument('--face', action='store_true',
+                           help="Bake tracked face expressions onto the character's ARKit-named shape keys.")
+    character.add_argument('--raw-face', action='store_true', help='Bake face weights without smoothing.')
     character.add_argument('--vmd-placement', choices=('original', 'origin', 'in-place'),
                            help='Select horizontal root placement for VMD exports.')
     character.add_argument('--vmd-root-bone', choices=('root', 'center'),
