@@ -163,6 +163,7 @@ def contact_offsets(probes, active, anchors, support, shift, segments, fps, stre
     offsets = np.zeros_like(support, dtype=np.float64)
     offsets[active] = ((anchors-support-shift[:, None]) * strength[..., None])[active]
     transition = np.zeros_like(active)
+    flight=np.broadcast_to(np.reshape(flight,(len(active),-1)),active.shape)
     maximum = max(2, round(fps * .5))
     minimum = max(2, round(fps * .12))
 
@@ -182,7 +183,7 @@ def contact_offsets(probes, active, anchors, support, shift, segments, fps, stre
         stances = list(runs(active[:, foot]))
         by_start = {s:(s,e) for s,e in stances}
         by_end = {e:(s,e) for s,e in stances}
-        for first, end in runs(~active[:, foot] & ~flight):
+        for first, end in runs(~active[:, foot] & ~flight[:,foot]):
             left = by_end.get(first)
             right = by_start.get(end)
             if left is None and right is None:

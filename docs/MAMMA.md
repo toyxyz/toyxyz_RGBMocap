@@ -59,8 +59,7 @@ The setup downloads approximately 3.57 GiB of package/source archives, excluding
 Python and models. Retained downloads, videos and generated projects use extra
 space. These figures are separate from the base installation's storage estimate.
 The cache-free additional runtime/model total is about **9.65 GiB** when
-VGGT is already installed. GeoCalib adds about 0.108 GiB of weights if PEAR has
-not already installed that shared checkpoint. The existing base camera-alignment
+VGGT is already installed. GeoCalib adds about 0.108 GiB of weights for automatic gravity. The existing base camera-alignment
 support is reused; MAMMA's Python 3.11 environment is not upgraded.
 See the [all-model inventory](USER_GUIDE.md#installed-size)
 for shared-file accounting and setup versus installed-space differences.
@@ -114,7 +113,7 @@ GeoCalib; manual cameras do not require either checkpoint. The paths below are r
 | YOLO12x | Automatic download | `mamma/yolo12x.pt` |
 | OpenCLIP ViT-B/32 | Automatic download | `mamma/open_clip_model.safetensors` |
 | VGGT-Omega 512 | Model Manager's manual download instructions; shared with FlowHMR | `flowhmr/vggt_omega_1b_512.pt` |
-| Scene Gravity / GeoCalib | Automatic download; shared with PEAR | `pear/geocalib-pinhole.tar` |
+| Scene Gravity / GeoCalib | Automatic download for background gravity | `pear/geocalib-pinhole.tar` |
 
 For the MAMMA checkpoint and surface landmarks, open the
 [official MAMMA website](https://mamma.is.tue.mpg.de/) and click **Data**.
@@ -143,8 +142,11 @@ are still needed.
   their identities. A view in which a person is completely hidden supplies little
   useful evidence for that person.
 
-The app uses a common 30 fps timeline, limited by the shortest input. The current
-adapter accepts 4–1,800 common frames (up to 60 seconds at 30 fps) and at most
+The app uses a common 30 fps timeline over the interval covered by every
+video track. The interval starts at the latest video-track start and ends at
+the earliest video-track end. Audio-only lead-in and tails do not extend it.
+The shared timeline uses 30 fps in Movie Clip. The adapter accepts 4–1,800
+common frames (up to 60 seconds at 30 fps) and at most
 eight people. Start with a short trimmed section to check the cameras and masks
 before processing a long clip. These are adapter limits, not a guarantee that
 every clip fits memory; the full 60-second limit has not been validated.
@@ -154,9 +156,9 @@ every clip fits memory; the full 60-second limit has not been validated.
 1. Select **MAMMA** and use **File > Open Video** to select two or more
    synchronized, fixed-camera videos of the same performance.
 2. Click camera thumbnails to change the main preview. Up to four thumbnails
-   fit per row. One common 30 fps timeline and trim applies to every video;
-   duration is limited by the shortest input. Drag the ends of the timeline's
-   **Video** track to trim all views together without modifying the originals.
+   fit per row. One common 30 fps timeline and trim applies to every video.
+   Drag the ends of the timeline's **Video** track to trim all views together
+   without modifying the originals.
 3. Keep **VGGT-Omega + GeoCalib (Automatic)** or use **Import Camera Data...**. **People: 0**
    automatically detects the count; specify 1–8 if someone is missed or background people interfere.
    MAMMA finds people during reconstruction, so **Find person** is hidden.
@@ -198,15 +200,21 @@ report a meaningful percentage. The app uses SAM 2.1 and FP32 fitting; SAM 3.1
 standalone tests remain separate. No quantization, TF32, iteration reduction or
 physics simulation is enabled in this path.
 
-Low Memory does not select smaller MAMMA camera sets, fewer fitting iterations
-or a lower-precision model. It keeps VGGT camera transformer blocks on CPU and
+**Camera Calibration > VGGT-Ω OPT** is on by default for automatic calibration.
+It reduces peak GPU memory for VGGT-Omega using BF16 and PyTorch SDPA on
+supported GPUs. Turn it off to use standard VGGT-Omega. The option uses the same
+checkpoint and camera samples. Manual Camera Data bypasses VGGT-Omega.
+OPT also works with Low Memory block offload.
+[Camera-stage VRAM with OPT on and off](PERFORMANCE.md#vggt-camera-memory-with-opt)
+
+Low Memory keeps VGGT camera transformer blocks on CPU and
 transfers them for inference. Automatic uses the fast camera path when GPU memory
 is sufficient, selects offloading when needed, and can recover once from a camera
 CUDA OOM. Decisions and Low Memory advice appear in Console and the CMD window.
 
 The Automatic VGGT camera fast path shares FlowHMR's meta-initialized,
-direct-assignment checkpoint loader. It reduces temporary model loading work;
-landmarks, masks, fitting and camera calculations are unchanged. Low Memory and
+direct-assignment checkpoint loader. It reduces temporary model loading work.
+The VGGT-Ω OPT setting still controls camera inference precision. Low Memory and
 Automatic fallback retain copy loading because the experimental assign/offload
 combination increased Windows private allocation. See the
 [camera-loading measurements and scope](PERFORMANCE.md#vggt-camera-checkpoint-loading).
@@ -258,11 +266,13 @@ speedup. Reducing fitting diagnostics did not show a reliable fitting-stage gain
 The latest ExMR/FlowHMR CPU prefetch and connected-worker changes do not apply
 to MAMMA, which already processes multiple people together.
 
-**Low Memory offloads VGGT only**, not the full landmark/fitting pipeline. A
-controlled shared-VGGT test with nine images from three cameras measured
+**Low Memory offloads VGGT camera blocks.** Masks, landmarks and fitting keep
+their existing settings. The four-camera comparison includes OPT on and off in
+both resource modes. [VGGT camera VRAM comparison](PERFORMANCE.md#vggt-camera-memory-with-opt)
+
+An earlier standard VGGT test with nine images from three cameras measured
 allocated VRAM **6.47 → 3.14 GiB** (52% less), RAM working set **8.75 → 8.85 GiB**,
-and warm inference **0.225 → 0.751 s** (3.3× as long). That is a camera-component
-measurement, not a 52% saving for all of MAMMA.
+and warm inference **0.225 → 0.751 s** (3.3× as long) for the camera component.
 
 A separate paired app-mode check used two views, two people and 30 frames:
 RAM was **8.15 → 8.12 GiB**, and total time **241.61 → 222.00 s**. Whole-pipeline

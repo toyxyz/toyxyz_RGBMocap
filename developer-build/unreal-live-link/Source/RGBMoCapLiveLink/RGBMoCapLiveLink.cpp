@@ -1,3 +1,4 @@
+#line 1 "Source/RGBMoCapLiveLink/RGBMoCapLiveLink.cpp"
 // RGB MoCap authored sender. Uses the installed engine's official provider.
 // No receiver plugin, inference, editor asset creation, or mesh transfer.
 #include "Modules/ModuleManager.h"
@@ -17,7 +18,8 @@
 
 class FRGBMoCapLiveLink : public IModuleInterface {
     struct FActor {
-        FString Rig, Label;
+        FString Rig, Label, BakeTake, BakeToken;
+        int32 BakePort=0;
         TArray<FName> Names;
         TArray<int32> Parents;
         TArray<FTransform> Rest, Pose;
@@ -34,6 +36,8 @@ class FRGBMoCapLiveLink : public IModuleInterface {
     FTSTicker::FDelegateHandle Ticker;
     double LastInput = 0, LastPose = 0, LastReference = 0, LastStatus = 0;
     bool Quitting = false;
+    bool PendingNativePose = false;
+    int32 SourceRateNum = 0, SourceRateDen = 0;
     static constexpr int32 Limit = 4 * 1024 * 1024;
 
     void Fail(const TCHAR* Message) {
@@ -65,6 +69,18 @@ class FRGBMoCapLiveLink : public IModuleInterface {
         const TArray<TSharedPtr<FJsonValue>>* People = nullptr;
         if (!Root->TryGetNumberField(TEXT("version"), Version) || Version != 1
             || !Root->TryGetArrayField(TEXT("actors"), People) || People->Num() > 128) return false;
+        double RateNum = 0, RateDen = 0;
+        if (Root->HasField(TEXT("fps_num")) || Root->HasField(TEXT("fps_den"))) {
+            if (!Root->TryGetNumberField(TEXT("fps_num"), RateNum) || !Root->TryGetNumberField(TEXT("fps_den"), RateDen)
+                || !FMath::IsFinite(RateNum) || !FMath::IsFinite(RateDen)
+                || RateDen < 1 || RateNum < RateDen || RateNum > 120 * RateDen || RateNum > MAX_int32
+                || RateNum != FMath::FloorToDouble(RateNum) || RateDen != FMath::FloorToDouble(RateDen)) return false;
+        }
+        double BakePort=0;
+        FString BakeToken;
+        Root->TryGetNumberField(TEXT("bake_port"),BakePort);
+        Root->TryGetStringField(TEXT("bake_token"),BakeToken);
+        const bool BakeAvailable=BakePort>=1 && BakePort<=65535 && BakePort==FMath::FloorToDouble(BakePort) && BakeToken.Len()==64;
         TMap<FName, FActor> Next;
         for (const auto& Item : *People) {
             const TSharedPtr<FJsonObject>* O = nullptr;
@@ -85,6 +101,10 @@ class FRGBMoCapLiveLink : public IModuleInterface {
             if (Next.Contains(Key)) return false;
             FActor A;
             A.Rig = Rig; A.Label = Label; A.Frame = (int32)Frame;
+            if (BakeAvailable && (*O)->TryGetStringField(TEXT("bake_take"),A.BakeTake) && A.BakeTake.Len()==64) {
+                A.BakePort=(int32)BakePort;
+                A.BakeToken=BakeToken;
+            }
             for (int32 I = 0; I < Names->Num(); ++I) {
                 FString Name; double Parent=0, Length=0;
                 if (!(*Names)[I]->TryGetString(Name) || Name.IsEmpty() || Name.Len() > 120
@@ -123,6 +143,9 @@ class FRGBMoCapLiveLink : public IModuleInterface {
             if (Old && Old->Face.Num()==52 && Pair.Value.Face.Num()!=52) Provider->RemoveSubject(FName(*(Pair.Key.ToString()+TEXT("_Face"))));
         }
         Actors = MoveTemp(Next);
+        SourceRateNum = (int32)RateNum;
+        SourceRateDen = (int32)RateDen;
+        PendingNativePose = SourceRateNum > 0;
         return true;
     }
     void Remove(FName Name) {
@@ -150,6 +173,14 @@ class FRGBMoCapLiveLink : public IModuleInterface {
         D->MetaData.StringMetaData.Add(TEXT("Person"), A.Label);
         D->MetaData.StringMetaData.Add(TEXT("FaceAvailable"), A.Face.Num()==52?TEXT("1"):TEXT("0"));
         D->MetaData.StringMetaData.Add(TEXT("Units"), TEXT("centimetres"));
+        if (!Reference && SourceRateNum) {
+            D->MetaData.SceneTime = FQualifiedFrameTime(FFrameTime(A.Frame), FFrameRate(SourceRateNum,SourceRateDen));
+        }
+        if (!Reference && A.BakePort) {
+            D->MetaData.StringMetaData.Add(TEXT("RGBBakePort"),FString::FromInt(A.BakePort));
+            D->MetaData.StringMetaData.Add(TEXT("RGBBakeToken"),A.BakeToken);
+            D->MetaData.StringMetaData.Add(TEXT("RGBBakeTake"),A.BakeTake);
+        }
         Provider->UpdateSubjectFrameData(Name, MoveTemp(Data));
     }
     void DeclareFace(FName BodyName) {
@@ -169,6 +200,9 @@ class FRGBMoCapLiveLink : public IModuleInterface {
         D->MetaData.StringMetaData.Add(TEXT("FaceTracked"),A.FaceTracked?TEXT("1"):TEXT("0"));
         D->MetaData.StringMetaData.Add(TEXT("FaceSample"),FString::FromInt(A.FaceSample));
         D->MetaData.StringMetaData.Add(TEXT("SourceFrame"),FString::FromInt(A.FaceSourceFrame));
+        if (SourceRateNum) {
+            D->MetaData.SceneTime = FQualifiedFrameTime(FFrameTime(A.Frame), FFrameRate(SourceRateNum,SourceRateDen));
+        }
         Provider->UpdateSubjectFrameData(FName(*(BodyName.ToString()+TEXT("_Face"))),MoveTemp(Data));
     }
     bool Tick(float) {
@@ -201,16 +235,19 @@ class FRGBMoCapLiveLink : public IModuleInterface {
         if (Now-LastInput > 10 || Socket->GetConnectionState() != SCS_Connected) {
             Fail(TEXT("App connection ended")); return true;
         }
-        if (Now-LastPose >= 1./30.) {
+        if (SourceRateNum ? PendingNativePose : Now-LastPose >= 1./30.) {
             for (const auto& Pair : Actors) {Send(Pair.Key, Pair.Value, false);SendFace(Pair.Key,Pair.Value);}
             LastPose = Now;
+            PendingNativePose = false;
         }
         if (Now-LastReference >= .1) {
             for (const auto& Pair : Actors) Send(FName(*(Pair.Key.ToString()+TEXT("_Reference"))), Pair.Value, true);
             LastReference = Now;
         }
         if (Now-LastStatus > .25 && Outgoing.Num() == 0) {
-            FString Status = Provider->HasConnection() ? TEXT("{\"connected\":true}\n") : TEXT("{\"connected\":false}\n");
+            FString Status = Provider->HasConnection()
+                ? TEXT("{\"connected\":true,\"original_fps\":true}\n")
+                : TEXT("{\"connected\":false,\"original_fps\":true}\n");
             FTCHARToUTF8 Utf8(*Status); Outgoing.Append((uint8*)Utf8.Get(), Utf8.Length()); LastStatus = Now;
         }
         if (Outgoing.Num()) {

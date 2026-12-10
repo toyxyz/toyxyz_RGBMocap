@@ -1,4 +1,16 @@
 """Pinned PromptHMR files; existing licensed body assets are shared."""
+
+CAMCALIB_KEY = 'phmr_camcalib_sa_biased_l2'
+SPEC_ARCHIVE_NAME = 'spec-github-data.zip'
+SPEC_ARCHIVE_ENTRY = 'data/camcalib/checkpoints/camcalib_sa_biased_l2.ckpt'
+SPEC_ARCHIVE_PAGE = 'https://drive.google.com/file/d/1o4-ilb3GF7CqH0LWI6RE7fRWQ6qEyDzE/view'
+# Released by SPEC in scripts/prepare_data.sh. Pin the ZIP and the model it contains.
+SPEC_ARCHIVE = {
+    'url': 'https://drive.usercontent.google.com/download?id=1o4-ilb3GF7CqH0LWI6RE7fRWQ6qEyDzE&export=download&confirm=t',
+    'bytes': 996842779,
+    'sha256': '19fd70cada96c3f69f7047f21ca079425a4d1f50ccedaa25174267bb5fd70bb5',
+}
+
 ASSETS = ({'key': 'phmr_checkpoint',
   'name': 'Image Motion / PromptHMR',
   'relative': 'prompthmr/pretrain/phmr/checkpoint.ckpt',
@@ -69,7 +81,7 @@ ASSETS = ({'key': 'phmr_checkpoint',
   'drive_id': '1B9LtDH_mMWJZn5P2QnG_3PeQtHSIKOPg',
   'minimum_bytes': 578019251,
   'expected_sha256': 'c1d912d121ad98132e4492d8e7a0f1a8cf4412811e14a7ef8cb337bb48eef99e'},
- {'key': 'phmr_camcalib_sa_biased_l2',
+ {'key': CAMCALIB_KEY,
   'name': 'PromptHMR / camcalib_sa_biased_l2.ckpt',
   'relative': 'prompthmr/pretrain/camcalib_sa_biased_l2.ckpt',
   'url': 'https://github.com/yufu-wang/PromptHMR',
@@ -91,13 +103,14 @@ LINKS = {'phmr_checkpoint': 'data/pretrain/phmr/checkpoint.ckpt',
  'phmr_smpl_mean_params': 'data/body_models/smpl_mean_params.npz',
  'phmr_smplx2smpl_joints': 'data/body_models/smplx2smpl_joints.npy',
  'phmr_smplx2smpl': 'data/body_models/smplx2smpl.pkl',
- 'phmr_camcalib_sa_biased_l2': 'data/pretrain/camcalib_sa_biased_l2.ckpt',
+ CAMCALIB_KEY: 'data/pretrain/camcalib_sa_biased_l2.ckpt',
  'phmr_vitpose_h_coco_25': 'data/pretrain/vitpose-h-coco_25.pth',
  'smplx': 'data/body_models/smplx/SMPLX_NEUTRAL.npz',
  'smpl': 'data/body_models/smpl/SMPL_NEUTRAL.pkl',
  'phmr_video': 'data/pretrain/phmr_vid/prhmr_release_002.ckpt',
  'phmr_video_config': 'data/pretrain/phmr_vid/prhmr_release_002.yaml'}
 KEYS = tuple(LINKS)
+GEO_CALIB_KEY = 'pear_geocalib'
 CAMERA_ASSETS = (
  dict(key='phmr_droidcalib',name='Moving Camera / DroidCalib',relative='prompthmr/pretrain/droidcalib.pth',
       url='https://github.com/boschresearch/DroidCalib',minimum_bytes=16049525,
@@ -111,5 +124,57 @@ CAMERA_ASSETS = (
 CAMERA_LINKS={'phmr_droidcalib':'data/pretrain/droidcalib.pth'}
 CAMERA_KEYS=tuple(a['key'] for a in CAMERA_ASSETS)
 ASSETS += CAMERA_ASSETS
+
+
+def required_keys(options):
+    keys = KEYS
+    if options.get('gravity') == 'geocalib':
+        keys = tuple(key for key in keys if key != CAMCALIB_KEY) + (GEO_CALIB_KEY,)
+    if options.get('camera') == 'moving':
+        keys += CAMERA_KEYS
+    return keys
+
+
 INSTRUCTIONS = {a["key"]: "Review the official PromptHMR non-commercial license. Download the exact file from the official source, then Import it into this row. Google Drive may require a manual browser download." for a in ASSETS}
 INSTRUCTIONS.update({key:'Optional: required only for Moving Camera (DroidCalib + Metric3D). Run Setup_PromptHMR.cmd and choose camera support. Download/Import the exact verified file. Fixed Camera does not require it.' for key in CAMERA_KEYS})
+INSTRUCTIONS[CAMCALIB_KEY] = (
+    '1. Try the original PromptHMR Google Drive link for the checkpoint.\n'
+    '2. If access fails, download spec-github-data.zip from the official SPEC archive link. '
+    'Open the ZIP and extract the checkpoint at the path shown below.\n'
+    '3. Click Import in this row and select the .ckpt file.\n'
+    'Required for the SPEC camera choices. GeoCalib camera choices use Scene Gravity / GeoCalib.\n'
+    'Review the PromptHMR and SPEC license terms before using the checkpoint.'
+)
+
+
+def receive_camcalib_from_spec(model, part, progress):
+    """Extract the verified checkpoint from SPEC's official ZIP."""
+    import shutil
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from zipfile import ZipFile
+
+    from tools.pinned_download import download
+    from .paths import HOME
+    from .storage import sha256
+
+    if progress:
+        progress('progress', current=0, total=0,
+                 message='PromptHMR download failed. Trying the official SPEC ZIP.')
+    archive = download(HOME / 'cache/prompthmr-downloads', 'spec-github-data', SPEC_ARCHIVE,
+                       filename=SPEC_ARCHIVE_NAME, allowed_hosts={'drive.usercontent.google.com'})
+    with ZipFile(archive) as data, TemporaryDirectory(dir=part.parent) as folder:
+        entries = [entry for entry in data.infolist() if entry.filename == SPEC_ARCHIVE_ENTRY]
+        if len(entries) != 1 or entries[0].file_size != model.minimum_bytes:
+            raise ValueError('The official SPEC ZIP does not contain the expected CamCalib checkpoint.')
+        if progress:
+            progress('progress', current=0, total=0, message='Extracting ' + model.path.name)
+        extracted = Path(folder) / model.path.name
+        with data.open(entries[0]) as source, extracted.open('xb') as output:
+            shutil.copyfileobj(source, output, 1024**2)
+        checksum = sha256(extracted)
+        if checksum != model.expected_sha256:
+            raise ValueError('The SPEC CamCalib checkpoint checksum does not match.')
+        extracted.replace(part)
+    archive.unlink(missing_ok=True)
+    return SPEC_ARCHIVE['url'], checksum

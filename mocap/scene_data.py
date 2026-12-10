@@ -7,17 +7,20 @@ import numpy as np
 from PySide6.QtCore import QThread,Signal
 from .people_store import load_people,safe_child,media_receipt
 from .scene_camera import read_camera,validate_transform,take_projects,VERSION
+from .camera_alignment import read_scene
 from .preview_data import FrameArray,mapped_array,close_array,motion_summary,LoadCancelled
 from .motion_tools import result_is_current
 from .result_artifacts import artifacts_current
 
 
 class SceneTake:
-    def __init__(self,ident,project,manifest,transform,arrays,summary,asset):
+    def __init__(self,ident,project,manifest,transform,arrays,summary,asset,*,alignment=None):
         self.ident,self.project=ident,project
         self.start,self.fps,self.frames=float(manifest['start']),float(manifest['fps']),int(manifest['frames'])
         self.end=self.start+self.frames/self.fps
-        self.transform=validate_transform(transform)
+        self.base_transform=validate_transform(transform)
+        self.transform=self.base_transform if alignment is None else validate_transform(
+            np.asarray(alignment) @ self.base_transform)
         self.arrays,self.summary,self.asset=arrays,summary,asset
         self.target_asset=None;self.raw_asset=None
         self.native_required=False
@@ -28,6 +31,7 @@ class SceneTake:
         self.set_contacts(None)
         self.contact_revision=None
         self.contact_track=None
+        self.body_contacts=None
         from .scene_camera import camera_sources
         self.camera_sources=camera_sources(project)
 
@@ -61,6 +65,7 @@ class PeopleScene:
         self.root=root;self.reference=reference;self.takes={};self.starts={};self.spans={};self.by_project={}
         self.warnings=[];self.active=[];self.asset=None;self.summary=None
         self.contact_floor=None
+        self.alignment=None
 
     def finish(self):
         centers=[];bounds=[];heights=[]
@@ -201,6 +206,7 @@ class SceneDataLoader(QThread):
             prepare_camera_process(root,cancelled);reference=json.loads(path.read_text(encoding='utf-8'))
         camera_to_scene=np.linalg.inv(validate_transform(reference['world_to_camera']))
         scene=PeopleScene(root,reference)
+        scene.alignment=read_scene(root,reference)
         resolution=current_resolution(root)
         scene.contact_floor=resolution['floor'] if resolution else None
         contact_intervals=0
@@ -255,7 +261,7 @@ class SceneDataLoader(QThread):
                     if not artifacts_current(project,raw_kind) or not result_is_current(project,raw_kind,ignore_contacts=True):
                         raise ValueError('Motion changed while loading the scene; retry')
                     transform=camera_to_scene@validate_transform(camera['world_to_camera'])
-                    take=SceneTake(ident,project,manifest,transform,arrays,summary,self.model_cache)
+                    take=SceneTake(ident,project,manifest,transform,arrays,summary,self.model_cache,alignment=scene.alignment)
                     from .bone_overlay import open_preview
                     target=open_preview(project,kind,cancelled)
                     target_path=project/(kind+'_mixamo.json')
@@ -273,9 +279,11 @@ class SceneDataLoader(QThread):
                     track=load_contact_track(project,base_result(kind),cancelled)
                     if track and track['context']['frames']==take.frames and track['context']['fps']==take.fps:
                         contact_intervals+=sum(len(ranges) for ranges in track['ranges'])
-                        if contact_intervals>65536:raise ValueError('Scene foot-lock metadata exceeds 65536 intervals. Trim the video.')
-                        take.set_contacts(track['ranges'])
+                        if contact_intervals>65536:raise ValueError('Scene contact metadata exceeds 65536 intervals. Trim the video.')
+                        take.set_contacts(track['ranges'][:4])
                         take.contact_track=track
+                        if kind.startswith('corrected_'):
+                            take.body_contacts=track.get('body_contacts')
                         take.contact_revision=track['revision']
                     scene.takes.setdefault(ident,[]).append(take)
                     # Summary sampling must not leave one mapped window per take resident.
@@ -316,6 +324,7 @@ class SceneDataLoader(QThread):
         from .motion_tools import base_result
         try:
             if scene.reference.get('input')!=media_receipt(scene.root):return False
+            if scene.alignment!=read_scene(scene.root):return False
             anchor=read_camera(safe_child(scene.root,scene.reference['anchor']))
             if anchor is None or anchor['sources']!=scene.reference['sources']:return False
             for takes in scene.takes.values():

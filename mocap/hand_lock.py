@@ -46,11 +46,8 @@ def plan(points,joints,fps,mode,floor,manual=None,preset='normal'):
         for s,e in intervals(active[:,hand]):
             if e-s<max(4,round(fps*.25)):active[s:e,hand]=False
     automatic=[[(int(s),int(e)) for s,e in intervals(active[:,h])] for h in (0,1)]
-    if manual is not None:
-        from .foot_contacts import normalize_ranges
-        active[:]=False
-        for h,track in enumerate(normalize_ranges(manual,n)):
-            for s,e in track:active[s:e,h]=True
+    from .foot_contacts import apply_timing_overrides
+    apply_timing_overrides(active,manual)
     for h in (0,1):
         for s,e in intervals(active[:,h]):
             # One pin per observed stance; never drag a pin frame by frame.
@@ -60,8 +57,8 @@ def plan(points,joints,fps,mode,floor,manual=None,preset='normal'):
     return active,anchors,segments,automatic
 
 
-def solve(rest,root,quat,targets,active):
-    """Fixed-length arms; calibrated elbow increment, nearest source branch."""
+def solve(rest,root,quat,targets,active,continuous=False):
+    """Fixed-length arms; calibrated elbow increment, nearest source branch (``continuous``: nearest previous frame)."""
     from .correction import fk,PARENTS
     from .mixamo_rig import align
     j,g=fk(rest,root,quat)
@@ -82,6 +79,10 @@ def solve(rest,root,quat,targets,active):
         # Select the solution continuous with the source elbow, avoiding a
         # branch inversion. Bound added correction, never clip source flexion.
         correction=candidates[np.arange(len(ids)),np.argmin(np.abs(candidates),axis=1)]
+        if continuous:
+            # Hand Floor Guard: inside a run of frames, the branch nearest the previous frame's correction.
+            for k in range(1,len(ids)):
+                if ids[k]==ids[k-1]+1:correction[k]=candidates[k,np.argmin(np.abs(candidates[k]-correction[k-1]))]
         correction=np.clip(correction,-np.deg2rad(30),np.deg2rad(30))
         bend=Rotation.from_rotvec(correction[:,None]*axis).as_matrix()
         el=bend@local[ids,elbow]

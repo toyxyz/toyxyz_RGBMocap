@@ -39,7 +39,9 @@ __pycache__/
 /character_scenes/
 /artifacts/
 /experiments/
-/tests/
+/tests/*
+!/tests/test_object_tracks.py
+!/tests/test_stay_in_place.py
 /config/local.json
 *.pt
 *.pth
@@ -54,6 +56,9 @@ __pycache__/
 !/docs/samples/character-retargeting.mp4
 !/docs/samples/multi-cam-mocap.mp4
 !/docs/samples/streaming-to-blender.mp4
+!/docs/samples/walking-pad-locomotion.mp4
+!/docs/samples/treadmill-sprint-locomotion.mp4
+!/docs/samples/prompthmr-fastcam.mp4
 *.avi
 *.mov
 *.mkv
@@ -99,6 +104,7 @@ third_party/**/.git/
 # Locally generated AI model inputs and checkpoints
 /third_party/FlowHMR/checkpoints/
 /third_party/FlowHMR/ckpts/
+/third_party/MoSE3/
 /third_party/GVHMR/inputs/
 /third_party/FootMR/inputs/
 /third_party/HTD-Refine/inputs/

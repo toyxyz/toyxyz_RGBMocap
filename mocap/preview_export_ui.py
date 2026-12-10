@@ -116,16 +116,10 @@ class PreviewExport(QObject):
         return len(list(w.character_draws())) == expected
 
     def audio_source(self):
-        w = self.window
-        inputs = getattr(w, 'mamma_inputs', [])
-        if w.model_choice.currentData() == 'mamma' and inputs:
-            path = Path(inputs[w.mamma_active_camera]['path'])
-        else:
-            path = Path(w.video_path)
-        if path.is_file():
-            return path, w.source_offset + self.first / self.fps
-        video = w.video_view
-        return Path(self.decoder.path), (self.first + getattr(video, 'timeline_start', 0)) / self.fps
+        from .preview_audio import source_for_preview
+        from .video import frame_time
+        path, start = source_for_preview(self.window)
+        return path, start + frame_time(self.window.info,self.first)
 
     def start(self):
         w = self.window
@@ -211,7 +205,8 @@ class PreviewExport(QObject):
                 raise RuntimeError('Cannot capture the current 3D viewport.')
             if self.writer is None:
                 self.writer = PreviewEncoder(self.destination, output_layout(video.frame, image), self.fps,
-                    total, self.audio, self.audio_start, self)
+                    total, self.audio, self.audio_start, self,
+                    rate=w._original_rate if w.project is not None else None)
                 self.writer.frame_written.connect(self.written)
                 self.writer.finished.connect(self.finish)
                 self.writer.start()
@@ -285,8 +280,7 @@ class PreviewExportWorkspace:
 
     def preview_export_available(self):
         view = self.motion_view
-        return (not getattr(self, '_pear_active', False) and self.model_choice.currentData() != 'pear'
-                and not self.busy and not self.contact_saving and not getattr(self, '_preview_export', None)
+        return (not self.busy and not self.contact_saving and not getattr(self, '_preview_export', None)
                 and not self._workspace_loading
                 and (self.model_choice.currentData() != 'mamma' or (not self.mamma_pending and not self._mamma_switching))
                 and self.info is not None and self.video_readable and self.video_view.frame is not None
@@ -318,7 +312,7 @@ class PreviewExportWorkspace:
 
     def start_preview_export(self, destination, *, resume=None):
         if not self.preview_export_available():
-            raise ValueError('Load an offline motion and its video before exporting a preview. PEAR is not supported.')
+            raise ValueError('Load an offline motion and its video before exporting a preview.')
         path = Path(destination).resolve()
         if path.suffix.lower() != '.mp4' or not path.parent.is_dir():
             raise ValueError('Choose an MP4 file in an existing folder.')

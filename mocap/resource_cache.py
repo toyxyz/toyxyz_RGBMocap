@@ -40,30 +40,27 @@ DOWNLOAD_PROGRESS_ONLY = {
 # suffixes) changes no inference inputs; Windows retains its exact behavior.
 # Complete-byte matching: any later numerical edit still invalidates caches.
 PLATFORM_ONLY = {
-    "a9cf373bf1bc25e665d1458234c01ad591050bf5d07f535c197ccc25f39218b6": "883d9dde808cf27c86611cb85f0e28ffcb3541639d417d2f68c4c7e1b2d00855",  # worker.py in current main
-    "eef97f92a58fd40432159bd19a201f0f9c6f1579959b18f776e55c2af754b175": "883d9dde808cf27c86611cb85f0e28ffcb3541639d417d2f68c4c7e1b2d00855",  # worker.py
-    "b6d91ac3bedd245c6be83ac821a6cf87d06e34fd16ed0cd27f6c67a2c4d6ba97": "74512a9b2fb87f4fafb9f0bc963f5b5887e4069ffc59c24f656f984b9c8066fd",  # engines.py
-    "18b52409527dea9e7513850f7936d8662f09c93f00d64d8452b449881b2af1b8": "7b25e1eb57ed810bdf995a918d7b7633e7e558c25f982ba273f7d64783105ec3",  # correction.py
-    "4f6711a1d08835c2e3894a7780a89432ef5f84a6259ce094368d344ce8cfc3e3": "7d1061f7f56e6c47a7a9660979616fb751dd8da36f39f0f4ed72a3b81135e04d",  # handflow_engine.py
-    "bd97d0328b539a60af2b135ccb9d7ec669d40e71c7509274625d8bfc75a11795": "f157fe40e4c65b4853425ea50ed641a3b1a91fde40225aae93e273f912b05568",  # handflow.py
-    "14dfa2e611eb14335b38619469860b0c11baa7666ba8cee5e86636b1ed96bfac": "77c7162093f5bbf9b4dba46287f6542d5069cd3aef24444f531eac94335bd82f",  # exmr_backend.py
+    "d6048ba28236db0409c745b37891bc2202184fc16ef06ff26f10343764d9413a": "35be7304c000c4ee9eb68b6f8d9538134cd8a40f33583ab4c336c70f056fa6d5",  # worker.py
+    "265ce5d00be9604af5b20973907b97e2fb3853aa7d01ae9f71c64b6a9776192f": "74512a9b2fb87f4fafb9f0bc963f5b5887e4069ffc59c24f656f984b9c8066fd",  # engines.py
+    "5778672fd17a5acf37b4487dc7c27d66b99c7ea05d251ac79823b6948374fbac": "3b0f5f8442e605654d0817d1d1cb56df371121f9c16778d331a2010db4af0f51",  # correction.py
+    "be56d480fea45073d250b5235254bcb8825a8807baaf5b2ca4bc4a292f1fa598": "7d1061f7f56e6c47a7a9660979616fb751dd8da36f39f0f4ed72a3b81135e04d",  # handflow_engine.py
+    "775f9d2dc8e6f10b29466a55979d9e4ecca6cb12c4e1570e8e6d80946896f453": "b24ced5c67edee03d9801b7b680465187730d669c6cddba16e0cd90bded3e559",  # handflow.py
+    "3cb70b40210c53087840665251b37cd3e44fd72c1f037423756c617a9bdbfbcf": "77c7162093f5bbf9b4dba46287f6542d5069cd3aef24444f531eac94335bd82f",  # exmr_backend.py
     "c851aa0b51b55b72840f2d4bf9afa9d2c50f2549a16802d4ebbb01e28eafca11": "b82861ea8496949c3b7d914a4b6eecf6400e61dcc008a188e2b7504c317a3012",  # flow_hamer.py
-    "f0192f642b91e09cd4d5061134bdc07b6f835e57ce3d74f66ce974ff090d5c9e": "6fb33f433ece03ef19099a86d803a31a2b67ac23c70aa95a892906afc20e4d7a",  # flow_correction.py
+    "814c81a5eea47e31dd35409b13da971b1c36b018559a1aa9dbe350aa7d468b4e": "8f7d660c54c1d44c29a75f2b3b288997d38564eceb3cf090d090a7bffbd6b974",  # flow_correction.py
     "97aad245e37c7ffa7792f777c39d9423aa75f62aac00254733e25be3cc58baef": "2e4533bdd021f57cc01baeb4c36ffe396d68ca512b743a5fd4d2cad158af65e7",  # gvhmr_preprocess.py
-    "4474028fcc8f609f01feca20d976a26826d6db217a98b6010bc1eed08fcb73c1": "5c90318cfc520bfad4f84d0239a47bdc38b95be14f2f3fc79baf9d9c7e9f32ba",  # mamma_pipeline.py
-    "8d62a79ede7eb2fdc8cb0e3e1d312c9b74d2e9f318875a268f4bf5a543887fc0": "68ae06b6c230612066591c2380506dae6886b2ccb779d79c938ff14cb9894b0d",  # runtime_registry.py
-    "df87cb443c3c148e511263781d3640df889253eae3f751cc10126cd8e6c1ccaa": "e3d094bbc21a7af4aa64dc857f004d7d15fdf931e163ec137ce53393301181ba",  # flow_backend adapter: flow_camera
-    "8edfd3f96c55f42859e32b21606c85a8c37028a1e63654a8d240963b86d1214f": "6d9081574acbb859153820cc8d5c57676d15c70261043d7b0035a395875e6ac2",  # flow_backend adapter: flow_features
-    "fd67ebadffd8635eed91500effe2cb74c5bbb820ba3865770d76fc8e519df35e": "11164f85046c4548f58bc74298b34e1f01b6b4b33309b314f4307d7a37b72a1b"  # flow_backend adapter: flowhmr
+    "18f5faf8331aa7e7bb68b81a2aa9a73cd02e251114cbc3752ec40aa4b7cb90b6": "303a40d96c7d6ec12e583ea27f8bf5eda9fea01f27731435aef50a8e4444edab",  # mamma_pipeline.py
+    "987f04420b65cf946dd220f629eeaa0699827c28123f372b21111f43e87fbd3e": "68ae06b6c230612066591c2380506dae6886b2ccb779d79c938ff14cb9894b0d",  # runtime_registry.py
+    "9f0518fae3b3bafe25d8a87125c6964f460273fbaf987d0ff7978fcbcb5b87be": "6300b9920d7981218791e9dd580a5ff61ff6472bb4cf54bc28ab3f774484ec5d",  # flow_backend adapter: flow_camera
+    "3ea4a9f384ef069acb2e92290597b10782ae020638b3eb419f7314b2056a3771": "85cc5b407499303cb92ff36077d403691a8176c0324086466c5a9c18ed3f7ee6",  # flow_backend adapter: flow_features
+    "48f3dcaca1b19019d423140dabf143b7441fc2673e07c6f484ee2196633f30ac": "8164ae89a8ee83c9ee81e6e3fc2a64aa69b4df95f44695e2efec69483476174a",  # flow_backend adapter: flowhmr
 }
 
 
 # Model locations (in-place import flag, registry body-model paths) change no
 # inference or correction inputs. Complete-byte matching, as above.
 MODEL_LOCATION_ONLY = {
-    "1e143a56ad86cd2a01e5563e557899afa6600e14bc6b55c4cdb1fd60c3a77207": "883d9dde808cf27c86611cb85f0e28ffcb3541639d417d2f68c4c7e1b2d00855",  # worker.py on the integrated branch
-    "7b84aed4c283cf9524d6f5fd8358ae2dfeb393e02ddbf7517d30c664be3933f1": "883d9dde808cf27c86611cb85f0e28ffcb3541639d417d2f68c4c7e1b2d00855",  # worker.py
-    "33f771e4b754efe6903aa7f46f8c358cb62d9faba2cfff029523229710def62e": "87642b11a7a50515c634968b60f35ceebf2ba929c538a287086120869338f2a4"  # scene_floor.py
+    "354b6c01c65d4f75ca63c3618b82c2beddf351423e0ec3dc544e5156413ed9a8": "e41e6309b1118dc8e16f9ab60a30caaff0bda3afd699f0cdf74f46788119c0de",  # scene_floor.py
 }
 
 
@@ -74,6 +71,14 @@ DEFAULT_VIDEO_PREPARATION = {
 }
 
 
+# Camera adjustment is opt-in. Adjusted artifacts validate their transform separately.
+CAMERA_ALIGNMENT_COMPAT = {
+    "3bc1645352b6210898ff91eba2ac2936f19dac7323ea8f8dde4f4f0d0c8ca8e7": "6fb33f433ece03ef19099a86d803a31a2b67ac23c70aa95a892906afc20e4d7a",  # flow_correction.py
+    "af842335ab58b275103d7ebc8d01bfe33a2c983b2f9c3a1731bb57a7f8942a8a": "7b25e1eb57ed810bdf995a918d7b7633e7e558c25f982ba273f7d64783105ec3",  # correction.py
+    "5eb2b7e0dd378767aab348bb318dfaf7a6ab198f1ef92ee63189e93c88d4d923": "feec558f7957911972a548ac104d45bee277ef91fe998486dc19d9c4f65df8d3",  # mesh_data.py
+}
+
+
 def alias(digest):
     """Identity value of reviewed source bytes; any other digest is its own identity."""
     return MODEL_LOCATION_ONLY.get(digest,PLATFORM_ONLY.get(digest,DOWNLOAD_PROGRESS_ONLY.get(digest,LOGGING_ONLY.get(digest,POLICY_ONLY.get(digest,digest)))))
@@ -81,4 +86,5 @@ def alias(digest):
 
 def code_hash(path):
     actual=sha256(path)
+    actual=CAMERA_ALIGNMENT_COMPAT.get(actual,actual)
     return alias(DEFAULT_VIDEO_PREPARATION.get(actual,actual))

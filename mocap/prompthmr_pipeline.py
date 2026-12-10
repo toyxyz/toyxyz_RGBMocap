@@ -17,9 +17,18 @@ def options(value):
     interaction=value.get('interaction',True)
     if not isinstance(interaction,bool):raise ValueError('Invalid PromptHMR interaction option.')
     camera=value.get('camera','static')
-    if camera not in ('static','moving'):raise ValueError('Invalid PromptHMR camera mode.')
+    if camera not in ('static','moving','static_geocalib','moving_geocalib'):
+        raise ValueError('Invalid PromptHMR camera mode.')
+    camera, _, hint = camera.partition('_')
+    gravity = value.get('gravity', hint or 'spec')
+    if gravity not in ('spec','geocalib'):
+        raise ValueError('Invalid PromptHMR gravity method.')
+    fastcam=value.get('fastcam',False)
+    if not isinstance(fastcam,bool):raise ValueError('Invalid PromptHMR FastCam option.')
     result=dict(people=count,interaction=interaction)
     if camera=='moving':result['camera']=camera
+    if gravity=='geocalib':result['gravity']=gravity
+    if fastcam:result['fastcam']=True
     return result
 
 
@@ -55,41 +64,81 @@ def validate_inputs(job):
         cfg=camera_configuration()
         if {k:cfg[k] for k in ('support_id','base_id','compute_capability','files')}!=job['identity'].get('camera_runtime'):
             raise ValueError('PromptHMR camera support changed during processing. Previous motion was preserved.')
+    if job['options'].get('gravity')=='geocalib':
+        from .prompthmr_gravity import identity
+        if job['identity'].get('gravity_runtime')!=identity():
+            raise ValueError('GeoCalib support changed during processing. Previous motion was preserved.')
+    if job['options'].get('fastcam'):
+        from . import prompthmr_fastcam as fastcam
+        if job['identity'].get('fastcam')!=dict(revision=fastcam.REVISION,adapter=sha256(Path(fastcam.__file__))):
+            raise ValueError('FastCam support changed during processing. Previous motion was preserved.')
 
 
 def prepare(path,job):
-    from .prompthmr_cache import inference_code_hash, default_video_code_hash
+    from .prompthmr_cache import inference_code_hash, default_video_code_hash, rife_video_code_hash, reuse_pose
     from .rife_video import RECIPE, recipe, convert
     from .prompthmr_runtime import configuration
-    from .prompthmr_models import KEYS
-    from .models import BY_KEY,missing
-    from .video import probe,executable
-    from .project_workspace import create
+    from .prompthmr_models import required_keys
+    from .models import BY_KEY,ready
+    from .video import probe,executable,original_timing,original_frames,write_original_clip,trim_video_filter
+    from .motion_fps import ORIGINAL,rate_fields,saved_mode
+    from .project_workspace import create,read
     from .paths import ROOT
     cfg=configuration()
-    if missing('prompthmr_assets'):raise ValueError('Prepare the missing PromptHMR files in Model Manager first.')
-    info=probe(Path(job['video']));n=round((job['end']-job['start'])*30)
-    if job['end']>info['duration']+1e-3 or not 4<=n<=1800:
-        raise ValueError('Use a trim of 4–1,800 frames (at 30 fps) within the source video. No frames were dropped.')
-    interpolation = recipe(job.get('interpolation') == RECIPE, info['fps'])
+    keys = required_keys(job['options'])
+    absent = [BY_KEY[key].name for key in keys if not ready(BY_KEY[key])]
+    if absent:raise ValueError('Prepare these models in Model Manager: '+', '.join(absent))
+    source=Path(job['video'])
+    info=probe(source)
+    offset=float(read(job['root']).get('time_offset',0)) if (job['root']/'project.json').is_file() else 0.
+    local_start,local_end=job['start']-offset,job['end']-offset
+    native=saved_mode(job)==ORIGINAL
+    if native:
+        rate, frames = original_timing(source,'prompthmr')
+        first,last=original_frames(rate,frames,local_start,local_end)
+        job.update(start=offset+float(first/rate),end=offset+float(last/rate),**rate_fields(rate))
+        n=last-first
+        if n>1800:
+            raise ValueError('PromptHMR supports up to 1,800 frames per trim at the selected frame rate.')
+    else:
+        n=round((job['end']-job['start'])*30)
+        if not 0<=local_start<local_end<=info['duration']+1e-3 or not 4<=n<=1800:
+            raise ValueError('Use a trim of 4–1,800 frames (at 30 fps) within the source video. No frames were dropped.')
+    interpolation = recipe(job.get('interpolation') == RECIPE, info['fps']) if not native else ''
     job['interpolation'] = interpolation
     identity=dict(version=1,input=dict(path=job['video'],stat=file_stat(job['video'])),start=job['start'],frames=n,
-        options=job['options'],models={k:file_stat(BY_KEY[k].path) for k in KEYS},runtime=cfg['managed_id'],engine=cfg['engine_files'],
+        options={key:value for key,value in job['options'].items() if key!='fastcam'},
+        models={k:file_stat(BY_KEY[k].path) for k in keys},runtime=cfg['managed_id'],engine=cfg['engine_files'],
         code={name:inference_code_hash(ROOT/'mocap'/name) for name in ('prompthmr_pipeline.py','image_io.py')})
     if interpolation:
         identity['interpolation'] = interpolation
-        identity['code']['prompthmr_pipeline.py'] = sha256(ROOT/'mocap/prompthmr_pipeline.py')
+        identity['code']['prompthmr_pipeline.py'] = rife_video_code_hash(ROOT/'mocap/prompthmr_pipeline.py')
     if job['options'].get('camera')=='moving':
         from .prompthmr_camera_runtime import configuration as camera_configuration
-        from .prompthmr_models import CAMERA_KEYS
-        if missing('prompthmr_camera_assets'):raise ValueError('Prepare the Moving Camera files in Model Manager first.')
         camera_cfg=camera_configuration(verify=True)
         identity['camera_runtime']={k:camera_cfg[k] for k in ('support_id','base_id','compute_capability','files')}
-        identity['models'].update({k:file_stat(BY_KEY[k].path) for k in CAMERA_KEYS})
         identity['code'].update({name:sha256(ROOT/'mocap'/name) for name in ('prompthmr_camera.py','prompthmr_camera_runtime.py')})
         pipeline = ROOT/'mocap/prompthmr_pipeline.py'
-        identity['code']['prompthmr_pipeline.py'] = sha256(pipeline) if interpolation else default_video_code_hash(pipeline)
-    token=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:24]
+        identity['code']['prompthmr_pipeline.py'] = rife_video_code_hash(pipeline) if interpolation else default_video_code_hash(pipeline)
+    if native:
+        identity.update(rate_fields(rate), source_frames=[first,last])
+        identity['code'].update({name:sha256(ROOT/'mocap'/name) for name in
+                                 ('motion_fps.py','video.py','prompthmr_pipeline.py')})
+    pose_key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:24]
+    token=pose_key
+    if job['options'].get('gravity')=='geocalib':
+        from .prompthmr_gravity import identity as gravity_identity
+        identity['gravity_runtime'] = gravity_identity()
+        token += '-geo-' + hashlib.sha256(json.dumps(identity['gravity_runtime'],sort_keys=True).encode()).hexdigest()[:12]
+    if job['options'].get('fastcam'):
+        from . import prompthmr_fastcam as fastcam
+        from .prompthmr_fastcam_install import source_folder
+        folder=source_folder()
+        fastcam.source_files(folder)
+        job['fastcam_source']=str(folder)
+        identity['options']=job['options']
+        identity['fastcam']=dict(revision=fastcam.REVISION,adapter=sha256(Path(fastcam.__file__)))
+        token+= '-fastcam-'+hashlib.sha256(json.dumps(identity['fastcam'],sort_keys=True).encode()).hexdigest()[:12]
     work=job['root']/'prompthmr/inference'/token;cached=False
     try:
         receipt=json.loads((work/'complete.json').read_text(encoding='utf8'))
@@ -98,19 +147,26 @@ def prepare(path,job):
     if work.exists() and not cached:work=work.with_name(token+'-'+uuid.uuid4().hex[:12])
     create(job['root'],Path(job['video']),info,'prompthmr')
     work.mkdir(parents=True,exist_ok=True)
-    job.update(work=work.relative_to(job['root']).as_posix(),frames=n,identity=identity,cached=cached,source=info)
+    job.update(work=work.relative_to(job['root']).as_posix(),frames=n,identity=identity,cached=cached,source=info,
+               pose_key=pose_key,pose_cached=not cached and reuse_pose(work,pose_key))
     atomic_json(path,{**job,'root':str(job['root'])})
     if cached:
         emit('progress',current=1,total=1,message='Reusing verified PromptHMR inference.');return
     atomic_json(work/'pending.json',identity)
-    vf=f"trim=start={job['start']:.9f}:end={job['end']:.9f},setpts=PTS-STARTPTS,fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2"
-    if interpolation:
-        convert(Path(job['video']), work/'input.mp4', job['start'], n, emit=emit)
+    if job['pose_cached']:
+        emit('progress',current=1,total=1,message='Reusing verified PromptHMR tracking, pose and camera.')
+        return
+    vf=trim_video_filter(local_start,local_end,'fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2')
+    if native:
+        write_original_clip(source, work/'input.mp4', rate, first, last)
+    elif interpolation:
+        convert(Path(job['video']), work/'input.mp4', local_start, n, emit=emit)
     else:
         subprocess.run([executable('ffmpeg'),'-v','error','-i',job['video'],'-an','-vf',vf,'-frames:v',str(n),'-fps_mode','cfr',
             '-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-threads','2',str(work/'input.mp4')],check=True,creationflags=0x08000000)
     result=probe(work/'input.mp4')
-    if result['frames']!=n or abs(result['fps']-30)>.001:raise ValueError('Working video frame count does not match the selected trim.')
+    if result['frames']!=n or abs(result['fps']-(float(rate) if native else 30))>.001:
+        raise ValueError('Working video frame count does not match the selected trim.')
     atomic_json(work/'media.json',result)
 
 
@@ -151,7 +207,13 @@ def inference(stage,job,engine):
     from .compute_policy import gpu_memory_fraction
     from .memory_mode import announce,requested_mode
     from .progress_events import tqdm_events
-    work=work_for(job);link_assets(engine)
+    work=work_for(job)
+    use_geocalib = job['options'].get('gravity')=='geocalib'
+    if use_geocalib:
+        from .prompthmr_models import CAMCALIB_KEY, LINKS
+        link_assets(engine, {key:name for key,name in LINKS.items() if key!=CAMCALIB_KEY})
+    else:
+        link_assets(engine)
     torch.set_num_threads(4);torch.manual_seed(0)
     free,total=torch.cuda.mem_get_info();torch.cuda.set_per_process_memory_fraction(gpu_memory_fraction(free,total))
     announce(stage,requested_mode(),'PromptHMR keeps the validated one-image batch and full temporal context in both modes. Additional block offloading is not implemented; Resource Safety controls the RAM/VRAM stop limits.',emit)
@@ -163,6 +225,12 @@ def inference(stage,job,engine):
     pipe=Pipeline(static_cam=job['options'].get('camera')!='moving');pipe.cfg.num_max_people=job['options']['people'] or 8
     pipe.images,pipe.seq_folder=pipe.load_frames(str(work/'input.mp4'),str(work/'frames'))
     if len(pipe.images)!=job['frames']:raise ValueError('PromptHMR decoded a different frame count.')
+    from .motion_fps import ORIGINAL, saved_mode
+    if saved_mode(job)==ORIGINAL:
+        fps=job['fps_num']/job['fps_den']
+        if abs(pipe.fps-fps)>.001:
+            raise ValueError('PromptHMR changed the original video frame rate.')
+        pipe.cfg.fps=fps
     pipe.cfg.seq_folder=pipe.seq_folder
     pipe.results=dict(camera={},people={},timings={},masks=None,has_tracks=False,has_hps_cam=False,has_hps_world=False,has_slam=False,has_2d_kpts=False,has_post_opt=False)
     previous={'prompthmr_pose':'tracking.pkl','prompthmr_world':'camera-motion.pkl'}
@@ -173,9 +241,10 @@ def inference(stage,job,engine):
             if not pipe.results['people']:raise ValueError('No people were found. Use a trim with the intended people visible near the beginning.')
             save_result(pipe.results,work/'tracking.pkl')
         elif stage=='prompthmr_pose':
-            from pipeline.spec import run_cam_calib
-            emit('progress',current=0,total=0,message='Estimate camera intrinsics and gravity')
-            pipe.results['spec_calib']=run_cam_calib(pipe.images,out_folder=str(work/'spec'),save_res=True,stride=max(1,len(pipe.images)//30),method='spec',first_frame_idx=0)
+            if not use_geocalib:
+                from pipeline.spec import run_cam_calib
+                emit('progress',current=0,total=0,message='Estimate camera intrinsics and gravity')
+                pipe.results['spec_calib']=run_cam_calib(pipe.images,out_folder=str(work/'spec'),save_res=True,stride=max(1,len(pipe.images)//30),method='spec',first_frame_idx=0)
             if job['options'].get('camera')=='moving':
                 from .prompthmr_camera import estimate
                 estimate(pipe,emit)
@@ -190,10 +259,24 @@ def inference(stage,job,engine):
             try:pipe.hps_estimation()
             finally:PromptHMRVideoDataset.__getitem__=original
             save_result(numpyify(pipe.results),work/'camera-motion.pkl')
+            if job.get('pose_key'):
+                from .prompthmr_cache import write_pose_receipt
+                validate_inputs(job)
+                write_pose_receipt(work,job['pose_key'])
         elif stage=='prompthmr_world':
-            emit('progress',current=0,total=0,message='Shared world placement and native post-optimization')
+            if use_geocalib:
+                from .prompthmr_gravity import infer
+                infer(pipe,work,emit)
+            use_fastcam=job['options'].get('fastcam',False)
+            label='FastCam' if use_fastcam else 'native'
+            emit('progress',current=0,total=0,message=f'Shared world placement and {label} post-optimization')
             pipe.world_hps_estimation();pipe.results=numpyify(pipe.results);save_result(pipe.results,work/'world-before-postopt.pkl')
-            pipe.post_optimization()
+            if use_fastcam:
+                from .prompthmr_fastcam import optimize
+                optimize(pipe.results,pipe.images,pipe.smplx,job['fastcam_source'])
+                print('PromptHMR FastCam: '+json.dumps(pipe.results['fastcam']),flush=True)
+            else:
+                pipe.post_optimization()
             result=numpyify(pipe.results)
             # Masks/features are upstream intermediates, not UI playback data.
             for person in result['people'].values():
@@ -215,6 +298,12 @@ def _run(argv=None,engine=None):
         if args.stage=='prompthmr_publish':
             from .prompthmr_publish import publish
             publish(job,emit)
+        elif job.get('pose_cached'):
+            from .prompthmr_cache import verified_pose
+            if not verified_pose(work_for(job),job['pose_key']):
+                raise ValueError('Cached PromptHMR pose changed during processing. Previous motion was preserved.')
+            if args.stage=='prompthmr_world':inference(args.stage,job,engine)
+            else:emit('progress',current=1,total=1,message='Verified shared PromptHMR pose cache')
         elif not job.get('cached'):inference(args.stage,job,engine)
         else:emit('progress',current=1,total=1,message='Verified PromptHMR inference cache')
     emit('complete',stage=args.stage,cached=job.get('cached',False),elapsed=time.monotonic()-started)

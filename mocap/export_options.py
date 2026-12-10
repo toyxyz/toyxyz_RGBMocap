@@ -44,6 +44,48 @@ def symmetric_rest(names, parents, rest, ends):
     return result,tips
 
 
+def recorded_auto_floor(project, kind):
+    """Return the local and shared Y heights of an applied automatic flat floor."""
+    import json
+    from pathlib import Path
+
+    if not kind or not kind.startswith('corrected_'):
+        return None
+    try:
+        path = Path(project) / f'{kind}_correction.json'
+        report = json.loads(path.read_text(encoding='utf-8'))
+        options = report['options']
+        if not options.get('auto_floor') or options.get('mode', report.get('mode', 'flat')) != 'flat':
+            return None
+        shared = report.get('shared_floor')
+        height = float(report['floor'])
+        if not np.isfinite(height):
+            return None
+        if not shared:
+            return (height, height) if options.get('foot_lock', True) and report.get('segment_count', 0) else None
+        # In a shared scene the same translation must also apply to actors with
+        # no contacts. A tilted plane cannot be flattened in a standalone take.
+        normal = shared['local_plane_normal']
+        local_height = float(shared['local_plane_height'])
+        local = local_height if np.isfinite(local_height) and np.allclose(normal, [0, 1, 0], atol=1e-6) else 0.
+        return local, height
+    except (OSError, TypeError, ValueError, KeyError):
+        return None
+
+
+def align_auto_floor(transform, floor):
+    """Apply a single constant vertical translation in the output coordinate frame."""
+    if floor is None:
+        return transform
+    local_height, shared_height = floor
+    height = local_height if transform is None else shared_height
+    if not height:
+        return transform
+    output = np.eye(4) if transform is None else np.array(transform, dtype=float, copy=True)
+    output[1, 3] -= height
+    return output
+
+
 def centered_transform(transform, first_root, origins, group):
     """Keep one XZ offset per actor across its ordered visible takes."""
     matrix=np.asarray(transform,float).copy()
@@ -54,7 +96,7 @@ def centered_transform(transform, first_root, origins, group):
     return matrix
 
 
-def read_header(inp, symmetric=False):
+def read_header(inp, symmetric=False, sole_clearance=0.):
     """Read a bounded, strict source BVH header and optionally replace offsets."""
     lines=[];names=[];parents=[];offsets=[];ends=[];offset_lines={};end_lines={}
     stack=[];pending=None;channels=0;root_order=None;orders=[];header_bytes=0
@@ -100,10 +142,16 @@ def read_header(inp, symmetric=False):
         for j,p in enumerate(parents):
             if p>=0:rest[j]+=rest[p]
         rest,tips=symmetric_rest(names,parents,rest,np.asarray(ends))
+        rest[:, 1] += sole_clearance
         for j,index in offset_lines.items():
             value=rest[j] if parents[j]<0 else rest[j]-rest[parents[j]]
             lines[index]=b'  OFFSET '+(' '.join(f'{v:.9f}' for v in value)).encode('ascii')+b'\n'
         for j,index in end_lines.items():lines[index]=b'    OFFSET '+(' '.join(f'{v:.9f}' for v in tips[j])).encode('ascii')+b'\n'
+    elif sole_clearance:
+        index = offset_lines[0]
+        parts = lines[index].split()
+        parts[2] = format(offsets[0][1] + sole_clearance, '.9f').encode('ascii')
+        lines[index] = b'  ' + b' '.join(parts) + b'\n'
     return lines,root_order
 
 

@@ -46,6 +46,8 @@ def prepare_mesh_preview(project, model_path=None, kinds=None):
                  offsets=offsets, neighbors=neighbors, vertex_count=np.array(len(body.v_template)))
         os.replace(temporary, asset)
     from .motion_tools import RESULTS
+    from .camera_alignment import read as read_alignment, apply_smplx
+    alignment=read_alignment(project)
     for kind, (filename, key) in RESULTS.items():
         if kinds is not None and kind not in kinds:
             continue
@@ -60,6 +62,7 @@ def prepare_mesh_preview(project, model_path=None, kinds=None):
             cached=Path(info.get('frames_file',''))
             if (cached.name==str(cached) and (project/cached).is_file() and
                 info.get('version')==MESH_VERSION and
+                info.get('camera_alignment')==alignment and
                 (info.get('source_size'),info.get('source_mtime_ns'))==(source_stat.st_size,source_stat.st_mtime_ns) and
                 (info.get('model_size'),info.get('model_mtime_ns'))==(stat.st_size,stat.st_mtime_ns)):
                 continue
@@ -69,6 +72,7 @@ def prepare_mesh_preview(project, model_path=None, kinds=None):
             import uuid
             target=target.with_name(target.stem+'-'+uuid.uuid4().hex[:12]+'.npy')
         params = torch.load(source, map_location="cpu", weights_only=False)[key]
+        params = apply_smplx(params, body, alignment)
         length = len(params["body_pose"])
         temporary = target.with_suffix(".partial.npy")
         output = np.lib.format.open_memmap(temporary, mode="w+", dtype=np.float32, shape=(length, FRAME_FLOATS))
@@ -105,6 +109,7 @@ def prepare_mesh_preview(project, model_path=None, kinds=None):
         os.replace(temporary,target)
         state = source.stat()
         atomic_json(project / f"{kind}_mesh.json", {"version":MESH_VERSION,"asset":str(asset.resolve()),
+            **({'camera_alignment':alignment} if alignment is not None else {}),
             "frames_file":target.name,
             "frames":length,"source_size":state.st_size,"source_mtime_ns":state.st_mtime_ns,
             "model_size":stat.st_size,"model_mtime_ns":stat.st_mtime_ns,

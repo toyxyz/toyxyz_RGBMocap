@@ -51,6 +51,11 @@ while its runtime and other weights stay separate. See [model download and reuse
 Camera and smoothing changes take effect on **Reconstruct 3D**, not on
 **Apply Correction**. Existing projects retain saved settings.
 
+After reconstruction, use **Adjust Camera** under **Camera** to fix a consistent
+tilt or height error. In a **Find person** scene, the camera and all reconstructed
+people move together. See the
+[manual camera controls and screenshot](../USER_GUIDE.md#adjust-the-camera-and-motion-together).
+
 ## Capture and export
 
 1. Select ExMR and use **File > Open Video**. Trim the **Video** track as needed.
@@ -64,10 +69,16 @@ Camera and smoothing changes take effect on **Reconstruct 3D**, not on
 5. Use **File > Export...** (FBX, BVH or Blender) for the displayed applied source motion, or
    [import and retarget a character](../USER_GUIDE.md#character-retargeting).
 
-Processing uses a 30 fps working clip and preserves the source video. Saved
-results are under the project's `exmr/` folder. Switching models loads that
+The default working clip runs at 30 fps. Select [Original FPS](../USER_GUIDE.md#motion-fps)
+to use a constant source rate up to 120 fps. SimpleVO samples rotation every
+eight working frames and interpolates the rest. Saved results are under the
+project's `exmr/` folder. Switching models loads that
 model's own available results; it does not convert one model's inference into
 another's. **Save Project As** copies saved work to the selected location.
+
+ExMR predicts root velocity from the sequence of body observations. See
+[treadmill and walking-pad motion](../USER_GUIDE.md#treadmill-and-walking-pad-motion)
+for the capture guidance and the FlowHMR examples.
 
 ## Limitations and resources
 
@@ -144,7 +155,10 @@ The viewport Camera switch can show estimated movement for Moving Camera mode.
 Camera rotation comes from the stored SimpleVO track; approximate displacement
 is derived from the ORIGINAL paired world/camera body-root predictions, without
 rerunning inference. Body prediction errors can appear as camera movement.
-Static Camera retains a fixed position. Motion x controls the gizmo/path distance
+When SimpleVO finds too few usable features, it holds the previous camera
+transform for that frame. Long stretches of blurred or featureless footage can
+therefore produce an estimated path that stalls. Static Camera retains a fixed
+position. Motion x controls the gizmo/path distance
 scale (default 1; 0 fixes the center), independently of the video overlay and
 exported animation. A full-video reference take is required for displacement;
 otherwise a notice identifies rotation-only display.
@@ -163,5 +177,7 @@ gizmos. It runs when a camera display is needed and does not rerun motion infere
 or modify original tracking files, camera centers, motion/contact results or
 FBX/BVH animation. Off restores the original saved camera path. Workspace view
 settings preserve the checkbox; verified session results can be reused. No extra
-runtime/models are needed. Progress, accepted counts and time are reported in the
-app/Console/CMD. See [the camera preview guide](../USER_GUIDE.md#saved-cameras-and-camera-preview).
+runtime/models are needed. For portable Blender export, the export dialog's
+**Refine Camera Rotation** option includes this orientation when **Export
+saved camera tracking** is enabled. Progress, accepted counts and time are
+reported in the app Console and CMD window. See [the camera preview guide](../USER_GUIDE.md#saved-cameras-and-camera-preview).

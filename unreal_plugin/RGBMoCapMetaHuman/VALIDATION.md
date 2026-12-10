@@ -1,5 +1,62 @@
 # Verification scope
 
+## 0.6.1 connected-take bake
+
+UE 5.8.4 baked an actual paused 1,675-sample take to the connected MetaHuman
+and Manny skeletons. A separate 100-sample MetaHuman take used saved face
+tracking. Its body and face sequences both reopened with 100 samples at
+30 fps. The Face Skeleton sequence had 216 curves, and RigLogic moved the
+facial bones when it played. With Face off, missing saved expressions or
+a Manny target, the body asset still saved by itself.
+
+A 33.9-second MetaHuman take also played through an actual Level Sequence.
+Setting **Force Custom Mode** on the Face animation section restored eye
+blink and jaw motion in the assembled character. See
+[Bake and Face playback](../../docs/UNREAL_LIVE_LINK.md#bake-a-connected-take).
+
+## 0.5.2 A-pose clavicle rest alignment
+
+UE 5.8.4 evaluated both receivers on the same MetaHuman body reference
+skeleton and 1,675 saved FlowHMR frames. At a representative lowered-arm
+frame, the source clavicles sat about 8 degrees below horizontal. Version
+0.5.1 placed them about 26 degrees below horizontal and moved the shoulder
+joints about 4.3 cm below the A-pose in chest space. Version 0.5.2 recovered
+approximately 8 degrees below horizontal and kept both joints within 0.2 cm
+of their A-pose height in that frame.
+
+A 12-degree one-sided clavicle rotation was preserved on MetaHuman and
+Manny. Lowering the upper arms by 70 degrees in isolation did not move
+either clavicle. Rotating the source root did not change the target's
+chest-relative clavicle angles. A T-pose target produced the same transforms
+before and after the change over 22 test poses.
+
+A separate native solver test used 294 saved GEM-X frames on the same
+MetaHuman asset, Manny and a T-pose target. Native77 clavicle elevations
+matched the source within 0.01 degrees on all three. The SMPL replay and
+controls produced identical transforms after the Native77 change.
+
+## 0.5.1 clavicle rest calibration
+
+The offline measurement used a 495-frame FlowHMR take with a T-pose Mixamo
+target and a 2,267-frame take with an A-pose PMX target. Blender baked both.
+The T-pose result matched the previous chest-relative transfer. The A-pose
+target received about 3.2 degrees of reference lift. In both takes the tested
+pelvis, spine and leg joint positions matched the baseline.
+
+A UE 5.8.4 commandlet compared 248 saved poses on each stock mannequin and
+a T-pose control. The geometry-derived lift was about 7.9 degrees for Manny
+and 7.1 degrees for Quinn. A 12-degree one-sided shrug remained 12 degrees.
+The T-pose control and tested leg channels matched the baseline.
+
+## Prebuilt Windows bundles
+
+Clean app and Unreal projects loaded the paired archives on Epic Games Launcher
+UE 5.6.1 (BuildId 43139311), 5.7.4 (47537391) and 5.8.4 (55116800).
+Sender setup completed its startup handshake. The installed editor received
+the test body's animation, reference pose and face subjects over Live Link.
+UnrealBuildTool did not run during sender setup or the scripted receiver check.
+These checks use synthetic frames. Actor deformation tests are described below.
+
 ## 0.5.0 mannequin and mixed targets
 
 Tested in Unreal Engine 5.7.4 / Win64 with the live app sender and saved

@@ -23,7 +23,7 @@ def finish_update(project,kind,stage):
     pending_path(project,kind,stage).unlink(missing_ok=True)
 
 
-def commit_artifacts(project,kind,source_stat,fps):
+def commit_artifacts(project,kind,source_stat,fps,alignment=None):
     from .motion_tools import RESULTS
     project=Path(project)
     if file_stat(project/RESULTS[kind][0])!=source_stat:
@@ -32,12 +32,16 @@ def commit_artifacts(project,kind,source_stat,fps):
     state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
     if state.get('fps',30)!=fps:raise ValueError('Frame rate changed during export. Run export again.')
     mesh=json.loads((project/f'{kind}_mesh.json').read_text(encoding='utf-8'))
+    from .camera_alignment import read as read_alignment
+    if read_alignment(project)!=alignment or mesh.get('camera_alignment')!=alignment:
+        raise ValueError('Camera alignment changed during export. Prepare Preview again.')
     if [mesh['source_size'],mesh['source_mtime_ns']]!=source_stat:
         raise ValueError('Mesh and exported motion belong to different results.')
     frame_file=mesh['frames_file']
     if Path(frame_file).name!=frame_file:raise ValueError('Invalid mesh frame path')
     outputs=[f'{kind}_joints.npz',f'{kind}_motion.bvh',f'{kind}_mesh.json',frame_file]
     atomic_json(project/f'{kind}_artifacts.json',{'version':1,'source_stat':source_stat,'fps':fps,
+        **({'camera_alignment':alignment} if alignment is not None else {}),
         'model_stat':[mesh['model_size'],mesh['model_mtime_ns']],
         'outputs':{name:file_stat(project/name) for name in outputs}})
     finish_update(project,kind,'export')
@@ -53,11 +57,14 @@ def artifacts_current(project,kind):
         return result_is_current(project, kind, ignore_contacts=True)
     if pending_path(project,kind,'export').exists() or pending_path(project,kind,'correct').exists():return False
     try:
+        from .camera_alignment import read as read_alignment
+        alignment=read_alignment(project)
         receipt=project/f'{kind}_artifacts.json'
         source=project/RESULTS[kind][0]
         if receipt.exists():
             record=json.loads(receipt.read_text(encoding='utf-8'))
             if record.get('version')!=1 or file_stat(source)!=record['source_stat']:return False
+            if record.get('camera_alignment')!=alignment:return False
             state_path=project/'project.json'
             state=json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
             if state.get('fps',30)!=record['fps']:return False
@@ -72,6 +79,7 @@ def artifacts_current(project,kind):
                 model=body_path(project)
             else:model=BY_KEY['smplh' if mesh.get('representation')=='smplh' else 'smplx'].path
             return not model.is_file() or file_stat(model)==record['model_stat']
+        if alignment is not None:return False
         # Existing baked projects remain usable. Their mesh metadata already
         # ties the generation to its source tensor. Version 3 corrections must
         # always finish a new export before they can be displayed or exported.

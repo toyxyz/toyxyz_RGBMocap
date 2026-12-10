@@ -4,8 +4,7 @@ SAM 3.1 is a **Find person** tracker for **ExMR, FlowHMR and GVHMR** on
 Windows. It fills the People list using a text prompt and optional clicks.
 The selected motion model then reconstructs the people you check.
 **Default** remains available and uses the standard person tracker.
-MAMMA, PromptHMR and GEM-X use their own tracking workflows. PEAR uses its
-live detector.
+MAMMA, PromptHMR and GEM-X use their own tracking workflows.
 
 ## Setup
 
@@ -53,10 +52,19 @@ live detector.
 
 ## VRAM use
 
-SAM 3.1 uses more VRAM than the Default YOLOv8x + OSNet tracker. In separate
-single-video SAM 3.1 tracking tests, the `person` prompt used **11.70 to
-14.01 GiB** peak PyTorch-allocated VRAM on clips of 286 to 568 working frames.
-The exact increase over Default has yet to be measured on matching inputs.
+SAM 3.1 keeps the large vision encoder weights in FP16 on the GPU. It reads
+video frames from CPU memory, postprocesses full-resolution masks one frame at
+a time, and evicts each delivered frame from the output cache in both tracking
+directions. Find person saves the person IDs, boxes and scores needed for
+reconstruction. SAM 3.1 uses more VRAM than the Default YOLOv8x + OSNet tracker.
+
+On an RTX 5090, a 180-frame 1920×1080 clip with two marked people tracked in
+both directions used **13.09 GiB** of peak PyTorch-reserved VRAM, down from
+**16.79 GiB** on the same clip before these changes.
+
+Before these optimizations, separate SAM 3.1 tests with the `person` prompt
+used **11.70 to 14.01 GiB** peak PyTorch-allocated VRAM on clips of 286 to 568
+working frames.
 
 In a separate MAMMA experiment with three 14.2-second videos, peak allocation
 during mask generation was **10.68 GiB with SAM 3.1** and **1.77 GiB with

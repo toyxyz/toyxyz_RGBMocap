@@ -24,8 +24,8 @@ class _FastTrackingOOM(RuntimeError):
 
 
 def _fast_vram_estimate(count, width, height, bidirectional):
-    # Heuristic for routing. The bidirectional path retains full-frame masks.
-    # Default peak reservations for 150/443 marked frames were 13.81/18.48 GiB.
+    # Keep conservative routing headroom for tracker history and for the
+    # resolution-dependent mask work buffers used during bidirectional runs.
     frame_bytes = 12 * 1024**2
     if bidirectional:
         frame_bytes += 4 * width * height
@@ -134,7 +134,6 @@ def _track(project, manifest, predictor, digest, prompt, seed, points, emit):
     processed = set()
     if count < 12 or (seed and min(seed, count-seed) < 12):
         predictor.model.batched_grounding_batch_size = 1
-        predictor.model.postprocess_batch_size = 1
     with _discard_on_oom(output), closing(sqlite3.connect(output / 'observations.sqlite')) as db:
         db.execute('CREATE TABLE observations(person INTEGER, frame INTEGER, x1 REAL,y1 REAL,x2 REAL,y2 REAL, score REAL, PRIMARY KEY(person,frame))')
         session = predictor.handle_request(dict(type='start_session', resource_path=str(project / 'input.mp4'),
@@ -155,9 +154,11 @@ def _track(project, manifest, predictor, digest, prompt, seed, points, emit):
                 # The pinned detector uses this untrimmed forward span to
                 # bound its last batch, even if propagation clips it itself.
                 span = count-seed if direction == 'forward' else count
+                # Full propagation only visits each frame once: the reverse
+                # pass starts before the seed. We keep observations in SQLite.
                 requests = predictor.handle_stream_request(dict(type='propagate_in_video', session_id=session,
                     start_frame_index=seed, max_frame_num_to_track=span, propagation_direction=direction,
-                    evict_cached_frame_outputs=len(directions) == 1))
+                    evict_cached_frame_outputs=True))
                 if anchor is not None:
                     # A reverse pass starts one frame before the seed.
                     requests = chain((anchor,), requests)
