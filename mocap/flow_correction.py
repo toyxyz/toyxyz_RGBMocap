@@ -15,7 +15,7 @@ VERSION=1
 def code_identity():
     from .paths import ROOT
     from .resource_cache import code_hash
-    return {name:(code_hash if name=='flow_correction.py' else sha256)(ROOT/'mocap'/name) for name in
+    return {name:(code_hash if name in ('flow_correction.py','correction_settings.py') else sha256)(ROOT/'mocap'/name) for name in
         ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','stay_in_place.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','option_tracks.py','scene_floor.py','body_contacts.py')}
 
 
@@ -120,7 +120,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     model=BY_KEY['smplh'].path;model_stamp=file_stat(model)
     sources={'hmr4d_results.pt':file_stat(project/'hmr4d_results.pt')}
     state=json.loads((project/'project.json').read_text(encoding='utf-8'));fps=float(state['fps'])
-    options=effective_options(project,state)
+    options=effective_options(project,state,kind)
     from .body_contacts import BodyContacts,enabled,finish,options_config,WARNING
     params,geometry,roots,quats,probabilities=motion_geometry(project,body_contacts=enabled(options),
                                                              hands=enabled(options) and options['hand_floor_guard']);n=len(roots)
@@ -207,7 +207,7 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     finally:temporary.unlink(missing_ok=True)
     current=json.loads((project/'project.json').read_text(encoding='utf-8'))
     if (any(file_stat(project/k)!=v for k,v in sources.items()) or file_stat(model)!=model_stamp or
-        contact_revision(project,'initial')!=revision or current['fps']!=fps or effective_options(project,current)!=options
+        contact_revision(project,'initial')!=revision or current['fps']!=fps or effective_options(project,current,kind)!=options
         or not receipt_matches(project,current,shared) or read_alignment(project)!=alignment):
         raise ValueError('Correction inputs changed while processing. Apply Correction again.')
     report.update(source='initial',model_key='smplh',model_stat=model_stamp,options=options,contact_revision=revision,

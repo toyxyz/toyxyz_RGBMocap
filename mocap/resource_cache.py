@@ -55,8 +55,12 @@ CAMERA_ALIGNMENT_COMPAT = {
 # Finger smoothing is opt-in. Smoothed export bones follow the new corrected result.
 FINGER_SMOOTHING_COMPAT = {
     "61a75f5de5cc14b9b2ce36fd8f3c44063ee42a0962a7ad4bf51b4f59f40f0902": "35be7304c000c4ee9eb68b6f8d9538134cd8a40f33583ab4c336c70f056fa6d5",  # worker.py
+    "044a229561dbad3d393d1b1ed4a4ab4cf54d296f3e3638547ba51fba3767379a": "a39b8c258dd5fd9d406664910500a854a66c230914e33afeb4f371a68047845f",  # worker.py on main
     "e7011b3bff42b904a8f4afadbb8bb3d8fb6ce49cdc101cef6d5b355228644981": "bb049095a7188ddc31b5d5ab6133aaefb761c180f8e01c7b7dda36d7fb086c02",  # correction_settings.py
+    "11e4f3b25391a661dc50411f50d509548d08019b39b000a03930ca52834c2a8d": "bb049095a7188ddc31b5d5ab6133aaefb761c180f8e01c7b7dda36d7fb086c02",
     "9dca043851da4059ab6c7026bec94b7ec9518bf4728acbc052d491546613876b": "6293c315aa11ab0bee8481d004bb77e0ffc1d05a193b40b29c2dd342ae511529",  # mixamo_data.py
+    "73cd3c7178d0c1cf514d0f4d10d9a4325095689646df4e404f4a9c79aa931735": "6293c315aa11ab0bee8481d004bb77e0ffc1d05a193b40b29c2dd342ae511529",
+    "b4fe1235ba68a52f03456a90cb27e3aa3419430b52b56aa50f3ffb7d5c652d4d": "987790a15c6fed5870cb73b77e049edcfcf8cad606ac2050bd709d48905df90b",  # flow_correction.py
 }
 
 def code_hash(path):

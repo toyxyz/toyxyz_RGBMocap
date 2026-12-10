@@ -38,6 +38,32 @@ class FingerSmoothingTest(unittest.TestCase):
         span = lambda r: angle(r[:1].repeat(300, 0), r).max()
         self.assertGreater(span(smooth), .9 * span(truth))
 
+    def test_same_filter_duration_at_original_fps(self):
+        gains = []
+        for fps in (24, 30, 60, 120):
+            t = np.arange(fps * 3) / fps
+            pose = np.zeros((len(t), 45))
+            pose[:, 0] = .1 * np.sin(2 * np.pi * 6 * t)
+            middle = slice(fps, 2 * fps)
+            smooth = smooth_rotvecs(pose, fps)
+            gains.append(np.linalg.norm(smooth[middle, 0]) / np.linalg.norm(pose[middle, 0]))
+        np.testing.assert_allclose(gains, gains[1], atol=.005)
+
+    def test_option_is_effective_only_for_supported_corrected_fingers(self):
+        options = {'finger_smoothing': True}
+        for model, result, expected in (
+                ('exmr', 'corrected_initial', True),
+                ('mamma', 'corrected_initial', True),
+                ('gvhmr', 'corrected_handflow_footmr_refined', True),
+                ('gvhmr', 'corrected_initial', False),
+                ('exmr', 'initial', False),
+                ('flowhmr', 'corrected_initial', False),
+                ('gemx', 'corrected_initial', False),
+                ('prompthmr', 'corrected_initial', False),
+                ('vidihand2', 'initial', False)):
+            with self.subTest(model=model, result=result):
+                self.assertEqual(correction_options(options, model=model, result=result)['finger_smoothing'], expected)
+
     def test_rotations_near_half_turn_do_not_average_to_garbage(self):
         flip = np.tile([np.pi - 1e-3, 0, 0], (20, 15))
         flip[1::2] = np.tile([-(np.pi - 1e-3), 0, 0], 15)  # same rotation, opposite quaternion hemisphere

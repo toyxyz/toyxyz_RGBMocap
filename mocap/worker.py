@@ -113,7 +113,10 @@ def fingerprint(stage, project, result="auto", _worker_hash=None, _legacy_routin
     if stage=='correct':
         state=json.loads((project/'project.json').read_text(encoding='utf-8'))
         # Finger smoothing is read only by export bones; off keeps the earlier identity.
-        identity['options']={k:v for k,v in state.get('correction',{}).items() if k!='finger_smoothing' or v}
+        from .correction_settings import supports_finger_smoothing
+        model = state.get('pipeline', {}).get('model', 'gvhmr')
+        identity['options']={k:v for k,v in state.get('correction',{}).items()
+                             if k!='finger_smoothing' or (v and supports_finger_smoothing(model, selected))}
         identity['fps']=state.get('fps',30)
         from .foot_contacts import contact_revision
         identity['contact_edits']={base_result(kind):contact_revision(project,base_result(kind)) for kind in result_sources(selected) if kind.startswith('corrected_')}

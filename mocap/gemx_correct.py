@@ -53,7 +53,8 @@ def selected(project, ignore_contacts=False, ignore_options=False):
         if (record['version'] != 1 or not re.fullmatch('[0-9a-f]{32}', generation)
                 or folder.resolve() != folder
                 or not current(project) or record['source'] != file_stat(project / RECEIPT)
-                or (not ignore_options and correction_options(record['options']) != correction_options(manifest(project).get('correction')))
+                or (not ignore_options and correction_options(record['options'], model='gemx')
+                    != correction_options(manifest(project).get('correction'), model='gemx'))
                 or (not ignore_contacts and record['revision'] != contact_revision(project, 'initial'))
                 or set(record['outputs']) != {POSE, MESH}
                 or any(file_stat(folder / name) != stamp for name, stamp in record['outputs'].items())):
@@ -177,7 +178,7 @@ def run(project, cfg, emit):
     if not current(project):
         raise ValueError('The original SOMA result is unavailable.')
     state = manifest(project)
-    options = correction_options(state.get('correction'))
+    options = correction_options(state.get('correction'), model='gemx')
     stamp = file_stat(project / RECEIPT)
     revision = contact_revision(project, 'initial')
     n = state['frames']
@@ -259,7 +260,7 @@ def run(project, cfg, emit):
             finally:
                 corrected._mmap.close()
         if (not current(project) or file_stat(project / RECEIPT) != stamp or contact_revision(project, 'initial') != revision
-                or correction_options(manifest(project).get('correction')) != options):
+                or correction_options(manifest(project).get('correction'), model='gemx') != options):
             raise ValueError('Correction inputs changed while processing. Apply Correction again.')
         previous = selected(project, ignore_contacts=True, ignore_options=True)
         predecessor = previous[0].name if previous else None

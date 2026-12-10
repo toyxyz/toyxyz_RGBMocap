@@ -61,7 +61,8 @@ def correction_reason(project, kind):
     try:
         state=json.loads((project/'project.json').read_text(encoding='utf-8'))
         report=json.loads(path.read_text(encoding='utf-8'))
-        if correction_options(report.get('options',{}))!=effective_options(project,state):
+        model = state.get('pipeline', {}).get('model', 'gvhmr')
+        if correction_options(report.get('options',{}), model=model, result=kind)!=effective_options(project,state,kind):
             return 'The saved motion was corrected with different correction or floor settings.'
         if not receipt_matches(project,state,report.get('shared_floor')):
             return 'The saved correction uses an older shared scene floor or camera placement.'

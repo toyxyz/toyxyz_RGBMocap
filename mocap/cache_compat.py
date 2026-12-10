@@ -30,9 +30,10 @@ COMPATIBLE_CODE = {
     'source_bvh.py': {'8a46d9ba006cc897315e0229ea2fb4bf87fdb26bf549429836d1ed25d1f45578': '32b4a9e017196efe67d538aa38670921d134d5a088ce4a0f7af5e2c3ec7afc21'},
     'source_surface.py': {'2dc605a8d8381e11439200ed3885ab3d7208e76790c394ecd693b16963bab0fc': 'fbe6b1dd944e63b337d683a738e9a5a5be7e14a4c48718dde0820f1d37e7dfbb'},
     'mixamo_data.py': {
-        'a6d8e9a4dfd89d9b4f9103b23be2ad558e55e1831094954a6e2a03cb0f62940a': '9dca043851da4059ab6c7026bec94b7ec9518bf4728acbc052d491546613876b',
+        'a6d8e9a4dfd89d9b4f9103b23be2ad558e55e1831094954a6e2a03cb0f62940a': '73cd3c7178d0c1cf514d0f4d10d9a4325095689646df4e404f4a9c79aa931735',
         # Opt-in finger smoothing; with it off the export math is unchanged.
-        '6293c315aa11ab0bee8481d004bb77e0ffc1d05a193b40b29c2dd342ae511529': '9dca043851da4059ab6c7026bec94b7ec9518bf4728acbc052d491546613876b',
+        '6293c315aa11ab0bee8481d004bb77e0ffc1d05a193b40b29c2dd342ae511529': '73cd3c7178d0c1cf514d0f4d10d9a4325095689646df4e404f4a9c79aa931735',
+        '9dca043851da4059ab6c7026bec94b7ec9518bf4728acbc052d491546613876b': '73cd3c7178d0c1cf514d0f4d10d9a4325095689646df4e404f4a9c79aa931735',
         # Project relocation changes path resolution only; fitting is unchanged.
         'e256fdca2b356c1002d011f85942529e6af16d84631985d9b303c3c938196eb6': 'fa10d8fbd61e8a6946038491abe23409ee34ffda0efbe0d5a093275de44dbd40',
         '92e16a81406a5ea8a9453db53a3dbc38eb8869e0b8ac294704d0f1252c510be5': '707e3e2e86c55aa5f468b0801ce02af637dbafec0fc0638f5c3771cadda42549',
@@ -46,7 +47,10 @@ COMPATIBLE_CODE = {
         # 45-D hand fields, so their complete body/finger math is unchanged.
         'e83ef02aedfdf09fafa6bbb4d4d318fb6d3206ddb42325fc36ab8fa5b84ec659': '707e3e2e86c55aa5f468b0801ce02af637dbafec0fc0638f5c3771cadda42549',
     },
-    'correction_settings.py': {'bb049095a7188ddc31b5d5ab6133aaefb761c180f8e01c7b7dda36d7fb086c02': 'e7011b3bff42b904a8f4afadbb8bb3d8fb6ce49cdc101cef6d5b355228644981'},
+    'correction_settings.py': {
+        'bb049095a7188ddc31b5d5ab6133aaefb761c180f8e01c7b7dda36d7fb086c02': '11e4f3b25391a661dc50411f50d509548d08019b39b000a03930ca52834c2a8d',
+        'e7011b3bff42b904a8f4afadbb8bb3d8fb6ce49cdc101cef6d5b355228644981': '11e4f3b25391a661dc50411f50d509548d08019b39b000a03930ca52834c2a8d',
+    },
 }
 
 
@@ -61,6 +65,9 @@ def code_stats_current(record):
     if not stamps:return False
     for name,old_stat in stamps.items():
         if '/' in name or '\\' in name:return False
+        # The first smoothing release listed this dependency even when disabled.
+        if name == 'finger_smoothing.py' and not (record.get('correction') or {}).get('finger_smoothing_sigma_frames'):
+            continue
         path=ROOT/'mocap'/name
         try:
             stamp=file_stat(path)

@@ -8,10 +8,13 @@ from .result_artifacts import file_stat
 from .storage import atomic_json
 
 
-def code_identity():
+def code_identity(*, smoothed=False):
     from .paths import ROOT
     from .storage import sha256
-    return {name:sha256(ROOT/'mocap'/name) for name in ('mixamo_rig.py','mixamo_data.py','bvh_bind.py','source_pose_fit.py','rig_mesh.py','correction.py','correction_settings.py','anatomical_ik.py','hand_pose.py','source_animation.py','source_bvh.py','surface_roll.py','surface_landmarks.py','source_surface.py','fbx_bind.py','finger_smoothing.py')}
+    names = ('mixamo_rig.py','mixamo_data.py','bvh_bind.py','source_pose_fit.py','rig_mesh.py','correction.py','correction_settings.py','anatomical_ik.py','hand_pose.py','source_animation.py','source_bvh.py','surface_roll.py','surface_landmarks.py','source_surface.py','fbx_bind.py')
+    if smoothed:
+        names += ('finger_smoothing.py',)
+    return {name: sha256(ROOT/'mocap'/name) for name in names}
 
 
 def current(project,kind):
@@ -110,6 +113,7 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
     if body is None:
         body = smplx.SMPLX(str(model), gender='neutral', num_pca_comps=12, flat_hand_mean=False, batch_size=1).eval()
     state = json.loads((project / 'project.json').read_text(encoding='utf-8')) if (project / 'project.json').exists() else {}
+    model_key = state.get('pipeline', {}).get('model', 'gvhmr')
     fps = float(state.get('fps', 30))
     from .camera_alignment import read as read_alignment, apply_smplx
     alignment=read_alignment(project)
@@ -235,10 +239,13 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
                 sources[report_source.name] = file_stat(report_source)
                 sources[contact_file.name] = file_stat(contact_file)
                 report = dict(source_correction_applied_once=True, second_target_correction=False, floor=saved['floor'], preset=saved.get('preset', 'normal'), source_warning=saved.get('warning', ''), policy='Fit selected corrected source directly; never correct target a second time')
-                if saved.get('options', {}).get('finger_smoothing'):
-                    from .finger_smoothing import smoothed_hands, SIGMA
-                    finger_params = smoothed_hands(params, body)
-                    report['finger_smoothing_sigma_frames'] = SIGMA
+                from .correction_settings import supports_finger_smoothing
+                if (saved.get('options', {}).get('finger_smoothing') and supports_finger_smoothing(model_key, kind)
+                        and all(field in params and params[field].shape == (n, 45)
+                                for field in ('left_hand_pose', 'right_hand_pose'))):
+                    from .finger_smoothing import smoothed_hands, SIGMA_SECONDS
+                    finger_params = smoothed_hands(params, body, fps)
+                    report['finger_smoothing_sigma_frames'] = SIGMA_SECONDS * fps
             local_all = np.empty((n, 52, 3, 3), np.float32)
             for first in range(0, n, 128):
                 end = min(n, first + 128)
@@ -368,9 +375,9 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
             if float(latest.get('fps', 30)) != fps:
                 raise ValueError('Frame rate changed while preparing export bones. Retry.')
             from .paths import ROOT
-            identity=code_identity()
+            identity=code_identity(smoothed=finger_params is not params)
             payload = dict(version=VERSION,kind=kind,frames=n,fps=fps,names=rig['names'],sources=sources,**files,
-                representation='smplx',source_model=state.get('pipeline',{}).get('model','gvhmr'),
+                representation='smplx',source_model=model_key,
                 model_path=str(model),model_stat=model_stamp,code=identity,
                 code_stats={name:file_stat(ROOT/'mocap'/name) for name in identity},
                 correction=report,source_fit=fit_summary,selected_source_fit=selected_summary,

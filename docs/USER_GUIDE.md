@@ -1218,12 +1218,13 @@ existing anchors, including when one lock spans the start of the interval.
 The temporal solve can still make small pose adjustments before the interval.
 
 Use **Finger Smoothing** when tracked fingers jitter, as in fast dance footage.
-It applies a 1.5-frame Gaussian to each finger rotation of the corrected result
-when the export skeleton is prepared, so the skeleton preview, FBX and BVH
-exports and **Export Character...** all use the smoothed fingers. The SMPL-X
-mesh and the saved correction keep the tracked values. It applies to SMPL-X
-results with tracked fingers, such as ExMR or GVHMR with HandFlow; FlowHMR and
-GEM-X exports are unchanged. On a dance clip retargeted to a VRoid character,
+It is available for corrected ExMR, MAMMA and GVHMR with HandFlow. **Apply
+Correction** prepares the export skeleton with a Gaussian filter over each
+finger rotation. Its standard deviation is 50 ms, equivalent to 1.5 frames
+at 30 fps, so **Original FPS** uses the same filter duration. The skeleton
+preview, FBX and BVH exports and **Export Character...** use the smoothed
+fingers. The SMPL-X mesh and saved correction retain the tracked values.
+On a dance clip retargeted to a VRoid character,
 finger jitter fell by about 40% while the finger range stayed within a few
 degrees.
 

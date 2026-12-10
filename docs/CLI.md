@@ -179,8 +179,10 @@ Camera centers, body motion, and the source camera files stay unchanged.
   root correction on `reconstruct` or `correct`. It defaults off, requires
   `--foot-lock`, and uses automatic foot intervals and saved timing edits.
 - `--finger-smoothing` and `--no-finger-smoothing` set Finger Smoothing on
-  `reconstruct` or `correct`. It defaults off. The export skeleton then smooths
-  tracked SMPL-X finger rotations of the corrected result over time.
+  `reconstruct` or `correct`. It defaults off and is available for corrected
+  ExMR, MAMMA and GVHMR with HandFlow. The export skeleton smooths tracked
+  SMPL-X finger rotations with a 50 ms Gaussian standard deviation at any
+  motion frame rate.
 - Use `prepare-preview` to rebuild an older FBX/source reference from existing motion.
 - Use `stream --target blender` with the Blender receiver. `--port` overrides
   the Blender port. The receiver can request a bake of the saved take. Use

@@ -715,6 +715,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.viewport_fps_label.setText(f"Motion {motion_fps:g} fps" if motion_fps else "")
         self.viewport_fps_label.setVisible(bool(motion_fps))
         tool = MOTION_TOOLS[self.model_choice.currentData()]
+        from .correction_settings import supports_finger_smoothing
+        smoothing_supported = supports_finger_smoothing(tool.key, self.selected_result(True))
+        self.finger_smoothing.setVisible(smoothing_supported)
+        self.finger_smoothing.setEnabled(smoothing_supported and self.motion_correction.isChecked() and not self.busy)
         self.compute_mode.setEnabled(not self.busy)
         self.resource_safety.setEnabled(not self.busy)
         stages = tool.stages(self.htd_refine.isChecked(), self.footmr_refine.isChecked(), handflow=self.handflow_refine.isChecked())
@@ -882,9 +886,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.mamma_mode_changed(previous,tool.key)
         self.update_readiness()
 
-    def selected_result(self, correction=None):
-        if self.model_choice.currentData()=="vidihand2":return "initial"
-        gvhmr=self.model_choice.currentData()=='gvhmr'
+    def selected_result(self, correction=None, *, model=None):
+        model = model or self.model_choice.currentData()
+        if model=="vidihand2":return "initial"
+        gvhmr=model=='gvhmr'
         return result_kind(gvhmr and self.htd_refine.isChecked(),gvhmr and self.footmr_refine.isChecked(),
             self.motion_correction.isChecked() if correction is None else correction,
             handflow=gvhmr and self.handflow_refine.isChecked())
@@ -1478,11 +1483,14 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
 
     def selected_correction_options(self):
         from .correction_settings import correction_options
+        # A workspace switch can save the previous model after the combo box changes.
+        model = getattr(self, '_selected_tool', None) or self.model_choice.currentData()
         return correction_options({'auto_floor':self.auto_floor.isChecked(),'floor':self.floor_height.value(),
                                    'mode':self.correction_mode.currentData(),'foot_lock':self.foot_lock.isChecked(),'hand_lock':self.hand_lock.isChecked(),'body_contact':self.body_contact.isChecked(),
                                    'hand_floor_guard':self.hand_floor_guard.isChecked(),'knee_pin':self.knee_pin.isChecked(),
                                    'stay_in_place':self.stay_in_place.isChecked(),'finger_smoothing':self.finger_smoothing.isChecked(),
-                                   'preset':self.correction_preset.currentData(),'pelvis_offset':self.pelvis_offset.value()})
+                                   'preset':self.correction_preset.currentData(),'pelvis_offset':self.pelvis_offset.value()},
+                                  model=model, result=self.selected_result(True, model=model))
 
     def option_rows_enabled(self):
         """One flag per row of the timeline's Options group: its option is on with everything it needs."""

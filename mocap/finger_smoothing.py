@@ -1,11 +1,11 @@
 """Optional temporal smoothing of 45-D SMPL-X finger poses for export bones."""
 import numpy as np
 
-SIGMA = 1.5  # frames: removes frame-to-frame finger jitter and keeps the finger range
-RADIUS = 6  # frames of Gaussian support
+SIGMA_SECONDS = 0.05  # 1.5 frames on the standard 30 fps timeline.
+TRUNCATE = 4.0
 
 
-def smooth_rotvecs(full):
+def smooth_rotvecs(full, fps=30):
     """Gaussian-smooth (frames, 45) axis-angle finger rotations as sign-aligned quaternions."""
     from scipy.ndimage import gaussian_filter1d
     from scipy.spatial.transform import Rotation
@@ -14,11 +14,11 @@ def smooth_rotvecs(full):
     flips = np.sign(np.sum(q[1:] * q[:-1], -1))
     flips[flips == 0] = 1
     q[1:] *= np.cumprod(flips, 0)[..., None]  # one hemisphere per joint before averaging
-    q = gaussian_filter1d(q, SIGMA, axis=0, mode='nearest', truncate=RADIUS / SIGMA)
+    q = gaussian_filter1d(q, SIGMA_SECONDS * fps, axis=0, mode='nearest', truncate=TRUNCATE)
     return Rotation.from_quat(q.reshape(-1, 4)).as_rotvec().reshape(full.shape)
 
 
-def smoothed_hands(params, body):
+def smoothed_hands(params, body, fps=30):
     """Copy of params whose 45-D hand poses are smoothed over the whole take."""
     import torch
     bm = getattr(body, 'bm', body)
@@ -29,5 +29,5 @@ def smoothed_hands(params, body):
             continue
         value = params[field].detach().cpu().numpy().astype(np.float64)
         mean = getattr(bm, side + '_hand_mean').detach().cpu().numpy().astype(np.float64)
-        out[field] = torch.as_tensor(smooth_rotvecs(value + mean) - mean, dtype=params[field].dtype)
+        out[field] = torch.as_tensor(smooth_rotvecs(value + mean, fps) - mean, dtype=params[field].dtype)
     return out

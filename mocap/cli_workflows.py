@@ -10,7 +10,7 @@ import uuid
 from . import project_workspace as workspace
 from .cli_runner import WorkerError, run_process, run_worker
 from .compute_policy import MODES as COMPUTE_MODES
-from .correction_settings import MODES, PRESETS, correction_options, effective_options
+from .correction_settings import MODES, PRESETS, correction_options, effective_options, supports_finger_smoothing
 from .exmr_options import options as exmr_options
 from .local_choices import saved
 from .motion_tools import MOTION_TOOLS, RESULTS, base_result, has_handflow, result_is_current, result_kind, result_options, selected_export
@@ -122,7 +122,7 @@ def requested_workspace(path, video, model):
     return root, settings, float(record.get('time_offset', 0.))
 
 
-def chosen_settings(args, state=None, base_correction=None):
+def chosen_settings(args, state=None, base_correction=None, *, result=None):
     defaults = saved('default_settings')
     defaults = defaults if isinstance(defaults, dict) else {}
     panels = {key: defaults[key] if isinstance(defaults.get(key), dict) else {}
@@ -153,7 +153,11 @@ def chosen_settings(args, state=None, base_correction=None):
     elif args.auto_floor:
         correction['auto_floor'] = True
     compute = args.compute or state.get('processing_options', {}).get('resource_mode') or panels['processing_options'].get('resource_mode')
-    return exmr_options(exmr), correction_options(correction), compute if compute in COMPUTE_MODES else 'auto'
+    model = args.model if result is not None else None
+    if model is not None and getattr(args, 'finger_smoothing', None) is True and not supports_finger_smoothing(model, result):
+        raise ValueError('--finger-smoothing requires corrected ExMR, MAMMA or GVHMR with HandFlow motion.')
+    return (exmr_options(exmr), correction_options(correction, model=model, result=result),
+            compute if compute in COMPUTE_MODES else 'auto')
 
 
 def environment(compute, settings=None, flow=None):
@@ -292,11 +296,10 @@ def reconstruct(args, report):
                 not 0<=x<1 or not 0<=y<1 for x,y in points):
             raise ValueError('Choose a SAM 3.1 marker frame inside the trim and up to 16 normalized points.')
         people_options = sam31_arguments(prompt, anchor, points)
-    exmr, correction, compute = chosen_settings(args, settings)
     corrected = args.correction if args.correction is not None else (settings or {}).get('pipeline', {}).get('result', 'corrected_initial').startswith('corrected_')
-    kind = result_kind(correction=corrected)
     interpolation = args.rife if args.rife is not None else bool((settings or {}).get('interpolation'))
     stages, kind, flow = stage_settings(args, settings or {}, corrected)
+    exmr, correction, compute = chosen_settings(args, settings, result=kind)
     discovery = ['people' if args.tracker == 'default' else 'sam31_people'] if args.find_person else []
     if args.find_only:
         stages = []
@@ -478,7 +481,7 @@ def correct(args, report):
         base = state.get('correction')
         if group is not None and read_config(root) is not None:
             base = effective_options(path, state)
-        _, options, mode = chosen_settings(args, state, base)
+        _, options, mode = chosen_settings(args, state, base, result=result)
         if compute is None:
             compute = mode
         state['correction'] = options

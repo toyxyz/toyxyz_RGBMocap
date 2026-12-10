@@ -22,7 +22,15 @@ MODE_HELP = ('Flat Ground uses one correction floor. Multi Level keeps source el
              'Use for stairs, slopes and climbing. It preserves inferred distal rotations and does not reconstruct terrain. Overhead hand contacts require manual timing.')
 
 
-def correction_options(options=None):
+def supports_finger_smoothing(model, result):
+    from .motion_tools import has_handflow
+
+    return result.startswith('corrected_') and (
+        model in ('exmr', 'mamma') or (model == 'gvhmr' and has_handflow(result))
+    )
+
+
+def correction_options(options=None, *, model=None, result='corrected_initial'):
     import math
     options = options or {}
     mode=options.get('mode','flat')
@@ -41,12 +49,14 @@ def correction_options(options=None):
             'body_contact':bool(options.get('body_contact',False)),'hand_floor_guard':bool(options.get('hand_floor_guard',False)),
             'knee_pin':bool(options.get('knee_pin',False)),
             'stay_in_place':bool(options.get('stay_in_place',False)),
-            'finger_smoothing':bool(options.get('finger_smoothing',False))}
+            'finger_smoothing':bool(options.get('finger_smoothing',False)) and
+            (model is None or supports_finger_smoothing(model, result))}
 
 
-def effective_options(project,state):
+def effective_options(project,state,result=None):
     """Per-actor locking preset, but a people group's floor is authoritative."""
-    options=correction_options(state.get('correction',{}))
+    model = state.get('pipeline', {}).get('model', 'gvhmr') if result is not None else None
+    options=correction_options(state.get('correction',{}), model=model, result=result)
     from .scene_floor import scene_root,read_config
     root=scene_root(project,state)
     shared=read_config(root) if root is not None else None
