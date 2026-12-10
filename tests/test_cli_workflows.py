@@ -31,7 +31,7 @@ class SharedWorkflowTests(unittest.TestCase):
         self.assertEqual(jobs[0], ('prepare', ['--video', 'video.mp4', '--start', '0.0', '--end', '3.0',
                          '--motion-tool', 'exmr', '--result', 'corrected_initial', '--floor', '0.2',
                          '--correction-preset', 'normal', '--correction-mode', 'flat', '--foot-lock', '1',
-                         '--hand-lock', '0', '--body-contact', '0', '--hand-floor-guard', '0', '--knee-pin', '0', '--stay-in-place', '0',
+                         '--hand-lock', '0', '--body-contact', '0', '--hand-floor-guard', '0', '--knee-pin', '0', '--stay-in-place', '0', '--finger-smoothing', '0',
                          '--pelvis-offset', '0.0']))
         stage, _, jobs = next_job(jobs[1:], 'take')
         self.assertEqual(stage, 'track')

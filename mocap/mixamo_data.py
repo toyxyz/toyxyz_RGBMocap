@@ -11,7 +11,7 @@ from .storage import atomic_json
 def code_identity():
     from .paths import ROOT
     from .storage import sha256
-    return {name:sha256(ROOT/'mocap'/name) for name in ('mixamo_rig.py','mixamo_data.py','bvh_bind.py','source_pose_fit.py','rig_mesh.py','correction.py','correction_settings.py','anatomical_ik.py','hand_pose.py','source_animation.py','source_bvh.py','surface_roll.py','surface_landmarks.py','source_surface.py','fbx_bind.py')}
+    return {name:sha256(ROOT/'mocap'/name) for name in ('mixamo_rig.py','mixamo_data.py','bvh_bind.py','source_pose_fit.py','rig_mesh.py','correction.py','correction_settings.py','anatomical_ik.py','hand_pose.py','source_animation.py','source_bvh.py','surface_roll.py','surface_landmarks.py','source_surface.py','fbx_bind.py','finger_smoothing.py')}
 
 
 def current(project,kind):
@@ -227,6 +227,7 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
                 roots[first:end] = root
                 quats[first:end] = Rotation.from_matrix(local[:, :22].reshape(-1, 3, 3)).as_quat().reshape(-1, 22, 4)[..., [3, 0, 1, 2]]
             report = {}
+            finger_params = params
             if kind.startswith('corrected_'):
                 report_source = project / (kind + '_correction.json')
                 contact_file = project / (kind + '_contacts.npz')
@@ -234,13 +235,17 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
                 sources[report_source.name] = file_stat(report_source)
                 sources[contact_file.name] = file_stat(contact_file)
                 report = dict(source_correction_applied_once=True, second_target_correction=False, floor=saved['floor'], preset=saved.get('preset', 'normal'), source_warning=saved.get('warning', ''), policy='Fit selected corrected source directly; never correct target a second time')
+                if saved.get('options', {}).get('finger_smoothing'):
+                    from .finger_smoothing import smoothed_hands, SIGMA
+                    finger_params = smoothed_hands(params, body)
+                    report['finger_smoothing_sigma_frames'] = SIGMA
             local_all = np.empty((n, 52, 3, 3), np.float32)
             for first in range(0, n, 128):
                 end = min(n, first + 128)
                 local = np.tile(np.eye(3), (end - first, 52, 1, 1))
                 local[:, :22] = Rotation.from_quat(quats[first:end, ..., [1, 2, 3, 0]].reshape(-1, 4)).as_matrix().reshape(-1, 22, 3, 3)
                 from .hand_pose import apply_fingers
-                apply_fingers(local,params,body,display_binding,first,end)
+                apply_fingers(local,finger_params,body,display_binding,first,end)
                 (positions, world) = fk(rig, roots[first:end], local)
                 fit_errors[first:end] = np.linalg.norm(positions[:, :22] - reference_out[first:end], axis=-1)
                 orthogonality_error = max(orthogonality_error, float(np.abs(world.transpose(0, 1, 3, 2) @ world - np.eye(3)).max()))

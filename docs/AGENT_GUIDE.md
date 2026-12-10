@@ -569,6 +569,13 @@ after the upper-body clearance.
   selected intervals. Frames that worsen sampled knee/shin floor penetration or
   turn the local ankle more than 25 degrees keep their incoming pose. The
   report adds `pin_segments` and `pin_*` statistics.
+- Finger Smoothing: a correction option that no correction solver reads.
+  `mixamo_data.prepare` reads it from the corrected report and passes
+  `finger_smoothing.smoothed_hands` to `apply_fingers`: a 1.5-frame Gaussian on
+  sign-aligned quaternions of the full 45-D hand rotations, before the neutral
+  frame transport. The correction output, mesh and HandFlow results are
+  untouched. Off, the correct-stage identity drops the key, and
+  `FINGER_SMOOTHING_COMPAT` plus `cache_compat` entries keep existing caches.
 
 Stay in Place and Hand Floor Guard can be limited to frame ranges. Their
 tracks, `stay_in_place` and `hand_floor_guard`, are saved in the same contact
