@@ -118,10 +118,12 @@ def publish(job,emit):
             state=dict(common,frames=end-first,start=job['start']+first/fps,end=job['start']+end/fps,
                 timeline=dict(start=job['start']+first/fps,step=1/fps,frames=end-first),people_root=os.path.relpath(group,project),
                 person_id=number,person_frames=[first,end],workspace_root=os.path.relpath(root,project))
-            native=dict(raw=file_stat(work/'results.pkl'),range=[first,end],track_id=str(track_id),body=file_stat(BY_KEY['smplx'].path),adapter=sha256(Path(__file__)),hand_pose_policy=hands)
+            # Receipt of the native PromptHMR source. Kept apart from the boolean `native` (Original FPS mode),
+            # which the input-clip branch below still needs.
+            source_stamp=dict(raw=file_stat(work/'results.pkl'),range=[first,end],track_id=str(track_id),body=file_stat(BY_KEY['smplx'].path),adapter=sha256(Path(__file__)),hand_pose_policy=hands)
             receipt=project/'prompthmr_source.json';reuse=False
             try:
-                old=json.loads(receipt.read_text(encoding='utf8'));reuse=old['native']==native and old['output']==file_stat(project/'hmr4d_results.pt')
+                old=json.loads(receipt.read_text(encoding='utf8'));reuse=old['native']==source_stamp and old['output']==file_stat(project/'hmr4d_results.pt')
             except (OSError,ValueError,KeyError):pass
             atomic_json(project/'project.json',state)
             if not reuse:
@@ -135,7 +137,7 @@ def publish(job,emit):
                 if logits.shape!=(len(frames),6) or not np.isfinite(logits).all():raise ValueError('Missing or invalid native PromptHMR contact confidence.')
                 save_tensor(dict(smpl_params_global=params,smpl_params_incam=incam,
                     net_outputs=dict(static_conf_logits=torch.from_numpy(logits[positions].copy())[None]),source_model='prompthmr',hand_pose_policy=hands),project/'hmr4d_results.pt')
-                atomic_json(receipt,dict(version=1,native=native,output=file_stat(project/'hmr4d_results.pt')))
+                atomic_json(receipt,dict(version=1,native=source_stamp,output=file_stat(project/'hmr4d_results.pt')))
             if not (project/'input.mp4').exists():
                 if first==0 and end==n:media_link(group/'input.mp4',project/'input.mp4')
                 elif native:
