@@ -45,6 +45,10 @@ def command(root,stage,args=(),*,frozen):
     if not python.is_file(): raise RuntimeError(key+' development runtime is missing. Prepare its pinned environment.')
     return [str(python),'-X','utf8','-m','mocap.worker_progress',stage,*map(str,args)]
 
+def _version_matches(name,installed,pinned):
+    """Accept the pinned version, or Setup_IntelArc.cmd's same torch release built for Intel GPUs."""
+    return installed==pinned or (name=='torch' and pinned.endswith('+cu128') and installed==pinned[:-len('+cu128')]+'+xpu')
+
 def activate(root,key,base_root=None):
     """Validate effective imports before loading model or CUDA modules."""
     import importlib.metadata as metadata
@@ -65,9 +69,14 @@ def activate(root,key,base_root=None):
     paths={}
     for name,version in spec['packages'].items():
         dist=metadata.distribution(name);module=importlib.util.find_spec(name)
-        if dist.version!=version or module is None or not module.origin:
+        if not _version_matches(name,dist.version,version) or module is None or not module.origin:
             raise RuntimeError('Incompatible '+name+' in '+key+'. Run Setup to repair it.')
         actual=Path(module.origin).resolve();expected=overlay if name in own else site
         if not actual.is_relative_to(expected.resolve()): raise RuntimeError('Unexpected '+name+' import path in '+key+': '+str(actual))
         paths[name]=str(actual)
+    if 'torch' in paths and metadata.version('torch').endswith('+xpu'):
+        # Intel Arc runtime from Setup_IntelArc.cmd: run the CUDA-written code on XPU.
+        try:from . import xpu_compat
+        except ImportError:pass  # standalone installer copy of this module
+        else:xpu_compat.install()
     return dict(profile=key,python=str(python),packages=spec['packages'],imports=paths)
