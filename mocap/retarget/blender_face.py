@@ -11,15 +11,28 @@ def key_name(name):
     return name.rsplit('.', 1)[-1].lower()
 
 
-def bake_face(objects, path, start, end, report):
-    import bpy
-
+def read_face_track(path, frames):
     with np.load(io_path(path), allow_pickle=False) as data:
         channels, weights = data['channels'].tolist(), data['weights']
-    if weights.shape != (end - start + 1, len(channels)) or not np.isfinite(weights).all():
+    if not 1 <= len(channels) <= 52 or weights.shape != (frames, len(channels)) or not np.isfinite(weights).all():
         raise ValueError('Face tracking must contain finite weights for every frame of the character take.')
-    weights = np.clip(weights, 0., 1.)
-    wanted = {name.lower(): i for i, name in enumerate(channels)}
+    return channels, np.clip(weights, 0., 1.).astype(np.float32, copy=False)
+
+
+def face_track(objects, path, frames, *, pmx=False):
+    channels, weights = read_face_track(path, frames)
+    if pmx:
+        from .pmx_face import remap, vertex_morph_names
+        channels, weights = remap(channels, weights, vertex_morph_names(objects))
+        return channels, weights, str
+    return channels, weights, key_name
+
+
+def bake_face(objects, path, start, end, report, *, pmx=False, allow_empty=False):
+    import bpy
+
+    channels, weights, match_name = face_track(objects, path, end - start + 1, pmx=pmx)
+    wanted = {match_name(name): i for i, name in enumerate(channels)}
     keys = np.zeros((len(weights), 2), dtype=np.float32)
     keys[:, 0] = np.arange(start, start + len(weights), dtype=np.float32)
     matched = set()
@@ -30,8 +43,8 @@ def bake_face(objects, path, start, end, report):
         shapes = obj.data.shape_keys if obj.type == 'MESH' else None
         if shapes is None:
             continue
-        found = [(block, wanted[key_name(block.name)]) for block in shapes.key_blocks[1:]
-                 if key_name(block.name) in wanted]
+        found = [(block, wanted[match_name(block.name)]) for block in shapes.key_blocks[1:]
+                 if match_name(block.name) in wanted]
         if not found:
             continue
         if not shapes.use_relative:
@@ -75,8 +88,9 @@ def bake_face(objects, path, start, end, report):
             if np.ptp(weights[:, channel]) > 1e-6:
                 animated[block.name] += 1
         report(f'Face: keyed {len(found)} shape keys on {obj.name}')
-    if not matched:
-        raise ValueError('The character has no shape keys named after ARKit face channels.')
+    if not matched and not allow_empty:
+        raise ValueError('The character has no supported PMX facial morphs.' if pmx
+                         else 'The character has no shape keys named after ARKit face channels.')
     missing = sorted(set(channels) - matched - {'tongueOut'})
     if missing:
         report(f'Face: no shape key for {len(missing)} channels ({", ".join(missing[:6])}{"..." if len(missing) > 6 else ""})')

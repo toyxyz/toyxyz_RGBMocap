@@ -138,7 +138,7 @@ Camera centers, body motion, and the source camera files stay unchanged.
 .\RGBMoCapCLI.cmd face neutral "D:\projects\walk" --model flowhmr --person 1 --frame 5
 .\RGBMoCapCLI.cmd export "D:\projects\walk" --model flowhmr --face livelink_csv --output "D:\out\walk_face.fbx"
 .\RGBMoCapCLI.cmd character "D:\projects\walk" --model flowhmr --asset "D:\rigs\character.fbx" --face --output "D:\out\character.fbx"
-.\RGBMoCapCLI.cmd character "D:\projects\walk" --model flowhmr --asset "D:\rigs\character.pmx" --vmd-root-bone root --output "D:\out\character.vmd"
+.\RGBMoCapCLI.cmd character "D:\projects\walk" --model flowhmr --asset "D:\rigs\character.pmx" --face --output "D:\out\character.vmd"
 .\RGBMoCapCLI.cmd reference-fbx "D:\projects\walk" --model flowhmr --output "D:\out\reference.fbx"
 .\RGBMoCapCLI.cmd stream "D:\projects\walk" --model flowhmr --target unreal --face --wait 15 --loop
 ```
@@ -168,10 +168,13 @@ Camera centers, body motion, and the source camera files stay unchanged.
   the export before editing in MMD.
   See the [VMD import notes](USER_GUIDE.md#character-retargeting) when verifying
   the master root in Blender.
-  `character --face` bakes the take's tracked face into character FBX shape
-  keys named after ARKit channels such as `eyeBlinkLeft` and `jawOpen`. The
-  FBX needs the mesh and the take needs Track Face. Face export is off by
-  default. Curves are smoothed and use the saved neutral calibration. Add `--raw-face` with `--face` to skip smoothing. A detection
+  `character --face` bakes the take's tracked face into **Character shape keys
+  (FBX)** or **PMX Face and Eye Motion (VMD)**. FBX requires the mesh and uses ARKit
+  names or mapped PMX vertex morphs. VMD uses the original PMX names at 30 fps.
+  Both formats include supported PMX eye bone animation. Face export is off by
+  default and requires Track Face for the person.
+  Curves are smoothed and use the saved
+  neutral frame. Add `--raw-face` with `--face` to skip smoothing. A detection
   gap holds the last tracked expression. Earlier frames use the first valid
   expression. FBX face baking skips non-armature modifiers on meshes receiving
   face weights to preserve their shape keys. For separate TXT or CSV files,

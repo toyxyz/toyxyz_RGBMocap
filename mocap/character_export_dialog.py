@@ -2,7 +2,7 @@
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QFormLayout,QComboBox,QCheckBox,QLabel,QDialogButtonBox,QMessageBox
 
 from .face_export_ui import FaceExportControls
-from .local_choices import apply_choices, control_values, remember, restore
+from .local_choices import apply_choices, control_values, remember, saved
 
 CHOICES = 'character_export'
 
@@ -41,7 +41,8 @@ class CharacterExportDialog(QDialog):
         self.mesh=QCheckBox('Include character mesh');self.mesh.setChecked(True)
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')
         layout.addWidget(self.mesh)
-        self.face_export = FaceExportControls(shape_keys=True)
+        self.face_export = FaceExportControls(shape_keys=True, pmx_morphs=kind=='pmx')
+        self.face_export.format.activated.connect(self.face_format_chosen)
         layout.addWidget(self.face_export)
         self.note=QLabel();self.note.setWordWrap(True);layout.addWidget(self.note)
         buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel)
@@ -49,7 +50,10 @@ class CharacterExportDialog(QDialog):
         self.defaults_button = buttons.addButton('Defaults', QDialogButtonBox.ResetRole)
         self.defaults_button.clicked.connect(self.reset_defaults)
         self.initial_choices = control_values(self.remembered_controls())
-        self.kept_choices=restore(self.remembered_controls(),CHOICES)
+        choices = saved(CHOICES)
+        self.kept_choices = apply_choices(self.remembered_controls(), choices)
+        self._explicit_face_format = isinstance(choices, dict) and choices.get('face_format') in (
+            'txt', 'livelink_csv', 'shape_keys', 'pmx_morphs')
         self.format.currentIndexChanged.connect(self.update_format);self.update_format()
 
     def accept(self):
@@ -62,9 +66,14 @@ class CharacterExportDialog(QDialog):
             if log is not None:log.append('Cannot save export options: '+str(error))
         super().accept()
 
+    def face_format_chosen(self):
+        self._explicit_face_format = True
+
     def reset_defaults(self):
+        self._explicit_face_format = False
         apply_choices(self.remembered_controls(), self.initial_choices)
         self.kept_choices.clear()
+        self.update_format()
 
     def remembered_controls(self):
         return dict(format=self.format, include_mesh=self.mesh, vmd_placement=self.vmd_placement,
@@ -77,7 +86,17 @@ class CharacterExportDialog(QDialog):
         self.root_motion_label.setVisible(vmd)
         self.vmd_root_bone.setVisible(vmd)
         self.vmd_foot_ik.setVisible(vmd)
-        self.note.setText('Motion only, sampled at 30 fps for the same PMX model. Body and finger animation is saved; facial animation and physics are not generated.' if vmd else 'Save the retargeted motion. Each take is saved as a separate file.')
+        face_format = self.face_export.format
+        for value, enabled in (('shape_keys', not vmd), ('pmx_morphs', vmd)):
+            index = face_format.findData(value)
+            if index >= 0:
+                face_format.model().item(index).setEnabled(enabled)
+        current = face_format.currentData()
+        if vmd and (current == 'shape_keys' or (current == 'txt' and not self._explicit_face_format)):
+            face_format.setCurrentIndex(face_format.findData('pmx_morphs'))
+        elif not vmd and current == 'pmx_morphs':
+            face_format.setCurrentIndex(face_format.findData('shape_keys'))
+        self.note.setText('Motion only, sampled at 30 fps for the same PMX model. Select Export Face to include mapped facial expressions and eye motion.' if vmd else 'Save the retargeted motion. Each take is saved as a separate file.')
         self.layout().activate()
         self.fit_note()
         self.adjustSize()

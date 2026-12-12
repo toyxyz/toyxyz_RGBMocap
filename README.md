@@ -140,8 +140,8 @@ facial landmarks on SMPL-X, SMPL-H and SOMA surfaces. **Sensitive Detection**,
 **Jaw from Lips** and **Steady Blinks** help with difficult face footage.
 **Set Neutral** calibrates the selected person from the current frame.
 **Export Face** saves ARKit-style coefficients as TXT or Unreal Live Link
-Face CSV. When exporting a compatible character with its mesh, choose
-**Character shape keys (FBX)** to bake captured expressions into the FBX.
+Face CSV. Compatible retargeted characters can also show expressions in the
+viewport and include facial animation in FBX or PMX VMD.
 See [Face capture](docs/USER_GUIDE.md#face-capture),
 [character retargeting](docs/USER_GUIDE.md#character-retargeting) and
 [face streaming](docs/UNREAL_LIVE_LINK.md#optional-metahuman-face-streaming).

@@ -69,7 +69,8 @@ def import_character(filename, out):
                     if name:semantic[side+'Thumb'+part]=name
     else:
         addon_utils.enable('mmd_tools',default_set=True,persistent=False)
-        bpy.ops.mmd_tools.import_model(filepath=str(filename),types={'MESH','ARMATURE'},scale=.08,log_level='ERROR')
+        bpy.ops.mmd_tools.import_model(filepath=str(filename),types={'MESH','ARMATURE','MORPHS'},
+                                       scale=.08,log_level='ERROR')
     arms=[o for o in bpy.context.scene.objects if o.type=='ARMATURE']
     if len(arms)!=1:raise ValueError('Import one humanoid armature per character file.')
     arm=arms[0]
@@ -154,12 +155,22 @@ def vertex_colors(obj):
     return result[:,:3]
 
 
-def preview(out,arm,keyed,n):
+def preview(out,arm,keyed,n,face_weights=None):
     from .selective_fbx import body_dependencies
     metadata=Path(io_path(out/'import.json'))
     kind=json.loads(metadata.read_text(encoding='utf-8'))['kind'] if metadata.exists() else next(p.stem.split('-')[0] for p in Path(io_path(out)).glob('*-rig.json'))
     dynamic=set(keyed or [])|body_dependencies(kind,arm)
     if not keyed:dynamic={b.name for b in arm.data.bones}
+    scene = bpy.context.scene
+    if face_weights is not None and kind == 'pmx':
+        from .pmx_gaze import bake_gaze
+        try:
+            eyes = bake_gaze(scene, arm, face_weights, scene.frame_start, scene.frame_end)
+            dynamic.update(eyes)
+            if eyes:
+                report(f'Face preview: {len(eyes)} PMX eye bones')
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            report(f'Eye preview unavailable: {error}')
     dynamic={name for name in dynamic if name in arm.data.bones}
     palette=sorted(dynamic);index={name:i for i,name in enumerate(palette)}
     # Unkeyed descendants inherit the nearest moving bone's deformation.
@@ -169,8 +180,8 @@ def preview(out,arm,keyed,n):
         while b is not None and b.name not in index:b=b.parent
         owner[bone.name]=index[b.name] if b else len(palette)
     vertices=[];colors=[];faces=[];rows=[];influences=[];offset=0
-    for obj in bpy.context.scene.objects:
-        if obj.type!='MESH':continue
+    meshes=[obj for obj in scene.objects if obj.type=='MESH']
+    for obj in meshes:
         mesh=obj.data;mesh.calc_loop_triangles();M=np.array(obj.matrix_world)
         v=np.empty(len(mesh.vertices)*3);mesh.vertices.foreach_get('co',v);v=v.reshape(-1,3)
         vertices.append((v@M[:3,:3].T+M[:3,3])@A);colors.append(vertex_colors(obj))
@@ -188,11 +199,20 @@ def preview(out,arm,keyed,n):
     vertices=np.concatenate(vertices).astype('float32');faces=np.asarray(faces,np.uint32)
     offsets,neighbors=adjacency(faces,len(vertices))
     np.savez(io_path(out/'preview.npz'),vertices=vertices,colors=np.concatenate(colors),faces=faces,weights=np.asarray(influences,np.float32),rows=np.asarray(rows,np.uint32),offsets=offsets,neighbors=neighbors)
+    if face_weights is not None:
+        from .face_preview import FILE, write_preview
+        face_path = out / FILE
+        try:
+            matched = write_preview(face_path, meshes, A, face_weights, n, pmx=kind=='pmx')
+            if matched:
+                report(f'Face preview: {matched} mapped morphs')
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            report(f'Face preview unavailable: {error}')
     frames=np.lib.format.open_memmap(io_path(out/'preview-frames.npy'),mode='w+',dtype='float32',shape=(n,len(palette)+1,4,4))
     C=np.eye(4);C[:3,:3]=A.T
     rest_inv={name:(arm.matrix_world@arm.data.bones[name].matrix_local).inverted() for name in palette}
     for i in range(n):
-        bpy.context.scene.frame_set(i+1);bpy.context.view_layer.update()
+        scene.frame_set(i+1);bpy.context.view_layer.update()
         for j,name in enumerate(palette):
             frames[i,j]=C@np.array(arm.matrix_world@arm.pose.bones[name].matrix@rest_inv[name])@C.T
         frames[i,-1]=np.eye(4)
@@ -213,12 +233,14 @@ def main(args):
         if mode=='bake_soma':
             from .blender_soma import bake
             arm,keyed=bake(out,rest[0],Path(rest[1]),Path(rest[2]) if len(rest)>2 else None)
+            face_weights=Path(rest[3]) if len(rest)>3 else None
         else:
             from . import blender_bake
             blender_bake.OUT=out
             arm,keyed=blender_bake.bake(rest[0],'motion','stance')
+            face_weights=Path(rest[1]) if len(rest)>1 else None
         n=bpy.context.scene.frame_end
-        preview(out,arm,keyed,n)
+        preview(out,arm,keyed,n,face_weights)
         Path(io_path(out/'bake.json')).write_text(json.dumps(dict(keyed_bones=keyed,frames=n,object_animation_channels=0)),encoding='utf8')
     elif mode=='export':
         from .selective_fbx import body_only_sampler,body_dependencies
@@ -230,14 +252,15 @@ def main(args):
         if fmt not in {'fbx','vmd'}:raise ValueError('Unsupported character export format')
         include_mesh = options.get('include_mesh', True)
         face_weights = options.get('face_weights')
-        if face_weights and (fmt != 'fbx' or not include_mesh):
+        if face_weights and fmt == 'fbx' and not include_mesh:
             raise ValueError('Character shape keys require FBX export with the mesh included.')
         kind=json.loads(Path(io_path(folder/'import.json')).read_text(encoding='utf8'))['kind']
         if fmt=='vmd':
             if kind!='pmx':raise ValueError('VMD export requires a PMX character')
             from .vmd_export import export_vmd
             export_vmd(folder, target, transform, rest[3], options.get('vmd_placement', 'original'),
-                       options.get('vmd_root_bone', 'root'), foot_ik=options.get('vmd_foot_ik', False))
+                       options.get('vmd_root_bone', 'root'), foot_ik=options.get('vmd_foot_ik', False),
+                       face_weights=face_weights)
             return
         bpy.ops.wm.open_mainfile(filepath=io_path(folder/'animation.blend'),load_ui=False)
         arm=next(o for o in bpy.context.scene.objects if o.type=='ARMATURE')
@@ -254,14 +277,23 @@ def main(args):
         for obj in bpy.context.scene.objects:
             if obj.type in types:obj.select_set(True)
         bpy.context.view_layer.objects.active=arm
+        allowed = set(info['keyed_bones']) | body_dependencies(kind, arm)
         if face_weights:
             from .blender_face import bake_face, verify_fbx_face
             scene = bpy.context.scene
-            face_channels = bake_face(bpy.context.selected_objects, Path(face_weights),
-                                      scene.frame_start, scene.frame_end, report)
+            path = Path(face_weights)
+            eyes = set()
+            if kind == 'pmx':
+                from .pmx_gaze import bake_gaze
+                eyes = bake_gaze(scene, arm, path, scene.frame_start, scene.frame_end)
+                allowed.update(eyes)
+                if eyes:
+                    report(f'FBX face: {len(eyes)} PMX eye bones')
+            face_channels = bake_face(bpy.context.selected_objects, path,
+                                      scene.frame_start, scene.frame_end, report,
+                                      pmx=kind=='pmx', allow_empty=bool(eyes))
         temp=target.with_name('.'+target.stem+'-'+uuid.uuid4().hex+'.partial.fbx')
         try:
-            allowed = set(info['keyed_bones']) | body_dependencies(kind, arm)
             with body_only_sampler(arm, allowed), preserve_fbx_specular_tint(kind == 'mixamo' and include_mesh):
                 # Explicit terminal markers keep Blender's Ignore Leaf Bones
                 # option from removing real terminal finger bones.

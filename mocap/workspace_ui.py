@@ -1,10 +1,10 @@
 """Editor workspace layout; processing and playback live in MainWindow."""
 from .tooltips import tooltip_text, plain_tooltip
 from .console_log import ConsoleLog
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QComboBox, QCheckBox,
-    QVBoxLayout, QHBoxLayout, QGroupBox, QSplitter,
+    QVBoxLayout, QHBoxLayout, QGroupBox, QSplitter, QScrollArea,
     QSpinBox, QDoubleSpinBox, QProgressBar, QTextEdit, QMessageBox, QSizePolicy, QStackedWidget, QApplication, QDialog, QStyle)
 from .viewer import VideoView, MotionView
 from .timeline import TimelineSlider
@@ -76,6 +76,18 @@ class SettingsStack(QStackedWidget):
     def minimumSizeHint(self):
         page=self.currentWidget()
         return page.minimumSizeHint() if page else QSize(0,0)
+
+
+class PreviewSplitter(QSplitter):
+    """Keep the Movie Clip footer visible above the timeline."""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        movie = self.widget(0)
+        if movie:
+            # Leave enough room for the Movie Clip controls when they wrap.
+            hint.setHeight(movie.minimumSizeHint().height())
+        return hint
 
 
 def fit_model_sidebar(window):
@@ -180,9 +192,7 @@ def build_workspace(w):
     workspace_split = QSplitter(Qt.Vertical)
     w.workspace_split = workspace_split
     workspace_split.setHandleWidth(4)
-    editors = QSplitter(Qt.Horizontal)
-    # Allow the video and 3D editors to yield height to the expanded timeline.
-    editors.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+    editors = PreviewSplitter(Qt.Horizontal)
     editors.setHandleWidth(4)
     w.video_view = VideoView()
     w.motion_view = MotionView()
@@ -190,7 +200,18 @@ def build_workspace(w):
     w.video_view.metadata_ready.connect(w.video_ready)
     w.video_view.decode_error.connect(w.video_failed)
     w.video_view.open_requested.connect(lambda: w.open_actions[0].trigger())
-    video_panel, video_header = editor("Movie Clip", w.build_people_editor(w.video_view))
+    movie = w.build_people_editor(w.video_view)
+    video_panel, video_header = editor("Movie Clip", movie)
+
+    def fit_movie_width(footer_width):
+        video_panel.ensurePolished()
+        frame = 2 * video_panel.frameWidth()
+        preview_width = max(w.video_view.minimumWidth(), footer_width)
+        width = w.people_panel.minimumWidth() + movie.layout().spacing() + preview_width + frame
+        video_panel.setMinimumWidth(width)
+
+    w.movie_footer.minimum_width_changed.connect(fit_movie_width)
+    fit_movie_width(w.movie_footer.minimumWidth())
     w.fps_label = QLabel("No clip loaded")
     w.fps_label.setObjectName("muted")
     w.fps_label.setMinimumWidth(0)
@@ -321,6 +342,8 @@ def build_workspace(w):
     object_tools.addStretch()
     motion_panel.layout().addLayout(object_tools)
     editors.addWidget(video_panel)
+    motion_panel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    motion_panel.setMinimumWidth(96)
     editors.addWidget(motion_panel)
     editors.setSizes([460, 650])
     workspace_split.addWidget(editors)
@@ -335,7 +358,14 @@ def build_workspace(w):
     w.slider.contacts_edit_started.connect(w.stop_playback)
     w.slider.contacts_changed.connect(w.foot_contacts_changed)
     w.slider.contacts_reset.connect(w.reset_foot_contacts)
-    timeline_panel, timeline_header = editor("Timeline", w.slider)
+    timeline_scroll = QScrollArea()
+    timeline_scroll.setFrameShape(QFrame.NoFrame)
+    timeline_scroll.setWidgetResizable(True)
+    timeline_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    timeline_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+    timeline_scroll.setMinimumHeight(24)
+    timeline_scroll.setWidget(w.slider)
+    timeline_panel, timeline_header = editor("Timeline", timeline_scroll)
     w.timeline_panel = timeline_panel
     w.timeline_help_dialog = QMessageBox(w)
     w.timeline_help_dialog.setWindowTitle("Timeline Help")
@@ -444,14 +474,17 @@ def build_workspace(w):
     workspace_split.setStretchFactor(0, 1)
     workspace_split.setStretchFactor(1, 0)
 
-    def shrink_timeline(previous, minimum):
-        if minimum < previous:
-            top, bottom = workspace_split.sizes()
-            change = min(previous - minimum, bottom)
-            if change:
-                workspace_split.setSizes([top + change, bottom - change])
+    def fit_timeline(previous, minimum):
+        top, bottom = workspace_split.sizes()
+        if minimum > previous:
+            change = max(0, minimum - timeline_scroll.viewport().height())
+        else:
+            change = -min(previous - minimum, bottom)
+        if change:
+            workspace_split.setSizes([max(0, top - change), bottom + change])
 
-    w.slider.contact_height_changed.connect(shrink_timeline)
+    w.slider.contact_height_changed.connect(fit_timeline)
+    QTimer.singleShot(0, w, lambda: fit_timeline(0, w.slider.minimumHeight()))
     main.addWidget(workspace_split)
 
     sidebar = QWidget()

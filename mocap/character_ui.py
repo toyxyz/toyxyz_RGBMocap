@@ -270,6 +270,8 @@ class CharacterWorkspace:
         from .runtime_registry import command
         try:
             if job['mode']!='adopt':blender()
+            if job['mode']=='retarget':
+                job=dict(job, preview_face=True)
             path=self.character_root/'characters'/('job-'+uuid.uuid4().hex+'.json');atomic_json(path,job)
             args=['--request',str(path)]
             if job['mode']=='retarget':

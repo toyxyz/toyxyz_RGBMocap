@@ -31,6 +31,11 @@ inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** human
    at the origin in its rest pose, below the source people in the **Track** tab.
 3. Right-click the character and choose **Retarget > [source person]**. The status
    bar shows processing progress. Play or scrub the timeline to review the result.
+   If the person has a saved **Track Face** result, the 3D viewport plays the
+   face with the body on characters with matching relative ARKit shape keys or
+   supported PMX vertex morphs. The preview uses smoothed expressions and the
+   saved neutral calibration. Compatible PMX eye bones can also move in preview.
+   Run **Retarget** again after tracking the face or changing its neutral frame.
 4. Right-click the retargeted character and choose **Export Character...**, or
    select its row and use that command in **File**.
 
@@ -76,14 +81,26 @@ shorter-legged characters may cover less ground, and longer-legged characters
 may cover more. Source contact timings are retained.
 
 Body retargeting animates mapped body and finger bones and the necessary body
-helpers. Character FBX export can also animate compatible ARKit shape keys.
-The armature object stays unkeyed. Hair, clothing and secondary physics are not simulated.
+helpers. Compatible face and eye channels can be added separately. The armature
+object stays unkeyed. Hair, clothing and secondary physics are not simulated.
 
 | Export option | Result |
 | --- | --- |
 | **FBX + Include character mesh** | Character mesh, skeleton and animation. Enable **Export Face** and choose **Character shape keys (FBX)** to bake supported expressions into the FBX. |
 | **FBX, mesh unchecked** | Skeleton and animation only. |
-| **VMD (PMX characters only)** | Body and finger motion at 30 fps for the same PMX model. **Export Face** can save a separate TXT or Unreal Live Link Face CSV. |
+| **VMD (PMX characters only)** | Body/finger motion at 30 fps for the same PMX model, with optional **PMX Face and Eye Motion (VMD)** under **Export Face**. |
+
+PMX face retargeting uses existing vertex morphs for blinks, winks, mouth
+opening, supported vowel shapes, smiles and brows. The 3D viewport and
+face-enabled VMD or FBX export also use the tracked look coefficients to rotate
+supported left and right eye bones. A matching directional ARKit morph takes
+precedence for that direction. Existing eye rotation animation and drivers
+take precedence over newly generated gaze keys. The gaze and vowel shapes
+approximate the tracked expression. Reimport PMX characters added before vertex
+morph import was supported, then run **Retarget**. The VMD uses the original
+PMX names and skips morph names that are ambiguous or cannot fit in its 15-byte
+CP932 field. Automatic expression mapping uses vertex morphs. Bone, group, UV
+and material morphs require separate editing.
 
 For a take corrected with **Flat Ground** and **Auto Floor Height**, character
 FBX/VMD export places the estimated floor at world zero using one constant
@@ -333,8 +350,9 @@ are zero. The `eyeLook…` expression channels still carry tracked weights. Use
 the exported body animation for head motion.
 
 In **Export Character...**, FBX output can instead use **Character shape keys
-(FBX)**. It animates relative shape keys named after the ARKit channels,
-such as `eyeBlinkLeft` and `jawOpen`, so one FBX carries body, fingers and face. Case and a `blendShape1.` style prefix are ignored. VRoid
+(FBX)**. It animates the character's own ARKit shape keys or supported PMX
+vertex morphs, so one FBX carries body,
+fingers and face. Case and a `blendShape1.` style prefix are ignored. VRoid
 models with perfect-sync blend shapes have such keys. It needs **Include
 character mesh** and Track Face for that person. **Smooth Face** and the saved
 neutral calibration use the same expression data as the face files. Detection
@@ -342,8 +360,11 @@ gaps hold the last expression. Frames before the first detection use the first
 valid expression for embedded character animation. The log lists unmatched
 channels and reports an error if the character has no supported face target.
 
-Every selected take needs a valid face capture when baking expressions into
-FBX. The facial mesh needs relative shape keys. To keep those keys in the FBX, the
+In VMD, choose **PMX Face and Eye Motion (VMD)** to write the mapped morph and
+eye curves into the 30 fps motion file. Choosing TXT or Unreal CSV instead
+writes a separate face file. When exporting several takes with embedded face
+animation, each selected take needs a valid face capture.
+The facial mesh needs relative shape keys. To keep those keys in the FBX, the
 export skips active non-armature modifiers on meshes receiving facial
 animation and lists them in the log. Tracked weights take precedence over
 drivers on the matching shape keys in the exported copy. The imported

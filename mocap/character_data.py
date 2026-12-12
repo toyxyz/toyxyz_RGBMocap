@@ -84,6 +84,8 @@ class CharacterLoader(QThread):
                         if self.stop or requested!=self.epoch:continue
                         a=FrameArray(p/'preview-frames.npy');arrays[key]=a
                         if a.shape[-2:]!=(4,4) or a.shape[1]>4096:raise ValueError('Invalid character animation palette')
+                        from .retarget.face_preview import read_preview
+                        asset.update(read_preview(p, len(asset['vertices']), a.shape[0]))
                         self.data[key]=asset
                     a=arrays[key];arrays.move_to_end(key);index=max(0,min(a.shape[0]-1,index))
                     # At most 4 MB per active take, regardless of clip duration.

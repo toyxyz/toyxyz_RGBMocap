@@ -662,7 +662,7 @@ class MotionView(ViewportBase):
                 key=data['asset']['key']
                 if key not in self.character_renderers:self.character_renderers[key]=CharacterRenderer()
                 renderer=self.character_renderers[key]
-                renderer.load(data['asset'],data['palette']);renderer.deform(matrix,(key,frame))
+                renderer.load(data['asset'],data['palette']);renderer.deform_frame(matrix,frame)
                 renderer.draw(*self._paint_camera,self.width(),self.height(),transform=transform,clear_depth=clear)
                 if self.show_names:
                     from .name_overlay import character_points

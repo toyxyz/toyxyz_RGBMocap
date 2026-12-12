@@ -3,7 +3,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QWidget
 
 
 class FaceExportControls(QWidget):
-    def __init__(self, parent=None, shape_keys=False):
+    def __init__(self, parent=None, shape_keys=False, pmx_morphs=False):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -15,9 +15,12 @@ class FaceExportControls(QWidget):
         self.format.addItem('Unreal Live Link Face (.csv)', 'livelink_csv')
         if shape_keys:
             self.format.addItem('Character shape keys (FBX)', 'shape_keys')
+        if pmx_morphs:
+            self.format.addItem('PMX Face and Eye Motion (VMD)', 'pmx_morphs')
         self.format.setAccessibleName('Face export format')
         self.format.setToolTip('TXT includes tracking status and source timing. Unreal CSV is imported as a Level Sequence.'
-                               + (' Character shape keys animates the character\'s shape keys named after the 52 ARKit channels inside the FBX.' if shape_keys else ''))
+                               + (' Character shape keys stores facial animation in the FBX.' if shape_keys else '')
+                               + (' PMX Face and Eye Motion saves mapped expressions and eye bone rotations in the VMD.' if pmx_morphs else ''))
         self.format.hide()
         self.checkbox.toggled.connect(self.format.setVisible)
         layout.addWidget(self.format, 1)

@@ -2,9 +2,12 @@
 import json,os,shutil,subprocess,sys,time
 from pathlib import Path
 from uuid import uuid4
+from zipfile import BadZipFile
 from mocap.storage import atomic_json
 from .file_paths import io_path
 from .runtime import blender
+
+BAKED_FACE_FORMATS = {'shape_keys': 'fbx', 'pmx_morphs': 'vmd'}
 
 def report(text):print('CHARACTER: '+text,flush=True)
 
@@ -27,8 +30,21 @@ def face_weights(take,path,smooth):
     if not take.get('source'):
         raise ValueError('Character face needs the source take. Retarget the character again.')
     channels,weights=character_weights(take['source'],smooth=smooth)
-    np.savez(path,channels=np.asarray(channels),weights=weights)
+    np.savez(io_path(path),channels=np.asarray(channels),weights=weights)
     return str(path)
+
+
+def preview_face_weights(project, folder):
+    from ..face_data import FILE, root_for
+
+    try:
+        if (root_for(project) / FILE).is_file():
+            path = folder / 'face-preview-weights.npz'
+            face_weights(dict(source=str(project)), path, smooth=True)
+            return (path,)
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile, EOFError) as error:
+        report(f'Face preview unavailable: {error}')
+    return ()
 
 
 def export_take(job, out, take, target, weights=None):
@@ -84,7 +100,7 @@ def remove_export_temp(path):
 
 
 def publish_face_takes(staged, targets):
-    """Preserve every existing FBX if publishing any take fails."""
+    """Preserve every existing destination if publishing any take fails."""
     backups = {}
     published = []
     try:
@@ -115,7 +131,7 @@ def publish_face_takes(staged, targets):
             except OSError:
                 recovery_paths.append(str(backup if backup is not None else target))
         if recovery_paths:
-            raise RuntimeError(f'Could not roll back the FBX export. Recovery files: {", ".join(recovery_paths)}') from error
+            raise RuntimeError(f'Could not roll back the character export. Recovery files: {", ".join(recovery_paths)}') from error
         raise
     finally:
         for backup in backups.values():
@@ -124,13 +140,16 @@ def publish_face_takes(staged, targets):
 
 def export_takes(job, out):
     takes, files = job['takes'], job['files']
-    if not (job.get('export_face') and job.get('face_format') == 'shape_keys'):
+    baked_format = BAKED_FACE_FORMATS.get(job.get('face_format')) if job.get('export_face') else None
+    if baked_format is None:
         for i, (take, target) in enumerate(zip(takes, files), 1):
             report(f'Exporting character take {i}/{len(takes)}')
             export_take(job, out, take, target)
         return
 
-    if job.get('format', 'fbx') != 'fbx' or not job.get('include_mesh', True):
+    if baked_format == 'vmd' and job.get('format') != 'vmd':
+        raise ValueError('PMX facial morphs require VMD export.')
+    if baked_format == 'fbx' and (job.get('format', 'fbx') != 'fbx' or not job.get('include_mesh', True)):
         raise ValueError('Character shape keys require FBX export with the mesh included.')
     targets = [Path(io_path(file)) for file in files]
     if len(takes) != len(targets) or len(set(targets)) != len(targets):
@@ -139,7 +158,7 @@ def export_takes(job, out):
         face_weights(take, out / f'face-{i}.npz', job.get('smooth_face', False))
         for i, take in enumerate(takes)
     ]
-    staged = [target.with_name(f'.rgbmocap-{uuid4().hex}.fbx') for target in targets]
+    staged = [target.with_name(f'.rgbmocap-{uuid4().hex}.{baked_format}') for target in targets]
     try:
         for i, (take, pending, face) in enumerate(zip(takes, staged, weights), 1):
             report(f'Exporting character take {i}/{len(takes)}')
@@ -170,7 +189,7 @@ def main(args):
         result=json.loads((out/'import.json').read_text(encoding='utf8'))
     elif job['mode']=='export':
         export_takes(job, out)
-        if job.get('export_face') and job.get('face_format')!='shape_keys':
+        if job.get('export_face') and job.get('face_format') not in BAKED_FACE_FORMATS:
             from ..face_export import publish
             rows=[(dict(project=take['source'],target=target,rig_name=job['source_name'],
                         face_format=job.get('face_format','txt'),smooth_face=job.get('smooth_face',False)),None,False)
@@ -187,6 +206,7 @@ def main(args):
             for name in [f'{kind}-rest.blend',f'{kind}-rig.json',f'{kind}-canonical.npz',f'{kind}-contact-geometry.npz','import.json']:
                 shutil.copy2(asset/name,folder/name)
             project=Path(take['project'])
+            face = preview_face_weights(project, folder) if job.get('preview_face') else ()
             if gemx_result.is_project(project):
                 from mocap.motion_tools import result_is_current
                 from mocap.gemx_correct import selected
@@ -202,14 +222,16 @@ def main(args):
                 receipt=dict(frames=state['frames'],fps=state['fps'],source_stats=stamp(files))
                 diagnostic=dict(source='SOMA Native77',method='rest-relative')
                 report(f'Take {i+1}/{len(job["takes"])}: baking native SOMA motion')
-                invoke('bake_soma',folder,kind,project,folder_source)
+                invoke('bake_soma',folder,kind,project,folder_source,*face)
             else:
                 from .pipeline import run
                 receipt=prepare(project,job['result'],folder)
                 report(f'Take {i+1}/{len(job["takes"])}: solving contact retargeting')
                 diagnostic=run(folder,kind)
                 report(f'Take {i+1}/{len(job["takes"])}: baking body bones')
-                invoke('bake',folder,kind)
+                invoke('bake',folder,kind,*face)
+            if face:
+                remove_export_temp(Path(io_path(face[0])))
             if stamp(map(Path,receipt['source_stats']))!=receipt['source_stats']:
                 raise RuntimeError('Source changed during retargeting. Apply your changes and retarget again.')
             atomic_json(folder/'receipt.json',dict(receipt,diagnostic=diagnostic))

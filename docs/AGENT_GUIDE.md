@@ -334,19 +334,22 @@ UI enables **Smooth Face** by default. The worker uses an adaptive One Euro
 filter on each actor's valid capture samples before resolving export frames.
 Keep unfiltered captures reusable and use the same filtered values for TXT and
 CSV. Missing and held frame behavior follows the existing export rules.
-Character export supports `shape_keys` for FBX with the mesh. The character
-worker writes each take's weights with
+Character export supports `shape_keys` for FBX with the mesh and `pmx_morphs`
+for VMD. The character worker writes each take's weights with
 `face_export.character_weights` (same filtering, neutral frame and hold rules,
 plus the first expression before the first detection) and
-`retarget/blender_face.py` keys the target's ARKit-named shape keys with the
-layered action API used by `ue5_fbx_scene.py`. The CLI equivalent is
-`character --face`, with `--raw-face` for unsmoothed weights.
+`retarget/blender_face.py` keys the target's ARKit or mapped PMX vertex-morph
+shape keys with the layered action API used by `ue5_fbx_scene.py`.
+`retarget/pmx_face.py` resolves native morph names and `retarget/pmx_gaze.py`
+converts look coefficients for compatible eye bones. Embedded face output
+writes no sidecar. The CLI equivalent is `character --face`, with
+`--raw-face` for unsmoothed weights.
 The Blender worker bypasses non-armature modifiers on meshes with baked
 ARKit keys and mutes drivers targeting their baked values for the export.
 It checks the temporary FBX for the expected blend shape channels and changing
 curves before passing it to the character worker. The character worker checks
-face data for every take, stages all FBXs with embedded faces beside their
-destinations, and restores existing outputs if publication fails.
+face data for every take, stages all FBX or VMD files with embedded faces
+beside their destinations, and restores existing outputs if publication fails.
 
 ### PromptHMR setup and verification
 
@@ -1042,12 +1045,14 @@ Qt palette, fonts, widget styles, and timeline geometry when the user clicks
 
 - **File > Import Character...** accepts Mixamo-style FBX, VRM and PMX, and adds the character in rest pose below people. Up to eight characters per project are supported.
 - Right-click the character and choose **Retarget > [source person]**. Review via timeline; row checkboxes control visibility. Custom bone mapping is not implemented. Unsupported or incomplete mappings must not be silently relabeled.
+- GUI retargeting bakes a take's smoothed Track Face coefficients and matching relative vertex deltas into its optional `preview-face.npz`. The character GPU pass applies those deltas before bone skinning. PMX uses the same mapping for viewport, FBX and VMD face output. The VMD writer samples face and body on the same 30 fps clock and writes only unambiguous native morph names that fit the CP932 field. Older takes and characters without compatible face data can still play body motion. Rerun **Retarget** after updating Track Face or its neutral frame.
+- Use the independent PMX eye bones' rest axes to apply bounded rotations from the tracked look coefficients. Existing directional ARKit morphs drive their matching channels. Generate eye curves in the preview or face export process while keeping the saved body bake independent of face tracking.
 - Standard SMPL-family retargeting computes clavicle motion relative to the chest in `mocap/retarget/calibration.py`. The rig-based A-pose correction measures the source and target rest geometry once per take. For PMX A-pose rigs, compute the clavicle lift and elevation gain once from the source and target rest geometry. Apply the same calibration throughout the clip while transferring the captured chest-relative rotation. Keep the target bind and source caches intact. Verify a T-pose, an A-pose, a torso rotation and an asymmetric shrug. Rerun **Retarget** to update existing baked characters.
 - The PMX importer accepts `上半身3` or the supported full-width aliases for the middle slot when the actual hierarchy places that bone directly between `上半身` and `上半身2`. Preserve native names and the three-slot torso mapping.
 - The SMPL-family PMX pipeline initializes the pelvis in the captured pelvis orientation before solving contacts. The PMX pelvis and first torso bone can be siblings with nearly coincident pivots, so their position difference is unreliable as a pelvis axis. Use the same pelvis rotation when preserving the hip joint positions during characterization. Verify a standing pose, a jump and a landing with correction enabled, plus a take without foot contacts. Measure the baked foot mesh against the source floor and confirm the source contact timings.
 - The source's applied contact timings are used. **Apply Correction** refreshes linked characters; after other source changes retarget again. Targets that cannot be reached do not cause bone stretching. Different limb lengths can change travel distance, and editing may be required in a 3D tool.
 - The app defaults to **Automatic** for VMD **Root Motion Bone**. With Foot IK enabled, Automatic tries **Center (センター)** on rigs with foot IK goals outside the Center hierarchy. A Center compatibility failure falls back to **Current root**. Explicit selections and the CLI's Current root default are preserved. **Center** applies the final placed root transform at the native Center pivot and omits the original root track. Preserve Center's existing motion, and reject incompatible hierarchy, weights, constraints or PMX grants. Verify that the new VMD preserves the body transform and composes with each **Position** preset. Check the native VMD bone and IK records, then reimport on a fresh PMX. MMD Tools can reuse an existing Blender Action and retain an earlier master-root F-Curve.
-- **Export Character...** offers FBX with or without character mesh, and VMD for PMX characters. VMD is sampled at 30 fps for the same PMX model. Face data for a VMD export uses a separate TXT or Live Link Face CSV. VMD **Position** changes the final root's planar translation after applying take placement and PMX waist-grant compensation. Keep height, root rotation and the original PMX bone names and hierarchy. **Place at origin** uses a constant offset per VMD. **In Place** removes planar root translation per sample. Character FBX preserves its imported rest hierarchy and keys body bones, not the armature object. The character viewport uses original-resolution base-color textures with simplified lighting. Texture caches are prepared off the GUI thread, independently of motion; existing characters prepare them on first display.
+- **Export Character...** offers FBX with or without character mesh, and VMD for PMX characters. VMD is sampled at 30 fps for the same PMX model and can include **PMX Face and Eye Motion (VMD)** through **Export Face**. VMD **Position** changes the final root's planar translation after applying take placement and PMX waist-grant compensation. Keep height, root rotation and the original PMX bone names and hierarchy. **Place at origin** uses a constant offset per VMD. **In Place** removes planar root translation per sample. Character FBX preserves its imported rest hierarchy and keys body bones, not the armature object. The character viewport uses original-resolution base-color textures with simplified lighting. Texture caches are prepared off the GUI thread, independently of motion; existing characters prepare them on first display.
 - A separate Blender runtime is used for character import, rig evaluation and baking/export; the user need not open Blender for the app workflow. Mixamo FBX import uses Blender 4.5's `bpy.ops.wm.fbx_import` for both binary and ASCII files, including FBX 6.1. Preserve upstream licenses and the bundled Blender environment. See [character retargeting](USER_GUIDE.md#character-retargeting) and [FBX/Blender](USER_GUIDE.md#fbx-and-blender).
 - Mixamo FBX exports with a mesh map the existing Principled BSDF specular tint image to FBX `SpecularColor` during export. The legacy Blender importer restores the texture. The newer Blender importer may skip it in Blender-written FBX files.
 - MAMMA retargeting must use `mocap.mamma_body.body_path(project)`, including its actor-specific folded shape data. Never substitute the standard SMPL-X body used by ExMR/GVHMR, or require that extra model for a MAMMA-only workflow.

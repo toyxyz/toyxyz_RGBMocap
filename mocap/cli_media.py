@@ -46,8 +46,8 @@ def character(args, report):
             raise ValueError('--vmd-foot-ik requires VMD output.')
     if args.raw_face and not args.face:
         raise ValueError('--raw-face requires --face.')
-    if args.face and (fmt != 'fbx' or args.no_mesh):
-        raise ValueError('--face needs an FBX output with the character mesh.')
+    if args.face and fmt == 'fbx' and args.no_mesh:
+        raise ValueError('--face needs the character mesh for FBX output.')
     kind = selected_kind(take, args.result)
     if selected_export(take, kind) is None:
         raise ValueError('Prepare the selected source motion before retargeting.')
@@ -73,7 +73,8 @@ def character(args, report):
             process(dict(mode='retarget', output=str(animation), asset=str(imported),
                          result=kind, source_name=person['name'], takes=[source]), extra)
             result = json.loads((animation / 'complete.json').read_text(encoding='utf-8'))
-            face = dict(export_face=True, face_format='shape_keys', smooth_face=not args.raw_face) if args.face else {}
+            face = dict(export_face=True, face_format='pmx_morphs' if fmt=='vmd' else 'shape_keys',
+                        smooth_face=not args.raw_face) if args.face else {}
             process(dict(mode='export', output=str(work), animation=str(animation), takes=result['takes'],
                          files=[str(temporary)], source_name=person['name'], format=fmt,
                          include_mesh=not args.no_mesh, vmd_placement=placement or 'original',
