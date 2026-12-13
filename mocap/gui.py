@@ -1492,7 +1492,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         return correction_options({'auto_floor':self.auto_floor.isChecked(),'floor':self.floor_height.value(),
                                    'mode':self.correction_mode.currentData(),'foot_lock':self.foot_lock.isChecked(),'hand_lock':self.hand_lock.isChecked(),'body_contact':self.body_contact.isChecked(),
                                    'hand_floor_guard':self.hand_floor_guard.isChecked(),'knee_pin':self.knee_pin.isChecked(),
-                                   'stay_in_place':self.stay_in_place.isChecked(),'finger_smoothing':self.finger_smoothing.isChecked(),
+                                   'stay_in_place':self.stay_in_place.isChecked(),'walk_from_march':self.walk_from_march.isChecked(),'finger_smoothing':self.finger_smoothing.isChecked(),
                                    'preset':self.correction_preset.currentData(),'pelvis_offset':self.pelvis_offset.value()},
                                   model=model, result=self.selected_result(True, model=model))
 
@@ -1517,7 +1517,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     def restore_correction_options(self, options):
         from .correction_settings import correction_options
         options=correction_options(options)
-        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.body_contact,self.hand_floor_guard,self.knee_pin,self.stay_in_place,self.finger_smoothing)
+        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.body_contact,self.hand_floor_guard,self.knee_pin,self.stay_in_place,self.walk_from_march,self.finger_smoothing)
         for control in controls:control.blockSignals(True)
         try:
             self.correction_preset.setCurrentIndex(self.correction_preset.findData(options['preset']))
@@ -1526,6 +1526,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.hand_floor_guard.setChecked(options['hand_floor_guard']);self.knee_pin.setChecked(options['knee_pin'])
             for control in (self.hand_floor_guard,self.knee_pin):control.setEnabled(options['body_contact'])
             self.stay_in_place.setChecked(options['stay_in_place']);self.stay_in_place.setEnabled(options['foot_lock'])
+            self.walk_from_march.setChecked(options['walk_from_march'])
+            self.walk_from_march.setEnabled(options['foot_lock'] and not options['stay_in_place'])
             self.finger_smoothing.setChecked(options['finger_smoothing'])
             self.auto_floor.setChecked(options['auto_floor']);self.floor_height.setValue(options['floor'])
             self.pelvis_offset.setValue(options['pelvis_offset'])

@@ -58,6 +58,7 @@ DEFAULT_SETTINGS = {
         'hand_floor_guard': ('hand_floor_guard', None),
         'knee_pin': ('knee_pin', None),
         'stay_in_place': ('stay_in_place', None),
+        'walk_from_march': ('walk_from_march', None),
         'finger_smoothing': ('finger_smoothing', None),
     }),
     'processing_options': ('Processing Resources', {

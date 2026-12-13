@@ -1218,6 +1218,7 @@ default off. Projects retain their saved selections.
 | **Body** | Enable [Body Contact](#body-contact) for kneeling, sitting, crawling and rolling on a flat floor. Use **Apply Correction** to update the result. |
 | **Hand Floor Guard / Knee Pin (Experimental)** | Optional [Body Contact settings](#body-contact-options), off by default and available while **Body** is on. Hand Floor Guard keeps free hands above the floor; Knee Pin holds resting knees in place. |
 | **Stay in Place (Experimental)** | With **Foot** enabled, move the whole body horizontally to counter sliding during foot contacts. Off by default. Use **Apply Correction** after changing the option or contact timing. |
+| **Walk from March (Experimental)** | With **Foot** enabled and **Stay in Place** off, turn a march in place into a walk: the body moves forward one estimated step at each alternating foot contact and the feet stay planted. Off by default. See [Walk from March](#walk-from-march). |
 | **Finger Smoothing** | Smooth tracked finger rotations over time to remove frame-to-frame finger jitter. Off by default. Use **Apply Correction** after changing it. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
@@ -1279,6 +1280,25 @@ the whole body stays moved by the amount removed inside it, so nothing jumps at
 its edges. Foot locks already active when the correction starts keep their
 existing anchors, including when one lock spans the start of the interval.
 The temporal solve can still make small pose adjustments before the interval.
+
+### Walk from March
+
+Use **Walk from March (Experimental)** to make a walk from a video of someone
+marching in place, for example when there is no room to walk in front of the
+camera. Between two touchdowns of opposite feet, the whole body moves one step
+in the direction the feet point, so the path turns when the performer turns.
+Each foot stays on the floor where it touched down until it lifts, so it starts
+in front of the body and ends behind it. The pause where both feet are down
+moves more slowly than single support.
+
+The step length is estimated, not measured: three quarters of the pelvis height
+above the soles, shortened when needed so that a planted foot stays within 0.3
+of that height in front of or behind the pelvis. The knees, the lift of each
+step, the arm swing and the flat feet stay as they were in the march. Touchdowns
+of the same foot, or opposite touchdowns more than 0.9 s apart, add no travel,
+so the body stands still while the performer does. Edit the foot contact timing
+to choose the steps. The correction report gives the step count, step length,
+distance and mean speed. **Stay in Place** takes precedence when both are on.
 
 ### Finger Smoothing
 

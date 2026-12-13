@@ -503,7 +503,7 @@ def correct_arrays(rest, root, quat, probes, probabilities, fps=30., floor=None,
         'warning':'No confident foot contacts; foot correction was skipped.' if foot_enabled and not active.any() else
                   'Some foot locks remain unresolved; inspect the result.' if max_goal_error>.01 else ''}
     if stay_plan is not None:
-        report['stay_in_place']=stay_plan.report
+        report[stay_plan.key]=stay_plan.report
     adjacent=(transition[1:]|transition[:-1])&(~flight[1:,None])&(~flight[:-1,None])
     speed=np.linalg.norm(np.diff(goal_offsets[...,[0,2]],axis=0),axis=-1)*fps
     report['max_transition_offset_speed_mps']=float(speed[adjacent].max()) if adjacent.any() else 0.

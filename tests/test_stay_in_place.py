@@ -230,3 +230,91 @@ class OptionTracksReachThePipelines(unittest.TestCase):
             'mocap.gemx_result.load_rig': lambda project: {'names': list(BODY), 'rest': neutral},
             'mocap.gemx_correct.context': lambda *a: None})
         self.assertEqual(seen, {'stay in place': [(2, 5)], 'hand floor guard': [(1, 3)]})
+
+
+def march(frames=170, period=34, turn=0.):
+    """Feet heel-to-forefoot along +Z (turning toward +X by ``turn`` radians), each lifted 13 of every 34 frames."""
+    from scipy.spatial.transform import Rotation
+
+    probes = soles(np.zeros(frames))
+    active = np.ones((frames, 2), bool)
+    for foot, phase in ((0, 0), (1, period // 2)):
+        lifted = (np.arange(frames) + phase) % period >= period - 13
+        active[:, foot] = ~lifted
+        probes[lifted, 2 * foot:2 * foot + 2, 1] = .15
+    turns = Rotation.from_rotvec(np.linspace(0., turn, frames)[:, None] * [0, 1, 0])
+    probes = np.einsum('fij,fkj->fki', turns.as_matrix(), probes)
+    roots = np.column_stack((np.zeros(frames), np.full(frames, .93), np.zeros(frames)))
+    return roots, probes, active
+
+
+class WalkFromMarchTests(unittest.TestCase):
+    def test_each_alternating_step_moves_forward_within_reach_of_the_planted_foot(self):
+        from mocap.contact_trajectory import runs
+        from mocap.stay_in_place import MAX_PLANT_REACH, STEP_PER_PELVIS_HEIGHT, march_offset
+
+        roots, probes, active = march()
+        offset, step, steps = march_offset(roots, probes, active, 30.)
+        self.assertEqual(steps, 8)
+        self.assertGreater(step, .2)
+        self.assertLessEqual(step, STEP_PER_PELVIS_HEIGHT * .93 + 1e-9)
+        np.testing.assert_allclose(offset[:, :2], 0., atol=1e-9)
+        self.assertTrue((np.diff(offset[:, 2]) >= -1e-9).all())
+        self.assertAlmostEqual(offset[-1, 2], steps * step, places=3)
+        for foot in range(2):
+            for first, end in runs(active[:, foot]):
+                self.assertLessEqual(offset[end - 1, 2] - offset[first, 2], 2 * MAX_PLANT_REACH * .93 + 1e-6)
+
+    def test_standing_and_long_pauses_add_no_travel(self):
+        from mocap.stay_in_place import march_offset
+
+        roots, probes, active = march()
+        active[:] = True
+        self.assertEqual(march_offset(roots, probes, active, 30.)[2], 0)
+        roots, probes, active = march(260)
+        active[80:200] = True  # both feet down for four seconds
+        offset, step, steps = march_offset(roots, probes, active, 30.)
+        self.assertGreater(steps, 2)
+        self.assertLess(np.ptp(offset[90:185, 2]), 1e-6)
+
+    def test_the_path_follows_the_feet_when_they_turn(self):
+        from mocap.stay_in_place import march_offset
+
+        offset = march_offset(*march(turn=np.pi / 2), 30.)[0]
+        late = offset[-1] - offset[-30]
+        self.assertGreater(offset[-1, 0], .3)
+        self.assertGreater(offset[-1, 2], .3)
+        self.assertGreater(late[0], 3 * abs(late[2]))
+
+    def test_prepare_pins_each_stance_once_and_reports_the_walk(self):
+        roots, probes, _ = march()
+        scores = np.ones((len(roots), 4))
+        for mode in ('flat', 'multi_level'):
+            with self.subTest(mode=mode):
+                moved_roots, moved_probes, body = roots.copy(), probes.copy(), roots[:, None].copy()
+                plan = prepare(correction_options({'walk_from_march': True, 'mode': mode}),
+                               moved_roots, moved_probes, scores, 30., 0., None, body)
+                self.assertEqual(plan.key, 'walk_from_march')
+                self.assertGreater(plan.report['distance_m'], 1.)
+                np.testing.assert_allclose(body[:, 0], moved_roots)
+                np.testing.assert_allclose(moved_probes - probes - (moved_roots - roots)[:, None], 0., atol=1e-12)
+                active, anchors, _, shift, _, segments = plan.contacts
+                np.testing.assert_allclose(shift[:, [0, 2]], 0.)
+                travelling = [s for s in segments if s['end'] - s['start'] > 3 and
+                              np.ptp(moved_roots[s['start']:s['end'], 2]) > .05]
+                self.assertGreater(len(travelling), 4)
+                for segment in travelling:
+                    pinned = anchors[segment['start']:segment['end'], segment['foot']][:, [0, 2]]
+                    self.assertLess(np.ptp(pinned, axis=0).max(), 1e-6)
+
+    def test_off_by_default_and_stay_in_place_takes_precedence(self):
+        self.assertFalse(correction_options({})['walk_from_march'])
+        roots, probes, _ = march()
+        scores = np.ones((len(roots), 4))
+        moved = roots.copy()
+        plan = prepare(correction_options({'walk_from_march': True, 'stay_in_place': True}),
+                       moved, probes.copy(), scores, 30., 0., None)
+        self.assertTrue(plan is None or plan.key == 'stay_in_place')
+        self.assertLess(np.abs(moved[:, 2]).max(), 1e-6)
+        self.assertIsNone(prepare(correction_options({'walk_from_march': True, 'foot_lock': False}),
+                                  roots.copy(), probes.copy(), scores, 30., 0., None))

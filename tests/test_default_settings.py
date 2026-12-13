@@ -21,7 +21,7 @@ BUILT_IN = dict(flow_options=dict(camera_interval=0, vggt_opt=True, fast_sam=Tru
                 exmr_options=dict(static_camera=True, smoothing='global'),
                 prompthmr_options=dict(people=2, interaction=True),
                 correction=dict(auto_floor=True, floor=0.0, preset='normal', pelvis_offset=0.0, mode='flat',
-                                foot_lock=True, hand_lock=False, body_contact=False, hand_floor_guard=False, knee_pin=False, stay_in_place=False,
+                                foot_lock=True, hand_lock=False, body_contact=False, hand_floor_guard=False, knee_pin=False, stay_in_place=False, walk_from_march=False,
                                 finger_smoothing=False),
                 track_face=False,
                 face_options=dict(sensitive_detection=False, jaw_from_lips=False, steady_blinks=False))
@@ -123,7 +123,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(window.status.text(), status)
         self.assertEqual({group: len(values) for group, values in preview.items()},
                          {'GVHMR': 3, 'FlowHMR': 8, 'ExMR': 3, 'PromptHMR': 2, 'MAMMA': 1, 'GEM-X': 1,
-                          'Motion Correction': 9, 'Processing Resources': 1, 'Face Tracking': 4})
+                          'Motion Correction': 10, 'Processing Resources': 1, 'Face Tracking': 4})
         self.assertEqual(preview['GEM-X'], {'Smoothing': 'Off'})
         self.assertEqual(preview['FlowHMR']['Camera / Sampling'], 'Every 5 Frames')
         self.assertEqual(preview['FlowHMR']['VGGT-Ω OPT'], 'Off')
@@ -154,7 +154,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(preview['Motion Correction'], {'Correction Mode': 'Flat Ground', 'Lock Preset': 'Normal',
                                                          'Foot': 'On', 'Hand': 'Off', 'Body': 'Off',
                                                          'Hand Floor Guard': 'Off', 'Knee Pin (Experimental)': 'Off',
-                                                         'Stay in Place (Experimental)': 'Off', 'Finger Smoothing': 'Off'})
+                                                         'Stay in Place (Experimental)': 'Off', 'Walk from March (Experimental)': 'Off', 'Finger Smoothing': 'Off'})
         self.assertEqual(preview['Face Tracking'], {'Track Face': 'Off', 'Sensitive Detection': 'Off',
                                                     'Jaw from Lips': 'Off', 'Steady Blinks': 'Off'})
         self.assertEqual(preview, click_confirmation(reset, QDialogButtonBox.StandardButton.Ok))
@@ -257,6 +257,15 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertFalse(window.stay_in_place.isEnabled())
         window.foot_lock.setChecked(True)
         self.assertTrue(window.stay_in_place.isEnabled())
+        self.assertFalse(window.walk_from_march.isEnabled())  # Stay in Place is on
+        window.stay_in_place.setChecked(False)
+        self.assertTrue(window.walk_from_march.isEnabled())
+        window.walk_from_march.setChecked(True)
+        window.foot_lock.setChecked(False)
+        self.assertFalse(window.walk_from_march.isEnabled())
+        window.foot_lock.setChecked(True)
+        window.walk_from_march.setChecked(False)
+        window.stay_in_place.setChecked(True)
         window.save_default_settings()
         self.assertFalse(window.busy)
         self.assertEqual(window.log.toPlainText().splitlines()[-1],
@@ -391,7 +400,7 @@ class DefaultSettingsTest(unittest.TestCase):
                                       'processing_options'})
         self.assertEqual(saved['gemx_options'], dict(smoothing='off'))
         self.assertEqual(saved['correction'], dict(mode='flat', preset='normal', foot_lock=True, hand_lock=False, body_contact=False,
-                                                     hand_floor_guard=False, knee_pin=False, stay_in_place=False,
+                                                     hand_floor_guard=False, knee_pin=False, stay_in_place=False, walk_from_march=False,
                                                      finger_smoothing=False))
         self.assertEqual(saved['prompthmr_options'], dict(interaction=True, camera='moving'))
         self.assertEqual(saved['mamma_options'], dict(vggt_opt=True))
