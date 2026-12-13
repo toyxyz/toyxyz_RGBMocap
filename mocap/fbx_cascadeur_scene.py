@@ -272,7 +272,11 @@ def pure_hinge(names, pose, joints, hinges, offsets):
         good = np.flatnonzero(~np.isnan(phis))
         if len(good) == 0:
             continue
-        phis = np.interp(np.arange(n_frames), good, np.unwrap(phis[good]))
+        # The roll only lines the hinge up with the bend plane; which side the joint bends to is the sign of
+        # theta. A frame bent the other way flips the bend normal by 180 degrees, so the roll is taken modulo
+        # 180 degrees and kept continuous: the axis stays put and theta turns negative instead of the limb flipping.
+        folded = (phis[good] + math.pi / 2) % math.pi - math.pi / 2
+        phis = np.interp(np.arange(n_frames), good, np.unwrap(folded, period=math.pi))
         end_shift = roll_max = turn_max = 0.0
         for i in range(n_frames):
             U, L = pose[i, u, :3, :3], pose[i, l, :3, :3]

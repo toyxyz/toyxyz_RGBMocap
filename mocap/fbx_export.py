@@ -188,13 +188,14 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
             if [file_stat(p) for p in paths]!=stamps or selected_export(project,kind)!=paths[1]:
                 raise ValueError('Motion generation changed during export. Retry.')
             if scene is not None and context(scene['root'],project)!=scene:raise ValueError('Scene placement changed during export. Retry.')
-        from .workflow_jobs import publish_output
+        from .workflow_jobs import publish_outputs
         for (temporary, target, work), row, extra in zip(staged, rows, companions):
-            replace = row.get('replace_existing', True)
-            # The FBX first: if it cannot be published, an existing template is left untouched.
-            publish_output(temporary, target, replace=replace)
+            # An FBX and its Cascadeur template are published together: if either fails,
+            # both previous files are kept.
+            pairs = [(temporary, target)]
             if work is not None and work in cascadeur_dirs:
-                publish_output(work/'cascadeur.qrigcasc', extra[0], replace=replace)
+                pairs.append((work/'cascadeur.qrigcasc', extra[0]))
+            publish_outputs(pairs, replace=row.get('replace_existing', True))
         return len(staged)
     finally:
         for output,_,work in staged:

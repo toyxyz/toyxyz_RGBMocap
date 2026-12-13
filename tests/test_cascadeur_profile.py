@@ -159,6 +159,50 @@ class CascadeurHingeTest(unittest.TestCase):
         turns = np.array([scene.rotation_vector(r @ relative[0].T) for r in relative[1:]])
         np.testing.assert_allclose(np.cross(turns, axis), 0.0, atol=1e-9)
 
+    def test_frames_bent_the_other_way_keep_the_axis_and_turn_theta_negative(self):
+        bends = np.linspace(0.3, 1.4, 40)
+        bends[[12, 13, 27]] = (-0.35, -0.3, -0.4)  # a few frames bend past straight
+        names, pose = limb(bends)
+        axis, report = scene.find_hinge(names, pose, self.JOINT)
+        self.assertIsNotNone(axis, report)
+        joints = {'ForeArm': self.JOINT}
+        offsets = {'ForeArm': scene.hinge_offset(names, pose, self.JOINT, axis)}
+        out, report = scene.pure_hinge(names, pose, joints, {'ForeArm': axis}, offsets)
+        self.assertLess(report['ForeArm']['upper_roll_max_deg'], 1.0)  # no 180 degree roll of the upper bone
+        self.assertLess(report['ForeArm']['end_shift_m'], 1e-6)
+        np.testing.assert_allclose(out[:, 2], pose[:, 2], atol=1e-9)
+        upper = out[:, 0, :3, :3]
+        steps = [math.degrees(np.linalg.norm(scene.rotation_vector(a.T @ b))) for a, b in zip(upper, upper[1:])]
+        self.assertLess(max(steps), 20.0)
+        d1 = np.einsum('fij,j->fi', upper, (0.0, 1.0, 0.0))
+        d2 = out[:, 2, :3, 3] - out[:, 1, :3, 3]
+        world_axis = np.einsum('fij,j->fi', upper, axis)
+        signs = np.sign(np.einsum('fi,fi->f', np.cross(d1, d2), world_axis))
+        self.assertTrue((signs[[12, 13, 27]] < 0).all() and (np.delete(signs, [12, 13, 27]) > 0).all())
+
+
+class PublishTogetherTest(unittest.TestCase):
+    def test_a_failed_template_keeps_both_previous_files(self):
+        from mocap import workflow_jobs
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            fbx, template = folder / 'take.fbx', folder / 'take.qrigcasc'
+            fbx.write_text('old fbx'); template.write_text('old template')
+            new_fbx, new_template = folder / 'new.fbx', folder / 'new.qrigcasc'
+            new_fbx.write_text('new fbx'); new_template.write_text('new template')
+            real = workflow_jobs.publish_output
+            def failing(source, target, **kw):
+                if Path(target).suffix == '.qrigcasc':
+                    raise OSError('disk full')
+                return real(source, target, **kw)
+            with patch.object(workflow_jobs, 'publish_output', failing), self.assertRaises(OSError):
+                workflow_jobs.publish_outputs([(new_fbx, fbx), (new_template, template)])
+            self.assertEqual((fbx.read_text(), template.read_text()), ('old fbx', 'old template'))
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ['new.qrigcasc', 'take.fbx', 'take.qrigcasc'])
+            workflow_jobs.publish_outputs([(new_template, template)])
+            self.assertEqual(template.read_text(), 'new template')
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ['take.fbx', 'take.qrigcasc'])
+
 
 
 def mixamo_bones(neck1=False, fingers=True):
