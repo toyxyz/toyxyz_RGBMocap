@@ -138,7 +138,7 @@ class FootLockEditor:
 
     def _fixed_rows(self):
         if self.contacts_supported and self.object_contact_bounds is not None:
-            return (2, 3)
+            return (0, 1, 2, 3)
         return self._correction_rows(0, FIXED_CONTACT_ROWS)
 
     def _option_rows(self):
@@ -232,10 +232,10 @@ class FootLockEditor:
         return self._active_tracks(frame,2) if self.object_contact_bounds is None else (False,False)
 
     def active_object_contacts(self,frame):
-        return self._active_tracks(frame,2) if self.object_contact_bounds is not None else (False,False)
+        return self._active_tracks(frame,0)+self._active_tracks(frame,2) if self.object_contact_bounds is not None else (False,)*4
 
     def _row_enabled(self,row):
-        if self.object_contact_bounds is not None:return row in (2,3)
+        if self.object_contact_bounds is not None:return row in (0,1,2,3)
         return 0<=row<len(self.contact_track_enabled) and self.contact_track_enabled[row]
 
     def _active_tracks(self,frame,first):

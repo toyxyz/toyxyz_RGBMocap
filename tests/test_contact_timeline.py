@@ -144,7 +144,14 @@ class ContactTimelineTests(unittest.TestCase):
         for frame in (5, 44):
             QTest.mouseDClick(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(frame)), row))
         self.assertEqual(timeline.contacts[2], [(44, 50)])
-        self.assertEqual(timeline.active_object_contacts(46), (True, False))
+        self.assertEqual(timeline.active_object_contacts(46), (False, False, True, False))
+        foot = timeline._row_y(1) + 8  # object foot lanes are editable too
+        for frame in (12,):
+            QTest.mouseDClick(timeline, Qt.LeftButton, pos=QPoint(round(timeline.frame_x(frame)), foot))
+        self.assertEqual(timeline.contacts[1], [(12, 21)])
+        self.assertEqual(timeline.active_object_contacts(20), (False, True, False, False))
+        QTest.keyClick(timeline, Qt.Key_Z, Qt.ControlModifier)
+        self.assertEqual(timeline.contacts[1], [])
         self.assertEqual(timeline.active_hand_contacts(46), (False, False))
         QTest.keyClick(timeline, Qt.Key_Delete)
         self.assertEqual(timeline.contacts[2], [])
