@@ -27,6 +27,7 @@ MIN_SIN = 0.2  # bends below asin(0.2) do not define a hinge
 MIN_FRAMES = 5  # frames that must show the axis
 MIN_PLANE_SHARE = 0.8  # share of the bend-normal spread along the estimated axis
 MIN_FLEXION_SHARE = 0.8  # share of the bend on the flexion side of the axis
+MAX_TURNED_SHARE = 0.1  # share of frames whose bend plane may turn more than 90 degrees away from the hinge
 
 NATIVE77 = {
     'Spine1': 'Spine', 'Spine2': 'Spine1', 'Chest': 'Spine2', 'Neck1': 'Neck', 'Neck2': 'Neck1',
@@ -213,33 +214,59 @@ def bend_rest(arm, joints, hinges, offsets):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
-def pure_hinge(names, pose, joints, hinges, offsets):
+def hinge_rolls(names, pose, joint, h, a1):
+    """Per-frame roll of the upper bone about its segment that lines the hinge up with the bend plane,
+    or None when no frame bends enough to show the plane."""
+    u, l, e = (names.index(n) for n in joint[:3])
+    n_frames = len(pose)
+    phis = np.full(n_frames, np.nan)
+    for i in range(n_frames):
+        U = pose[i, u, :3, :3]
+        d1 = U @ a1
+        d2 = unit(pose[i, e, :3, 3] - pose[i, l, :3, 3])
+        c = np.cross(d1, d2)
+        if np.linalg.norm(c) >= MIN_SIN:
+            phis[i] = signed_angle(U @ h, c / np.linalg.norm(c), d1)
+    good = np.flatnonzero(~np.isnan(phis))
+    if len(good) == 0:
+        return None
+    # The roll only lines the hinge up with the bend plane; which side the joint bends to is the sign of
+    # theta. A frame bent the other way flips the bend normal by 180 degrees, so the roll is taken modulo
+    # 180 degrees and kept continuous: the axis stays put and theta turns negative instead of the limb flipping.
+    folded = (phis[good] + math.pi / 2) % math.pi - math.pi / 2
+    return np.interp(np.arange(n_frames), good, np.unwrap(folded, period=math.pi))
+
+
+def drop_turned_hinges(names, pose, joints, hinges, offsets, axes):
+    """Rolls for each hinge. A joint whose bend plane turns more than 90 degrees from the hinge on a large
+    share of frames has no single hinge (the roll would carry a half turn to the end of the clip): it is
+    left unchanged, like a joint without a clear axis."""
+    rolls = {}
+    for key in list(offsets):
+        phis = hinge_rolls(names, pose, joints[key], hinges[key], offsets[key][1])
+        if phis is None:
+            continue
+        turned = float(np.mean(np.abs(phis) > math.pi / 2))
+        if turned > MAX_TURNED_SHARE:
+            axes[key]['skipped'] = f'its bend plane turns more than 90 degrees from the hinge on {turned:.0%} of frames'
+            hinges[key] = None
+            del offsets[key]
+            print(f'Cascadeur profile: {key} left unchanged: {axes[key]["skipped"]}.', flush=True)
+            continue
+        rolls[key] = phis
+    return rolls
+
+
+def pure_hinge(names, pose, joints, hinges, offsets, rolls):
     """Rewrite upper and lower bones so each joint only turns about its hinge: the upper bone rolls about its
     segment, the lower bone is upper @ roll(h, theta) @ offset. Joint and end bone keep their world transforms."""
     pose = pose.copy()
     report = {}
-    for key, h in hinges.items():
-        if h is None:
-            continue
+    for key, phis in rolls.items():
+        h = hinges[key]
         u, l, e = (names.index(n) for n in joints[key][:3])
         offset, a1, b2 = offsets[key]
         n_frames = len(pose)
-        phis = np.full(n_frames, np.nan)
-        for i in range(n_frames):
-            U = pose[i, u, :3, :3]
-            d1 = U @ a1
-            d2 = unit(pose[i, e, :3, 3] - pose[i, l, :3, 3])
-            c = np.cross(d1, d2)
-            if np.linalg.norm(c) >= MIN_SIN:
-                phis[i] = signed_angle(U @ h, c / np.linalg.norm(c), d1)
-        good = np.flatnonzero(~np.isnan(phis))
-        if len(good) == 0:
-            continue
-        # The roll only lines the hinge up with the bend plane; which side the joint bends to is the sign of
-        # theta. A frame bent the other way flips the bend normal by 180 degrees, so the roll is taken modulo
-        # 180 degrees and kept continuous: the axis stays put and theta turns negative instead of the limb flipping.
-        folded = (phis[good] + math.pi / 2) % math.pi - math.pi / 2
-        phis = np.interp(np.arange(n_frames), good, np.unwrap(folded, period=math.pi))
         end_shift = roll_max = turn_max = 0.0
         for i in range(n_frames):
             U, L = pose[i, u, :3, :3], pose[i, l, :3, :3]
@@ -376,8 +403,9 @@ def export(work):
         if hinges[key] is None:
             print(f'Cascadeur profile: {key} left unchanged: {axes[key]["skipped"]}.', flush=True)
     offsets = {key: hinge_offset(names, pose, joints[key], h) for key, h in hinges.items() if h is not None}
+    rolls = drop_turned_hinges(names, pose, joints, hinges, offsets, axes)
     bend_rest(arm, joints, hinges, offsets)
-    pose, report = pure_hinge(names, pose, joints, hinges, offsets)
+    pose, report = pure_hinge(names, pose, joints, hinges, offsets, rolls)
     write_keys(arm, names, pose, frames)
 
     progress(2, 'Writing Cascadeur FBX')
