@@ -194,7 +194,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Reconstruct one or several people and preview the body mesh and animation bones.
 - Edit foot, hand and body contact timing, including applying or clearing a whole track. The timeline shows enabled correction tracks. Stay in Place and Hand Floor Guard can each be limited to selected frames. See [Motion Correction](docs/USER_GUIDE.md#motion-correction).
 - Reduce finger jitter in corrected ExMR, MAMMA and GVHMR with HandFlow using [Finger Smoothing](docs/USER_GUIDE.md#finger-smoothing).
-- Retarget motion to Mixamo FBX, VRM and PMX humanoid characters. PMX VMD supports [experimental Foot IK and Center root motion](docs/USER_GUIDE.md#character-retargeting).
+- Retarget motion to Mixamo FBX, Unreal Mannequin FBX, VRM and PMX humanoid characters. PMX VMD supports [experimental Foot IK and Center root motion](docs/USER_GUIDE.md#character-retargeting).
 - Export source animation as FBX or BVH (Generic/Blender or 3ds Max Biped), with FBX A/T reference poses, an optional leading reference frame, per-person origin placement and symmetrical rest pose; export characters as FBX with or without meshes,
   or PMX character motion as VMD for MMD.
 - Export portable Blender projects with source animation, video and saved cameras; MAMMA can include animated body meshes and every camera.

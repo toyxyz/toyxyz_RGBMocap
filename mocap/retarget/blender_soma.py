@@ -8,7 +8,7 @@ from mathutils import Matrix
 import numpy as np
 
 from mocap.gemx_result import FPS, MESH, POSE, load_rig
-from mocap.gemx_retarget import BODY, finger_mapping
+from mocap.gemx_retarget import BODY, CHILD, finger_mapping
 from .blender_bake import A, align, curves, key_values, rotation
 from .file_paths import io_path, save_blend
 from .mapping import body_trajectory_root
@@ -57,6 +57,17 @@ def bake(out, kind, project, motion=None):
         rest_direction = heads[arm_joint] - heads[shoulder]
         tracked = (native[:, source_arm, :3, 3] - native[:, source_collar, :3, 3]) @ axes_map.T
         clavicles[shoulder] = rest_direction, tracked
+    # Rest-relative rotations keep the rest-pose difference between the rigs:
+    # an A-pose arm would stay below a T-pose source arm in every frame. Swing
+    # each mapped segment's rest direction onto the native one.
+    target_of = {source: target for target, source in mapping.items()}
+    rest_swing = {}
+    for name, source in mapping.items():
+        child = CHILD.get(source)
+        if name in clavicles or child not in target_of or child not in source_indices:
+            continue
+        native_direction = source_rest[source_indices[child], :3, 3] - source_rest[source_indices[source], :3, 3]
+        rest_swing[name] = align(heads[target_of[child]] - heads[name], axes_map @ native_direction)
     target_length = sum(np.linalg.norm(heads[targets[a]] - heads[targets[b]]) for a, b in ((1, 4), (4, 7), (2, 5), (5, 8)))
     source_length = sum(np.linalg.norm(source_rest[source_indices[BODY[a]], :3, 3] -
                                        source_rest[source_indices[BODY[b]], :3, 3]) for a, b in ((1, 4), (4, 7), (2, 5), (5, 8)))
@@ -86,6 +97,8 @@ def bake(out, kind, project, motion=None):
         j = source_indices[mapping[name]]
         delta = native[:, j, :3, :3] @ source_rest[j, :3, :3].T
         desired = axes_map @ delta @ axes_map.T
+        if name in rest_swing:
+            desired = desired @ rest_swing[name]
         if name in clavicles:
             rest_direction, tracked = clavicles[name]
             # Preserve the source roll while aiming the target shoulder segment.
