@@ -1,6 +1,7 @@
 """Fetch pinned upstream support archives and stage them without touching active files."""
 from pathlib import Path, PurePosixPath
-import hashlib, json, os, shutil, stat, urllib.request, zipfile
+from urllib.error import HTTPError
+import hashlib, json, os, shutil, stat, zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -45,7 +46,22 @@ def stage(destination,cache,lock):
     cache.mkdir(parents=True,exist_ok=True)
     native=ROOT/lock['correction']['path']
     if not valid(native,lock['correction']):raise ValueError('Prebuilt motion correction module is missing or has the wrong hash')
-    blender=download(cache,'blender-4.5.0',lock['blender'])
+    blender_name = 'blender-4.5.0'
+    blender_spec = lock['blender']
+    try:
+        blender = download(cache, blender_name, blender_spec)
+    except HTTPError as exc:
+        if exc.code != 403:
+            raise
+        raise RuntimeError(
+            'The Blender download was denied (HTTP 403 Forbidden). To continue:\n'
+            '  1. Open the official Blender download page in your browser:\n'
+            '     https://mirror.blender.org/release/Blender4.5/\n'
+            f"  2. Download {blender_spec['archive_root']}.zip. Keep it as a ZIP.\n"
+            '  3. Save it under this exact name and path:\n'
+            f'     {cache / (blender_name + ".zip")}\n'
+            '  4. Run install.cmd again. Setup will verify and reuse the ZIP.'
+        ) from None
     ffmpeg=download(cache,'ffmpeg-7.1.1',lock['ffmpeg'])
     out=destination/'runtime_character'; extract(blender,lock['blender']['archive_root'],out,lambda parts:bool(parts))
     if not (out/'blender.exe').is_file():raise ValueError('Blender executable missing in archive')

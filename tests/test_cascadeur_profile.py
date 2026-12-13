@@ -181,6 +181,15 @@ class CascadeurHingeTest(unittest.TestCase):
         self.assertTrue((signs[[12, 13, 27]] < 0).all() and (np.delete(signs, [12, 13, 27]) > 0).all())
 
 
+class CharacterCascadeurFaceTest(unittest.TestCase):
+    def test_cascadeur_profile_refuses_baked_shape_keys(self):
+        from mocap.retarget import worker
+        job = dict(takes=[{}], files=['a.fbx'], format='fbx', include_mesh=True, fbx_profile='cascadeur',
+                   export_face=True, face_format='shape_keys')
+        with self.assertRaisesRegex(ValueError, 'Cascadeur FBX profile does not bake'):
+            worker.export_takes(job, Path('unused'))
+
+
 class PublishTogetherTest(unittest.TestCase):
     def test_a_failed_template_keeps_both_previous_files(self):
         from mocap import workflow_jobs

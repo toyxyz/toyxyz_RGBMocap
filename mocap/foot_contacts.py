@@ -3,6 +3,8 @@ import json
 import math
 from pathlib import Path
 
+from .option_tracks import OPTION_TRACKS
+
 BASES=('initial','refined','footmr_initial','footmr_refined')
 BASES=(*BASES,*('handflow_'+name for name in BASES))
 FOOT_COLORS=('#56b6a7','#c78f5f')
@@ -16,6 +18,9 @@ BODY_TRACKS=(
     ('hip',0,'Pelvis'),('head',0,'Head'),
 )
 BODY_KEYS={f'{kind}_{side}':(kind,side) for kind,side,_ in BODY_TRACKS}
+# Correction options limited to frame ranges (option_tracks.py, the timeline's Options group). Saved in the edit
+# file's 'options' and read with the body tracks; a missing track means the whole clip.
+TRACK_KEYS=(*BODY_KEYS,*(track.key for track in OPTION_TRACKS))
 
 
 def normalize_track(track, frames=None, *, join_adjacent=False):
@@ -54,7 +59,15 @@ def timing_pair(ranges, first):
 
 
 def body_overrides(body):
-    return {BODY_KEYS[key]:track for key,track in body.items()}
+    return {BODY_KEYS[key]:track for key,track in body.items() if key in BODY_KEYS}
+
+
+def range_mask(ranges, frames):
+    """[frames] booleans, True on the frames inside the [start, end) intervals of an option track."""
+    import numpy as np
+    inside=np.zeros(frames,bool)
+    for start,end in normalize_track(ranges,frames):inside[start:end]=True
+    return inside
 
 
 def timeline_timing(report, frames, generated, automatic, edited, body, revision, applied_revision):
@@ -69,7 +82,8 @@ def timeline_timing(report, frames, generated, automatic, edited, body, revision
     auto_body=body_report.get('automatic_ranges',detected)
     generated=generated+[normalize_track(detected[key],frames,join_adjacent=True) for key in BODY_KEYS]
     automatic=automatic+[normalize_track(auto_body.get(key,[]),frames,join_adjacent=True) for key in BODY_KEYS]
-    overrides=(list(edited or [])+[None]*4)[:4]+[body.get(key) for key in BODY_KEYS]
+    for tracks in (generated,automatic):tracks.extend([(0,frames)] for _ in OPTION_TRACKS)  # option tracks: whole clip
+    overrides=(list(edited or [])+[None]*4)[:4]+[body.get(key) for key in TRACK_KEYS]
     baseline=automatic if revision!=applied_revision else generated
     return dict(ranges=[auto if manual is None else manual for auto,manual in zip(baseline,overrides)],
                 automatic=automatic,overrides=overrides,manual=any(track is not None for track in overrides))
@@ -105,7 +119,7 @@ def read_contact_edits(project, base, context):
     if data.get('revision')!=state['revision']:raise ValueError('Incomplete foot-lock save; edit the tracks again')
     ranges=data.get('ranges')
     if ranges is not None:ranges=normalize_ranges(ranges,context['frames'])
-    body=normalize_body(data.get('body',{}),context['frames'])
+    body=normalize_body({**data.get('body',{}),**data.get('options',{})},context['frames'])
     return ranges,body,state['revision'],''
 
 
@@ -115,7 +129,7 @@ def read_edit(project, base, context):
 
 
 def normalize_body(body, frames):
-    if not isinstance(body,dict) or set(body)-BODY_KEYS.keys():
+    if not isinstance(body,dict) or set(body)-set(TRACK_KEYS):
         raise ValueError('Unknown body contact track')
     return {key:normalize_track(track,frames) for key,track in body.items()}
 
@@ -134,7 +148,10 @@ def save_edit(project, base, ranges, context, *, body=None):
     state={**context,'revision':revision,'manual':ranges is not None or bool(body)}
     if state['manual']:
         filename=f'footlock_{base}_edit{0 if previous.get("file","").endswith("edit1.json") else 1}.json'
-        atomic_json(Path(project)/filename,{'revision':revision,'ranges':ranges,'body':body})
+        payload={'revision':revision,'ranges':ranges,'body':{key:track for key,track in body.items() if key in BODY_KEYS}}
+        options={key:track for key,track in body.items() if key not in BODY_KEYS}
+        if options:payload['options']=options  # older versions read only 'body', ignore this and use the whole clip
+        atomic_json(Path(project)/filename,payload)
         state['file']=filename
     atomic_json(state_path(project,base),state)
     return state

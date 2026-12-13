@@ -133,9 +133,9 @@ def request_for(args, video):
             or not 4 <= round((last - first) * 30) <= 1800):
         raise ValueError('Choose 4–1800 frames at 30 fps within the common video range.')
     last = min(duration, last)
-    exmr, correction, compute = chosen_settings(args, state)
     selected = state.get('pipeline', {}).get('result', 'corrected_initial')
     enabled = args.correction if args.correction is not None else selected.startswith('corrected_')
+    exmr, correction, compute = chosen_settings(args, state, result='corrected_initial' if enabled else 'initial')
     rife = args.rife if args.rife is not None else bool(state.get('interpolation'))
     interpolation = next((value for fps in fps_values if (value := recipe(rife, fps))), '')
     required = [f'{model}_assets']

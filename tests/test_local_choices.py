@@ -309,6 +309,54 @@ class LocalChoicesTest(unittest.TestCase):
         dialog.reject()
         self.assertIs(self.read()['character_export']['include_mesh'], False)
 
+    def test_character_shape_keys_are_opt_in_and_need_the_mesh(self):
+        self.assertEqual(self.dialog().face_export.format.findData('shape_keys'), -1)
+        dialog = self.dialog(CharacterExportDialog, 'fbx')
+        self.assertFalse(dialog.options()['export_face'])
+        dialog.face_export.checkbox.setChecked(True)
+        dialog.face_export.format.setCurrentIndex(dialog.face_export.format.findData('shape_keys'))
+        dialog.mesh.setChecked(False)
+        with patch('mocap.character_export_dialog.QMessageBox.warning') as warning:
+            dialog.accept()
+        warning.assert_called_once()
+        self.assertNotEqual(dialog.result(), QDialog.Accepted)
+        dialog.mesh.setChecked(True)
+        dialog.accept()
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        self.assertEqual(self.dialog(CharacterExportDialog, 'fbx').options()['face_format'], 'shape_keys')
+
+    def test_pmx_dialog_keeps_explicit_face_sidecar_when_switching_to_vmd(self):
+        dialog = self.dialog(CharacterExportDialog, 'pmx')
+        dialog.face_export.checkbox.setChecked(True)
+        combo = dialog.face_export.format
+        combo.setCurrentIndex(combo.findData('txt'))
+        combo.activated.emit(combo.currentIndex())
+        dialog.format.setCurrentIndex(dialog.format.findData('vmd'))
+        self.assertEqual(dialog.options()['face_format'], 'txt')
+        dialog.format.setCurrentIndex(dialog.format.findData('fbx'))
+        dialog.accept()
+        reopened = self.dialog(CharacterExportDialog, 'pmx')
+        reopened.format.setCurrentIndex(reopened.format.findData('vmd'))
+        self.assertEqual(reopened.options()['face_format'], 'txt')
+        reopened.reset_defaults()
+        reopened.format.setCurrentIndex(reopened.format.findData('vmd'))
+        self.assertEqual(reopened.options()['face_format'], 'pmx_morphs')
+
+    def test_pmx_dialog_uses_native_face_option_for_vmd(self):
+        dialog = self.dialog(CharacterExportDialog, 'pmx')
+        dialog.format.setCurrentIndex(dialog.format.findData('vmd'))
+        dialog.face_export.checkbox.setChecked(True)
+        self.assertEqual(dialog.options()['face_format'], 'pmx_morphs')
+        self.assertFalse(dialog.options()['include_mesh'])
+        with patch('mocap.character_export_dialog.QMessageBox.warning') as warning:
+            dialog.accept()
+        warning.assert_not_called()
+        self.assertEqual(dialog.result(), QDialog.Accepted)
+        reopened = self.dialog(CharacterExportDialog, 'pmx')
+        self.assertEqual(reopened.options()['face_format'], 'pmx_morphs')
+        reopened.format.setCurrentIndex(reopened.format.findData('fbx'))
+        self.assertEqual(reopened.options()['face_format'], 'shape_keys')
+
 
 if __name__ == '__main__':
     unittest.main()

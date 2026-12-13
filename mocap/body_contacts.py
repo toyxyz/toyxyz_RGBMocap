@@ -33,7 +33,7 @@ LEG_KINDS = ('knee', 'shin')
 CONFIG = dict(speed=.30, seat_speed=.60, leverage=2., wrist_move=.10, rate=.03, minimum=.15, gap=2, travel=.05, ramp=.2, iterations=4, clearance=.01, cap_raise=False,
               tolerance=1.,
               knee_pin=False, pin_move=.15, pin_swivel=45., pin_twist=15., pin_step=.02, pin_bridge=.6, pin_travel=.05, pin_ankle=25.,
-              hand_floor_guard=False, hand_step=.02)
+              hand_floor_guard=False, hand_step=.02, hand_floor_ranges=None, hand_edge_step=.005)
 # Lock Preset -> contact timing. Normal is CONFIG. Weak accepts fewer, clearer contacts (lower, slower, longer);
 # Strong accepts faster-moving patches and bridges short dropouts (a higher contact height let a knee that is still
 # coming down start a contact early). Root, leg and arm goals are the same for all presets.
@@ -74,9 +74,13 @@ def layout_from_codes(codes):
     return [(names[int(k)], int(s)) for k, s in np.asarray(codes).reshape(-1, 2)]
 
 
-def options_config(options):
-    """Body Contact sub-options of the correction options -> BodyContacts config (both off = unchanged)."""
-    return dict(hand_floor_guard=bool(options.get('hand_floor_guard')), knee_pin=bool(options.get('knee_pin')))
+def options_config(options, tracks=None):
+    """Body Contact sub-options of the correction options -> BodyContacts config (both off = unchanged).
+    ``tracks``: the saved contact edits; a Hand Floor Guard track limits the guard to its frames."""
+    config = dict(hand_floor_guard=bool(options.get('hand_floor_guard')), knee_pin=bool(options.get('knee_pin')))
+    if (tracks or {}).get('hand_floor_guard') is not None:
+        config['hand_floor_ranges'] = tracks['hand_floor_guard']
+    return config
 
 
 def hand_vertices(weights, limit=96):
@@ -135,6 +139,29 @@ def taper(mask, radius):
             if e - 1 + k < n:
                 w[e - 1 + k] = max(w[e - 1 + k], v)
     return w
+
+
+def edge_ease(inside, height, step, shortest, longest):
+    """Ease inside each edge, using only the heights in that edge's own interval."""
+    def ramp(heights):
+        radius = shortest
+        while True:
+            peak = heights[:radius + 1].max()
+            wider = min(longest, int(np.ceil(np.pi * peak / (2 * step))) - 1)
+            if wider <= radius:
+                samples = np.arange(1, min(len(heights), radius) + 1)
+                return .5 * (1. - np.cos(np.pi * samples / (radius + 1)))
+            radius = wider
+
+    weight = np.asarray(inside, dtype=np.float64).copy()
+    for start, end in intervals(inside):
+        if start > 0:
+            left = ramp(height[start:end])
+            weight[start:start + len(left)] = left
+        if end < len(weight):
+            right = ramp(height[start:end][::-1])[::-1]
+            weight[end - len(right):end] = np.minimum(weight[end - len(right):end], right)
+    return weight
 
 
 def region_vertices(rest_vertices, weights, rest, knee_radius=.09, elbow_radius=.08):
@@ -791,8 +818,12 @@ class BodyContacts:
         floor get a wrist goal raised by the penetration; the raise changes by <= ``hand_step`` per frame (a bound on the
         correction, not a filter).  The fixed-length arm solve (hand_lock.solve) bends the elbow, its branch continuous
         in time; the +-30 degree elbow limit keeps a residual.  Hand Lock (``palm_segments``) and elbow contact frames keep
-        their arm, the guard eases out towards them.  Arm only, in place on ``quat``."""
+        their arm, the guard eases out towards them.  ``hand_floor_ranges`` (None: the whole clip) limits the guard to
+        [start, end) intervals: only a penetration inside them counts, the frames outside keep their arm, and at each
+        interval edge the guard eases in or out inside the interval over at least ``ramp``, longer for a deeper raise
+        there, so that the easing changes it by at most ``hand_edge_step`` a frame.  Arm only, in place on ``quat``."""
         from .correction import PARENTS, fk
+        from .foot_contacts import range_mask
         from .hand_lock import solve
         cfg = self.cfg
         if not cfg['hand_floor_guard'] or getattr(self, 'rest', None) is None or hand_points is None:
@@ -808,11 +839,15 @@ class BodyContacts:
 
         low, j, g = lowest(quat)
         need = np.maximum(floor - low, 0.)
+        outside = np.zeros(n, bool) if cfg['hand_floor_ranges'] is None else ~range_mask(cfg['hand_floor_ranges'], n)
+        need[outside] = 0.
+        spans = intervals(~outside)
         rate = cfg['hand_step'] * 30. / self.fps
-        for t in range(1, n):
-            need[t] = np.maximum(need[t], need[t - 1] - rate)
-        for t in range(n - 2, -1, -1):
-            need[t] = np.maximum(need[t], need[t + 1] - rate)
+        for start, end in spans:
+            for t in range(start + 1, end):
+                need[t] = np.maximum(need[t], need[t - 1] - rate)
+            for t in range(end - 2, start - 1, -1):
+                need[t] = np.maximum(need[t], need[t + 1] - rate)
         active = need > 1e-4
         if active.any():
             targets = j[:, [20, 21]].copy()
@@ -827,10 +862,16 @@ class BodyContacts:
                 shoulder, elbow, wrist = 16 + h, 18 + h, 20 + h
                 weight = np.ones(n)
                 if locked.any():
-                    distance = np.linalg.norm(moved[:, elbow] - j[:, elbow], axis=1).max()
-                    radius = int(np.clip(np.ceil(np.pi * distance / (2 * rate)) - 1, 2,
-                                         8 * max(2, round(self.fps * cfg['ramp']))))
-                    weight -= taper(locked, radius)
+                    distance = np.linalg.norm(moved[:, elbow] - j[:, elbow], axis=1)
+                    for start, end in spans:
+                        radius = int(np.clip(np.ceil(np.pi * distance[start:end].max() / (2 * rate)) - 1, 2,
+                                             8 * max(2, round(self.fps * cfg['ramp']))))
+                        left, right = max(0, start - radius), min(n, end + radius)
+                        weight[start:end] -= taper(locked[left:right], radius)[start-left:end-left]
+                if outside.any():
+                    shortest = max(2, round(self.fps * cfg['ramp']))
+                    weight = np.minimum(weight, edge_ease(~outside, need[:, h], cfg['hand_edge_step'] * 30. / self.fps,
+                                                          shortest, 8 * shortest))
                 active[:, h] &= weight > 0.
                 arm = [shoulder, elbow, wrist]
                 upper = self.rest[elbow] - self.rest[shoulder]
@@ -842,7 +883,7 @@ class BodyContacts:
                                                   j[frames, elbow] - j[frames, shoulder], rate, start > 0, end < n)
         low, _, _ = lowest(quat)
         self.stats['hand_floor_frames'] = int(active.any(1).sum())
-        self.stats['hand_floor_residual_max_m'] = float(np.maximum(floor - low, 0.).max())
+        self.stats['hand_floor_residual_max_m'] = float(np.maximum(floor - low, 0.)[~outside].max(initial=0.))
         return bool(active.any())
 
     def report(self):

@@ -189,6 +189,10 @@ every clip fits memory; the full 60-second limit has not been validated.
    existing 52-bone source-export convention. Use **File > Save Project As** to
    keep a named copy; reopen its `project.json` with **File > Open Project**.
 
+[Finger Smoothing](USER_GUIDE.md#finger-smoothing) reduces tracked finger
+jitter in the corrected export skeleton. Turn it on under **Motion Correction**
+and click **Apply Correction** to use it with a saved take.
+
 Existing results can restore camera thumbnails and switching from the videos
 prepared for the saved take. If you move or lose the original files, you can
 still review the saved range for each available view. A camera with no video

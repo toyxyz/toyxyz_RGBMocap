@@ -23,7 +23,8 @@ def correction_flags(parser):
     floor.add_argument('--floor', type=float, help='Manual floor in metres.')
     floor.add_argument('--auto-floor', action='store_true')
     parser.add_argument('--pelvis-offset', type=float)
-    for option in ('--foot-lock', '--hand-lock', '--body-contact', '--hand-floor-guard', '--knee-pin', '--stay-in-place'):
+    for option in ('--foot-lock', '--hand-lock', '--body-contact', '--hand-floor-guard', '--knee-pin', '--stay-in-place',
+                   '--finger-smoothing'):
         parser.add_argument(option, action=argparse.BooleanOptionalAction)
     parser.add_argument('--compute', choices=('auto', 'low_memory'))
 

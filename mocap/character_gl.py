@@ -1,4 +1,4 @@
-"""GPU skinning for imported characters; only a compact bone palette changes per frame."""
+"""GPU skinning with optional ARKit morphs for imported characters."""
 import numpy as np
 from PySide6.QtOpenGL import QOpenGLShader,QOpenGLBuffer,QOpenGLTexture
 from PySide6.QtGui import QImage,QMatrix4x4,QVector4D
@@ -10,10 +10,19 @@ layout(std430,binding=0) readonly buffer Model { float model[]; };
 struct Vertex { vec4 position; vec4 normal; };
 layout(std430,binding=1) buffer Output { Vertex vertices[]; };
 layout(std430,binding=4) readonly buffer Frame { float pose[]; };
+layout(std430,binding=5) readonly buffer FaceOffsets { uint faceOffsets[]; };
+layout(std430,binding=6) readonly buffer FaceDeltas { vec4 faceDeltas[]; };
 uniform int vertexCount;
+uniform int faceWeightStart;
 void main(){
  uint i=gl_GlobalInvocationID.x;if(i>=uint(vertexCount))return;
  vec4 v=vec4(model[3*i],model[3*i+1],model[3*i+2],1);
+ if(faceWeightStart>=0){
+  for(uint k=faceOffsets[i];k<faceOffsets[i+1u];k++){
+   vec4 delta=faceDeltas[k];
+   v.xyz+=delta.xyz*pose[faceWeightStart+int(delta.w)];
+  }
+ }
  int r=3*vertexCount+2*int(i);int a=int(model[r]);int n=int(model[r+1]);
  vec3 p=vec3(0);
  for(int k=0;k<n;k++){
@@ -54,6 +63,7 @@ class CharacterRenderer(MeshRenderer):
         self.surface=self.program(((QOpenGLShader.Vertex,VERTEX),(QOpenGLShader.Fragment,FRAGMENT)))
         self.textured=self.program(((QOpenGLShader.Vertex,TEXTURE_VERTEX),(QOpenGLShader.Fragment,TEXTURE_FRAGMENT)))
         self.textures={};self.batches=[]
+        self.face_weights=None
 
     def load(self,asset,palette):
         if self.asset_key==asset['key']:return
@@ -62,7 +72,18 @@ class CharacterRenderer(MeshRenderer):
         self.model=self.buffer(np.concatenate([asset['vertices'].ravel(),asset['rows'].ravel(),asset['weights'].ravel()]).astype('float32'))
         self.vertices=self.buffer(self.vertex_count*32)
         self.offsets=self.buffer(asset['offsets']);self.neighbors=self.buffer(asset['neighbors'])
-        self.frame=self.buffer(palette*16*4)
+        self.face_weights=asset.get('face_weights')
+        frame_values=palette*16
+        face_weight_start=-1
+        if self.face_weights is not None:
+            self.face_offsets=self.buffer(asset['face_offsets'])
+            self.face_deltas=self.buffer(asset['face_deltas'])
+            face_weight_start=frame_values
+            frame_values+=self.face_weights.shape[1]
+        self.frame=self.buffer(frame_values*4)
+        self.skin.bind()
+        self.gl.glUniform1i(self.skin.uniformLocation('faceWeightStart'),face_weight_start)
+        self.skin.release()
         self.indices=self.buffer(asset['faces'],QOpenGLBuffer.IndexBuffer);self.indices.bind()
         self.surface.bind();self.vertices.bind()
         for i,offset in [(0,0),(1,16)]:
@@ -96,6 +117,16 @@ class CharacterRenderer(MeshRenderer):
         self.asset_key=asset['key'];self.frame_key=None
         self.check('character load')
 
+    def deform_frame(self,matrix,index):
+        key=(self.asset_key,index)
+        if key==self.frame_key:
+            return
+        if self.face_weights is not None:
+            self.gl.glBindBufferBase(0x90D2,5,self.face_offsets.bufferId())
+            self.gl.glBindBufferBase(0x90D2,6,self.face_deltas.bufferId())
+            matrix=np.concatenate((matrix.ravel(),self.face_weights[index]))
+        super().deform(matrix,key)
+
     def draw(self,eye,basis,width,height,color=(.71,.71,.71),transform=None,clear_depth=True):
         if not self.batches:
             return super().draw(eye,basis,width,height,color,transform,clear_depth)
@@ -122,6 +153,7 @@ class CharacterRenderer(MeshRenderer):
     def release_buffers(self):
         for texture in self.textures.values():texture.destroy()
         self.textures.clear();self.batches=[]
+        self.face_weights=None
         super().release_buffers()
 
     def close(self):

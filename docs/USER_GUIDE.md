@@ -6,6 +6,10 @@ A native Windows app for turning video into human motion, reviewing the body mes
 and animation bones, correcting hand/foot contacts, retargeting motion to humanoid
 characters, and exporting animation for Blender or MMD. Processing runs locally.
 
+Use this guide for Windows. The [Linux support guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/linux_support/docs/LINUX.md)
+and [Apple Silicon support guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/macos_support/docs/MACOS.md)
+cover experimental platform-specific setup and supported workflows.
+
 For optional single-video capture of people together, see the
 [PromptHMR setup and usage guide](models/PROMPTHMR.md). It supports fixed-camera
 video by default and optional moving-camera tracking through a separate
@@ -27,6 +31,11 @@ inference again. Supported targets are **Mixamo FBX**, **VRM** and **PMX** human
    at the origin in its rest pose, below the source people in the **Track** tab.
 3. Right-click the character and choose **Retarget > [source person]**. The status
    bar shows processing progress. Play or scrub the timeline to review the result.
+   If the person has a saved **Track Face** result, the 3D viewport plays the
+   face with the body on characters with matching relative ARKit shape keys or
+   supported PMX vertex morphs. The preview uses smoothed expressions and the
+   saved neutral calibration. Compatible PMX eye bones can also move in preview.
+   Run **Retarget** again after tracking the face or changing its neutral frame.
 4. Right-click the retargeted character and choose **Export Character...**, or
    select its row and use that command in **File**.
 
@@ -76,16 +85,28 @@ the source because motion is scaled to the target character's leg length;
 shorter-legged characters may cover less ground, and longer-legged characters
 may cover more. Source contact timings are retained.
 
-Only mapped body/finger bones and necessary body helpers receive animation;
-the armature object stays unkeyed.
-Hair, clothing and secondary physics are not simulated.
+Body retargeting animates mapped body and finger bones and the necessary body
+helpers. Compatible face and eye channels can be added separately. The armature
+object stays unkeyed. Hair, clothing and secondary physics are not simulated.
 
 | Export option | Result |
 | --- | --- |
-| **FBX + Include character mesh** | Character mesh, skeleton and animation. |
+| **FBX + Include character mesh** | Character mesh, skeleton and animation. Enable **Export Face** and choose **Character shape keys (FBX)** to bake supported expressions into the FBX. |
 | **FBX, mesh unchecked** | Skeleton and animation only. |
-| **FBX profile → Cascadeur (Quick Rigging)** | FBX for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it, with or without the mesh. |
-| **VMD (PMX characters only)** | Body/finger motion sampled at 30 fps for the same PMX model in MMD. Facial animation and physics are not generated. |
+| **VMD (PMX characters only)** | Body/finger motion at 30 fps for the same PMX model, with optional **PMX Face and Eye Motion (VMD)** under **Export Face**. |
+| **FBX profile → Cascadeur (Quick Rigging)** | FBX for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it, with or without the mesh. | Character shape keys are not baked with this profile.
+
+PMX face retargeting uses existing vertex morphs for blinks, winks, mouth
+opening, supported vowel shapes, smiles and brows. The 3D viewport and
+face-enabled VMD or FBX export also use the tracked look coefficients to rotate
+supported left and right eye bones. A matching directional ARKit morph takes
+precedence for that direction. Existing eye rotation animation and drivers
+take precedence over newly generated gaze keys. The gaze and vowel shapes
+approximate the tracked expression. Reimport PMX characters added before vertex
+morph import was supported, then run **Retarget**. The VMD uses the original
+PMX names and skips morph names that are ambiguous or cannot fit in its 15-byte
+CP932 field. Automatic expression mapping uses vertex morphs. Bone, group, UV
+and material morphs require separate editing.
 
 For a take corrected with **Flat Ground** and **Auto Floor Height**, character
 FBX/VMD export places the estimated floor at world zero using one constant
@@ -215,10 +236,11 @@ On Windows 11 with Smart App Control set to **On**, see
    The AI runtimes remain
    separate; model weights/body data are not included. Downloads and free disk
    space are needed, and the install can take time.
-3. Run `RGBMoCap.cmd`. Keep its console open while the GUI runs; launch errors
-   and exit codes are displayed there. Processing messages and app **Console** output
-   are also sent there, but very long or high-volume output can be truncated or
-   dropped. Use **Help > Check System** if needed.
+3. Start `RGBMoCap.exe`, the console-free launcher built during setup. You can
+   pin it to the taskbar. For startup diagnostics, run `RGBMoCap.cmd` from an
+   open Command Prompt and keep that window open. It shows launch errors,
+   exit codes and processing messages. Very long or high-volume output can be
+   truncated. Use **Help > Check System** to check the installed runtimes.
 4. In **Model Manager**, download or import the selected AI model files. Some
    models require registration and agreement to their provider's terms and must
    be downloaded manually.
@@ -277,6 +299,20 @@ Projects save the **Track Face** checkbox. Reopening a project restores the
 setting and reuses any current face tracking data. **Save Project As** includes
 the facial data even when **Track Face** is off.
 
+Three options under **Track Face** help with dance and other footage where
+faces are small, turned or looking down. All are off by default, and a project
+that leaves them off keeps its saved face tracking.
+
+| Option | Effect |
+|---|---|
+| **Sensitive Detection** | Accepts faces that MediaPipe finds with low confidence. Each face must still belong to the person track. Tracks faces again. |
+| **Jaw from Lips** | Opens the jaw by the inner-lip gap when the tracked jaw stays near closed. Tracks faces again. |
+| **Steady Blinks** | Smoothed curves blink both eyes together, by the less closed eye above its resting level over the surrounding second. A lowered gaze no longer reads as half-closed eyes. Raw face exports keep the tracked values. |
+
+A project shows the options its saved face tracking used. Changing a capture
+option retracks the checked people and any people already in the saved face
+results. Failed or cancelled tracking keeps the previous capture.
+
 For a People scene, check the people to track. MAMMA and PromptHMR use the
 saved actor motion and camera to locate each face in the primary camera.
 The landmarks follow the visible source mesh for each person, including
@@ -330,6 +366,27 @@ expression when available. Frames with no available expression and reference
 frames use zeros. `tongueOut` and the nine standalone head/eye rotation fields
 are zero. The `eyeLook…` expression channels still carry tracked weights. Use
 the exported body animation for head motion.
+
+In **Export Character...**, FBX output can instead use **Character shape keys
+(FBX)**. It animates the character's own ARKit shape keys or supported PMX
+vertex morphs, so one FBX carries body,
+fingers and face. Case and a `blendShape1.` style prefix are ignored. VRoid
+models with perfect-sync blend shapes have such keys. It needs **Include
+character mesh** and Track Face for that person. **Smooth Face** and the saved
+neutral calibration use the same expression data as the face files. Detection
+gaps hold the last expression. Frames before the first detection use the first
+valid expression for embedded character animation. The log lists unmatched
+channels and reports an error if the character has no supported face target.
+
+In VMD, choose **PMX Face and Eye Motion (VMD)** to write the mapped morph and
+eye curves into the 30 fps motion file. Choosing TXT or Unreal CSV instead
+writes a separate face file. When exporting several takes with embedded face
+animation, each selected take needs a valid face capture.
+The facial mesh needs relative shape keys. To keep those keys in the FBX, the
+export skips active non-armature modifiers on meshes receiving facial
+animation and lists them in the log. Tracked weights take precedence over
+drivers on the matching shape keys in the exported copy. The imported
+character is unchanged.
 
 ### Face streaming to MetaHuman
 
@@ -598,8 +655,9 @@ need an offline copy; keep a backup of manually acquired restricted models.
 
 For ExMR, FlowHMR and GVHMR:
 
-1. Choose an **AI Motion Model**, then **File → Open Video**, or drop a video
-   into the workspace.
+1. Choose an **AI Motion Model**, then **File → Open Video...** (`Ctrl+O`).
+   You can also click the empty **Movie Clip** panel or drop a video into the
+   workspace.
 2. Optionally [trim the **Video** track](#trim-the-clip-from-the-timeline)
    by dragging its edges or pressing `[` and `]` at the playhead. Both visible
    endpoints are included. The video track sets the range even when
@@ -621,9 +679,12 @@ To animate a character, follow [Character retargeting](#character-retargeting),
 then use **Export Character...** for FBX or, for PMX, VMD.
 
 **Open Project** restores saved results and settings. **Open Project Folder** opens
-their location. **Open Recent Projects** reopens up to ten projects, including
-projects saved before reconstruction. The list is stored locally and available
-between processing jobs. **Save Project As** (`Ctrl+Shift+S`) creates a new named project
+their location. **File > Open Recent Projects** lists up to ten local projects,
+including projects saved before reconstruction. Hover over an entry to see its
+full path. Missing or unreadable projects are skipped when the menu opens.
+To reopen a moved project, use **Open Project...** at its new location.
+The menu is available between processing jobs. **Save Project As**
+(`Ctrl+Shift+S`) creates a new named project
 folder at your chosen location and switches to that copy. It includes the video,
 motion, people and contact edits for every model, including all MAMMA input videos
 when present. Open its `project.json` to return to it. Each project manages
@@ -690,7 +751,9 @@ the controls wrap onto additional rows.
 
 When you change mode, RGB MoCap looks for a saved result for the selected
 model and trim. If the new mode has no matching result, use **Reconstruct 3D**.
-Each mode keeps its own results. A longer high-FPS trim contains more frames
+Each mode keeps its own results and contact timing. To apply foot locking,
+turn on **Enable Correction** and **Foot**, then click **Apply Correction** on
+the take for that frame-rate mode. A longer high-FPS trim contains more frames
 and may need to be shortened to fit the model's frame or memory limits.
 Select **Save Project As** to copy both modes and their saved results.
 
@@ -798,8 +861,8 @@ least one person's 3D motion is ready. One clip can contain multiple objects.
    the object on a clear frame. Alt-click to add a red exclusion point on an
    unwanted part of the mask. Add an include point or region on the same
    frame to identify the target. Right-click either kind of SAM point to remove it.
-   Click **Track Mask** to run SAM 3.1. The mask appears automatically
-   and updates as you play or step through the clip. To correct it, choose
+   Click **Track Mask** to run SAM 3.1. The bright purple mask appears
+   automatically and updates as you play or step through the clip. To correct it, choose
    **SAM Points**, click the object on a problematic frame and track the mask
    again. A short description or a Shift-drag box can improve propagation
    when click-only tracking drops the object. The mask still respects the
@@ -807,8 +870,8 @@ least one person's 3D motion is ready. One clip can contain multiple objects.
 3. The dialog switches to **MoSE3 Points** when the mask is ready. Place points
    on the mask in a clear frame. For a **Sphere**, mark the center and up to
    four optional surface points. For a **Rod**, mark the grip end and then the
-   far tip, followed by up to six optional points along the rod. For a **Box**,
-   mark three to eight visible corners or surface
+   far tip. A line connects the two points. Add up to six optional points
+   along the rod. For a **Box**, mark three to eight visible corners or surface
    features that do not lie on a single line. Add points on more frames as
    needed. Right-click to undo the last point on the current frame.
 4. Click **Track 3D**. Progress and cancellation stay in the dialog. When it
@@ -851,6 +914,8 @@ to Hand** to view the original track with its transform offset.
    viewport and holds the nearest valid pose outside the tracked interval.
 
 Check the imported object's placement and motion before using it in production.
+To remove a tracked object, right-click its row and choose **Delete Object…**.
+Confirming removes the track and its saved hand contacts from this project.
 The project stores object tracks, masks and edits. The tracking window accepts
 up to 1,800 prepared frames per clip.
 
@@ -1066,7 +1131,7 @@ and the next app launch. The confirmation window lists GVHMR's **HTD Refine**,
 **FootMR** and **HandFlow**, FlowHMR's sampling, Fast SAM and HaMeR options, ExMR's
 camera and smoothing, both models' **Refine Camera Rotation**, PromptHMR's camera
 and interaction, GEM-X's **Smoothing**, **VGGT-Ω OPT** for FlowHMR and MAMMA, correction mode and locks,
-**Track Face** and **Resource Mode**.
+**Track Face** with its three options and **Resource Mode**.
 The saved **Automatic** or **Low Memory** mode applies to new MAMMA inputs too.
 Project data such as trim, floor height, pelvis offset, people counts and MAMMA
 calibration belong to the project. Its saved model settings and result selections
@@ -1164,36 +1229,60 @@ default off. Projects retain their saved selections.
 
 | Setting | Function and meaning |
 | --- | --- |
-| **Enable Correction** | Show the corrected result; off shows the uncorrected result. |
+| **Enable Correction** | Show the corrected result. Turn it off to use the original motion and hide its correction tracks. Saved contact timings remain available when correction is enabled again. |
 | **Correction Mode → Flat Ground** | Use one correction floor for level ground. |
 | **Correction Mode → Multi Level** | Keep contacts at their inferred heights for stairs, slopes and changing levels. The single floor controls are inactive. Terrain geometry is not reconstructed. |
 | **Foot / Hand** | Correct only checked contact types. Disabling one retains its saved timing edits. Hand correction adjusts the arm for support contacts while retaining hand orientation. |
 | **Body** | Enable [Body Contact](#body-contact) for kneeling, sitting, crawling and rolling on a flat floor. Use **Apply Correction** to update the result. |
 | **Hand Floor Guard / Knee Pin (Experimental)** | Optional [Body Contact settings](#body-contact-options), off by default and available while **Body** is on. Hand Floor Guard keeps free hands above the floor; Knee Pin holds resting knees in place. |
 | **Stay in Place (Experimental)** | With **Foot** enabled, move the whole body horizontally to counter sliding during foot contacts. Off by default. Use **Apply Correction** after changing the option or contact timing. |
+| **Finger Smoothing** | Smooth tracked finger rotations over time to remove frame-to-frame finger jitter. Off by default. Use **Apply Correction** after changing it. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
 | **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
 | **Pelvis Height Offset (from Auto)** | Zero keeps automatic hip adjustment. Positive values undo some automatic lowering; negative values lower the hips further during contact. Raising can weaken foot locks. |
 | **Apply Correction** | Commit current settings and timeline timings, update the source preview/export, and recalculate linked characters. |
 
-The four foot and hand tracks are always visible above **Body**. The
-red row combines the active intervals of the 12 body regions for the selected
-take. Click the red row to seek. Use the arrow to the right of **Body** to
-expand the tracks. Two detail rows are visible in the default layout. Scroll
-over them for more regions while the frame ruler, hand and foot tracks, and
-summary stay visible. Use Ctrl+wheel over the detail tracks to zoom in time.
+The timeline shows correction rows enabled for the selected person's take.
+**Foot** displays L foot and R foot, **Hand** displays L hand and R hand, and
+**Body** in Flat Ground displays a red summary of the 12 body regions.
+Click the summary to seek or use its arrow to expand the region tracks.
+Two detail rows fit in the default layout. Scroll for more regions or use
+Ctrl+wheel over the details to zoom in time. Selecting an object displays its
+hand contact tracks.
 
 In an enabled track, drag empty space to add an interval, drag the interval to
 move it, or drag its edges to resize it. Delete removes the selected interval.
 Right-click a track name and choose **Apply Contact to Entire Track** to add one
 manual interval across the take, or **Clear Entire Track** to remove all contacts
-in that track, including detected ones. From the **Body** summary name you can
+in that track, including detected ones. The row name is highlighted in blue
+while its menu is open. From the **Body** summary name you can
 choose the region directly. Ctrl+Z and Ctrl+Y undo and redo. **Reset This Track
 to Automatic** restores detected timing for that region. **Reset Locks** restores
 all regions for the selected take. Click **Apply Correction** to update the
 motion and 3D markers. You can use this on an existing reconstruction to
 generate the new head and shoulder contacts.
+
+The **Options** group shows the enabled **Stay in Place** and **Hand Floor Guard**
+tracks in gold and green, respectively. Each row sets the frames its
+option works on. Use the arrow to the right of **Options** to open or close the
+group. It opens with a project when one of the two options is on. A row is
+enabled while its option is on. It starts as one interval over the whole clip,
+which is what the option does without the row. To use the option on some frames
+only, drag the interval's edges to shorten it. For a second part, drag a new
+interval on the empty part of the row. An empty row says **Off**: the option
+then works on no frame. Right-click a row for **Add Range Here**, **Delete
+Selected Range** and **Reset This Track to Whole Clip**, or its name for
+**Apply Range to Entire Track** and **Clear Entire Track**. From the **Options**
+name you can choose the row directly. These rows are not part of the red
+**Body** row. **Reset Locks** leaves them as they are, like the command line's
+`contacts reset`: use **Reset This Track to Whole Clip** on a row instead.
+
+The two rows are saved with the contact timing. A version of RGB MoCap without
+them opens the project and uses each option on the whole clip. If that version
+saves a contact edit in the project, the two rows are dropped: back in this
+version they show the whole clip again, and nothing says so. Check them before
+you click **Apply Correction**.
 
 Use **Stay in Place (Experimental)** for standing motion when an inferred foot
 slides. The option uses the left and right foot contact tracks, including manual
@@ -1201,6 +1290,31 @@ timing edits. It offsets horizontal movement shared by the grounded feet before
 the regular contact solve. Between contacts it preserves relative travel.
 Review the result on steps, turns, and weight shifts, where this can also remove
 intended movement.
+
+To use **Stay in Place** on part of the clip, edit its row under **Options**
+(see above). Only the drift inside the intervals is removed. After an interval,
+the whole body stays moved by the amount removed inside it, so nothing jumps at
+its edges. Foot locks already active when the correction starts keep their
+existing anchors, including when one lock spans the start of the interval.
+The temporal solve can still make small pose adjustments before the interval.
+
+### Finger Smoothing
+
+Use **Finger Smoothing** when tracked fingers jitter, as in fast dance footage.
+In **Motion Correction**, the checkbox appears for corrected ExMR, MAMMA and
+GVHMR with HandFlow. Select one of these results and enable correction to use
+the option. FlowHMR's **HaMeR Finger Refinement** affects inference and GEM-X
+**Smoothing** filters the native body result. Both are separate settings. **Apply
+Correction** prepares the export skeleton with a Gaussian filter over each
+finger rotation. Its standard deviation is 50 ms, equivalent to 1.5 frames
+at 30 fps, so **Original FPS** uses the same filter duration. The skeleton
+preview, FBX and BVH exports and **Export Character...** use the smoothed
+fingers. The SMPL-X mesh and saved correction retain the tracked values.
+On a dance clip retargeted to a VRoid character,
+finger jitter fell by about 40% while the finger range stayed within a few
+degrees.
+
+### Applying correction and checking contacts
 
 Apply pending changes before export; stale corrected export is blocked. Automatic
 hand detection is intended for stable support such as a floor, or raised supports
@@ -1249,7 +1363,14 @@ changing them. With both off, the result is the same as Body Contact alone.
   Hand Lock. Only the arm changes, and the lift eases in and out. The elbow
   correction is limited to 30 degrees, and the guard reduces lift when needed
   to avoid sudden elbow movement. Some penetration can remain. Hand Lock
-  contacts keep priority.
+  contacts keep priority. To use it on some frames only, edit its row under
+  **Options** in the timeline. Outside the intervals it does not lift the
+  arms. At each edge the lift eases in or out inside the interval over at least
+  0.2 seconds, and longer when the hand is deep in the floor there. Put the edges
+  where the hands are off the floor. At an edge placed while a hand rests on the
+  floor, you see that hand rise onto the floor or sink back into it over those
+  frames, and it stays partly below the floor while it does (up to 4 cm on a
+  push-up clip).
 - **Knee Pin (Experimental)** holds each resting knee or shin on one floor point
   for the length of its contact, to reduce knee sliding in kneeling and
   crawling. Only the hip and knee rotate. The foot keeps its orientation, and
@@ -1476,7 +1597,8 @@ FBX in your animation software.
 
 Use **File > Export Preview...** to choose an MP4 save location. The timeline's
 trimmed range is saved with the currently selected input camera on the left and
-the actual 3D viewport on the right. Arrange the viewport before exporting:
+the actual 3D viewport on the right. The exported video uses unobscured source
+frames even when **Pixelate** or **Hide video** is on. Arrange the viewport before exporting:
 the current angle, framing, Follow Actor setting, visible people/characters and
 viewport overlays are retained. No new AI inference or correction is run.
 

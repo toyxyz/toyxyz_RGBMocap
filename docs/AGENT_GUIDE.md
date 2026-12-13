@@ -39,7 +39,7 @@ or [macos_support](https://github.com/toyxyz/toyxyz_RGBMocap/blob/macos_support/
   archive needs a Git checkout to use `update.cmd`.
 - Windows 64-bit, compatible NVIDIA GPU/driver and OpenGL 4.3 are required for the documented inference workflow. Other systems and GPUs were not comprehensively verified; see [validation](VALIDATION.md).
 - In a writable checkout, run `install.cmd` once. It sets up separate pinned profiles for ExMR, FlowHMR and GVHMR and their supported add-ons, MAMMA camera alignment support over the Flow runtime, Blender 4.5, FFmpeg and the prebuilt native motion-correction module. It does not install only the selected model's runtime or obtain AI weights/body data. Downloading and disk space are required. Models are obtained separately. MAMMA, PromptHMR, GEM-X and ViDiHand2 have separate setup commands.
-- Run `RGBMoCap.cmd`. Keep its command window open; launch errors, processing messages and app Console output are also sent there, but long messages can be truncated and a saturated output queue can drop messages. Within the GUI, **Help > Check System** checks the system.
+- Setup builds the console-free `RGBMoCap.exe` launcher. Use `RGBMoCap.cmd` from an open Command Prompt for startup diagnostics. Processing messages and app Console output are also sent there, but long messages can be truncated and a saturated output queue can drop messages. Use **Help > Check System** to check the installed runtimes.
 - On Windows 11, Smart App Control in **On** mode can block the unsigned app-local Python at setup or launch. Check the blocked filename and CodeIntegrity events **3077** and **3089**. See the [installation troubleshooting guide](USER_GUIDE.md#smart-app-control-on-windows-11).
 - Base worker commands use explicit `-X utf8`, including isolated `-I` launches. Isolated mode ignores `PYTHONIOENCODING`/`PYTHONUTF8` from the parent environment. Any redirected/discarded text log stream must also specify UTF-8.
 - Close the app before `update.cmd`. The updater requires a clean tracked worktree and the `main` branch, uses `git pull --ff-only`, then verifies/repairs runtime configuration. It refuses tracked local edits. A plain `git pull` does not perform runtime repair; use `install.cmd` after dependency changes when needed. Do not discard local edits or force an update.
@@ -305,6 +305,15 @@ and Person track generations. The project view stores **Track Face** separately
 from the archive. Restore the checkbox with its signal blocked so opening a
 project can reuse the archive without launching capture. **Save Project As**
 copies the archive and preserves the timestamps used to validate it.
+Track Face keeps enabled options in the model folder's `project.json` after
+a successful job. The face archive records the applied capture options with
+the arrays so it stays readable if saving the preferences is interrupted.
+Sensitive Detection (MediaPipe confidences 0.1) and Jaw from Lips (jawOpen
+raised to the inner-lip gap over eye width) join the capture fingerprint only
+when enabled. Captures with both off keep the existing identity and format
+version. Recomputing a capture includes previously archived people alongside
+the checked people. Steady Blinks affects smoothed curves and reuses the
+existing face capture. The GUI restores saved options or local defaults.
 Per-person validity determines a deterministic
 last-observation hold on the viewport and in exports, including backward seeks.
 Keep capture off the GUI thread and never feed it into body inference or contact
@@ -325,6 +334,22 @@ UI enables **Smooth Face** by default. The worker uses an adaptive One Euro
 filter on each actor's valid capture samples before resolving export frames.
 Keep unfiltered captures reusable and use the same filtered values for TXT and
 CSV. Missing and held frame behavior follows the existing export rules.
+Character export supports `shape_keys` for FBX with the mesh and `pmx_morphs`
+for VMD. The character worker writes each take's weights with
+`face_export.character_weights` (same filtering, neutral frame and hold rules,
+plus the first expression before the first detection) and
+`retarget/blender_face.py` keys the target's ARKit or mapped PMX vertex-morph
+shape keys with the layered action API used by `ue5_fbx_scene.py`.
+`retarget/pmx_face.py` resolves native morph names and `retarget/pmx_gaze.py`
+converts look coefficients for compatible eye bones. Embedded face output
+writes no sidecar. The CLI equivalent is `character --face`, with
+`--raw-face` for unsmoothed weights.
+The Blender worker bypasses non-armature modifiers on meshes with baked
+ARKit keys and mutes drivers targeting their baked values for the export.
+It checks the temporary FBX for the expected blend shape channels and changing
+curves before passing it to the character worker. The character worker checks
+face data for every take, stages all FBX or VMD files with embedded faces
+beside their destinations, and restores existing outputs if publication fails.
 
 ### PromptHMR setup and verification
 
@@ -420,6 +445,9 @@ body transform with the registered pelvis pivot, and commits the native camera
 track for overlays/gizmos/Blender export. The common scene/floor anchor remains
 constant; never independently rotate/space actors or derive camera motion from
 the corrected pose. Older projects without a camera option stay fixed.
+Publish partial actor clips through the shared CFR writer at 30 fps or the
+saved Original FPS rate. Verify frame count and rate before replacing the
+take clip. Recheck any existing partial clip before reusing it after a retry.
 
 ### MAMMA setup and verification
 
@@ -495,7 +523,14 @@ exclusive end is one frame after the playhead. `Alt+[` and `Alt+]` restore the
 corresponding timeline edge. Keep the minimum duration and the conversion from
 selected frame bounds to source timestamps. See [timeline trimming](USER_GUIDE.md#trim-the-clip-from-the-timeline).
 
-See [the full workflow and controls](USER_GUIDE.md#start-here). Do not confuse viewport toggles, automatic detection and applied motion corrections. No general scene geometry or collision reconstruction is implied.
+The empty Movie Clip opens the video picker while it is idle. **Open Recent
+Projects** validates each stored workspace when building the menu and uses
+the same project open path as **Open Project...**. Its paths belong to local
+preferences.
+
+See [the full workflow and controls](USER_GUIDE.md#start-here). Viewport toggles
+affect display. Automatic detection supplies timing that **Apply Correction**
+uses to update the motion.
 
 **Object tracking and object FBX export are experimental and may be removed
 in a future release.** Tracking accuracy is limited, and results can be unstable.
@@ -510,7 +545,8 @@ track interpolates 3D position and rotation across internal tracking gaps
 after any Rod fit. Automatic contacts use the original observations. FBX
 shares the interpolated track, holds edge poses outside that interval and
 retains the object's frame rate. Publish the file only after Blender finishes. Check mesh dimensions and transforms
-after reimport. See [Object Tracking](USER_GUIDE.md#object-tracking).
+after reimport. **Delete Object…** removes the saved object and its hand
+contact edits after confirmation. See [Object Tracking](USER_GUIDE.md#object-tracking).
 
 Contact correction v9 joins free-foot transitions to the final planned root
 and evaluates floor clearance continuously inside the bounded trajectory plan.
@@ -569,6 +605,52 @@ after the upper-body clearance.
   selected intervals. Frames that worsen sampled knee/shin floor penetration or
   turn the local ankle more than 25 degrees keep their incoming pose. The
   report adds `pin_segments` and `pin_*` statistics.
+- Finger Smoothing is handled by export-skeleton preparation after correction.
+  `mixamo_data.prepare` reads it from the corrected report and passes
+  `finger_smoothing.smoothed_hands` to `apply_fingers` for ExMR, MAMMA and
+  GVHMR with HandFlow. Use a 50 ms Gaussian standard deviation on sign-aligned
+  quaternions of the full 45-D hand rotations before neutral frame transport.
+  Keep the source motion, corrected tensors and mesh intact. Exclude the
+  option from the correction identity when off or unsupported and include the
+  filter source in the skeleton receipt when applied.
+
+Stay in Place and Hand Floor Guard can be limited to frame ranges. Their
+tracks, `stay_in_place` and `hand_floor_guard`, are saved in the same contact
+revision under `options`, so older versions, which read only `body`, ignore
+them; an older version that saves a contact edit writes the revision without
+`options`, and the tracks fall back to the whole clip. They are read and edited
+with the body tracks (stored after the 12 body rows, from
+`footlock_editor.OPTION_ROW`) and drawn in the timeline's Options group above
+Body, which leaves Body as it was. The group's rows come from one list,
+`option_tracks.OPTION_TRACKS`: each entry gives the option's key (its track's
+key under `options`), its `--track` name, the row's label, the settings it
+needs to act (the row is enabled only with them) and the row's tooltip. A
+further option limited to frame ranges is one entry there plus its own
+correction code reading its track with `body_ranges.get(key)`; the row, its
+enabling, saving and reading under `options`, and `contacts set --track <its
+name>` follow from the entry. `option_tracks.py` is part of the correction's
+code identity (worker.py's correction sources, `flow_correction.code_identity`),
+so editing the list marks corrections stale. **Reset Locks** and `contacts
+reset` without `--track` reset contact timing only and keep the option tracks.
+Unlike a contact lane, a missing option track means the whole clip and `[]`
+means no frame, so an option without a track must stay bit-identical to the
+unlimited option.
+
+- Stay in Place: `stay_in_place.horizontal_offset(..., track)` counts only the
+  drift edges with both frames inside an interval, so the offset is zero
+  before the first interval and held after each one. An empty track returns
+  no plan, as with the option off. The report adds the intervals as `ranges`.
+  For a partial track, keep the original anchors of stances established
+  before the offset begins and the original pelvis shift before that boundary.
+  A stance that spans the boundary retains its anchor without changing foot
+  lock timing. The temporal pose solver can still affect earlier frames.
+- Hand Floor Guard: `hand_floor()` spreads the required lift at `hand_step`
+  independently within each selected interval and keeps the input arm outside.
+  `edge_ease()` fits each edge separately from heights in that interval. The
+  cosine ease lasts at least `ramp` (0.2 s), with a longer ramp for deeper
+  penetration and a cap of 8 x `ramp`. The `hand_edge_step` target is 5 mm
+  per frame at 30 fps. An absent track uses the whole clip, and
+  `hand_floor_residual_max_m` counts only frames inside the track.
 
 ### Treadmill and walking-pad root motion
 
@@ -986,12 +1068,14 @@ Qt palette, fonts, widget styles, and timeline geometry when the user clicks
 
 - **File > Import Character...** accepts Mixamo-style FBX, VRM and PMX, and adds the character in rest pose below people. Up to eight characters per project are supported.
 - Right-click the character and choose **Retarget > [source person]**. Review via timeline; row checkboxes control visibility. Custom bone mapping is not implemented. Unsupported or incomplete mappings must not be silently relabeled.
+- GUI retargeting bakes a take's smoothed Track Face coefficients and matching relative vertex deltas into its optional `preview-face.npz`. The character GPU pass applies those deltas before bone skinning. PMX uses the same mapping for viewport, FBX and VMD face output. The VMD writer samples face and body on the same 30 fps clock and writes only unambiguous native morph names that fit the CP932 field. Older takes and characters without compatible face data can still play body motion. Rerun **Retarget** after updating Track Face or its neutral frame.
+- Use the independent PMX eye bones' rest axes to apply bounded rotations from the tracked look coefficients. Existing directional ARKit morphs drive their matching channels. Generate eye curves in the preview or face export process while keeping the saved body bake independent of face tracking.
 - Standard SMPL-family retargeting computes clavicle motion relative to the chest in `mocap/retarget/calibration.py`. The rig-based A-pose correction measures the source and target rest geometry once per take. For PMX A-pose rigs, compute the clavicle lift and elevation gain once from the source and target rest geometry. Apply the same calibration throughout the clip while transferring the captured chest-relative rotation. Keep the target bind and source caches intact. Verify a T-pose, an A-pose, a torso rotation and an asymmetric shrug. Rerun **Retarget** to update existing baked characters.
 - The PMX importer accepts `上半身3` or the supported full-width aliases for the middle slot when the actual hierarchy places that bone directly between `上半身` and `上半身2`. Preserve native names and the three-slot torso mapping.
 - The SMPL-family PMX pipeline initializes the pelvis in the captured pelvis orientation before solving contacts. The PMX pelvis and first torso bone can be siblings with nearly coincident pivots, so their position difference is unreliable as a pelvis axis. Use the same pelvis rotation when preserving the hip joint positions during characterization. Verify a standing pose, a jump and a landing with correction enabled, plus a take without foot contacts. Measure the baked foot mesh against the source floor and confirm the source contact timings.
 - The source's applied contact timings are used. **Apply Correction** refreshes linked characters; after other source changes retarget again. Targets that cannot be reached do not cause bone stretching. Different limb lengths can change travel distance, and editing may be required in a 3D tool.
 - The app defaults to **Automatic** for VMD **Root Motion Bone**. With Foot IK enabled, Automatic tries **Center (センター)** on rigs with foot IK goals outside the Center hierarchy. A Center compatibility failure falls back to **Current root**. Explicit selections and the CLI's Current root default are preserved. **Center** applies the final placed root transform at the native Center pivot and omits the original root track. Preserve Center's existing motion, and reject incompatible hierarchy, weights, constraints or PMX grants. Verify that the new VMD preserves the body transform and composes with each **Position** preset. Check the native VMD bone and IK records, then reimport on a fresh PMX. MMD Tools can reuse an existing Blender Action and retain an earlier master-root F-Curve.
-- **Export Character...** offers FBX with or without character mesh, with the Generic or Cascadeur FBX profile, and VMD for PMX characters. The Cascadeur profile runs `fbx_cascadeur_scene.prepare` and `write_template` inside the character export (`retarget/blender_io.py`) with a role map from `mapping.character_roles` (Mixamo with fingers, VRM and PMX body only): it shifts the actions so the motion starts on frame 0, keys every bone, exports without leaf bones and publishes the FBX, then the `.qrigcasc` (`export_options.companion_paths`). With the mesh, `keep_bind` leaves the armature rest and skin bind untouched and only the pose shown at export holds the rest bend. Character rows keep their source `file`; `character_ui.same_source` stops a session character from being adopted again into a project that has it, and refuses a second import of the same file. VMD is sampled at 30 fps for the same PMX model; facial motion and hair/clothing physics are not generated. VMD **Position** changes the final root's planar translation after applying take placement and PMX waist-grant compensation. Keep height, root rotation and the original PMX bone names and hierarchy. **Place at origin** uses a constant offset per VMD. **In Place** removes planar root translation per sample. Character FBX preserves its imported rest hierarchy and keys body bones, not the armature object. The character viewport uses original-resolution base-color textures with simplified lighting. Texture caches are prepared off the GUI thread, independently of motion; existing characters prepare them on first display.
+- **Export Character...** offers FBX with or without character mesh, with the Generic or Cascadeur FBX profile, and VMD for PMX characters. The Cascadeur profile runs `fbx_cascadeur_scene.prepare` and `write_template` inside the character export (`retarget/blender_io.py`) with a role map from `mapping.character_roles` (Mixamo with fingers, VRM and PMX body only): it shifts the actions so the motion starts on frame 0, keys every bone, exports without leaf bones and publishes the FBX and the `.qrigcasc` together with `workflow_jobs.publish_outputs` (both previous files are kept if either fails) (`export_options.companion_paths`). With the mesh, `keep_bind` leaves the armature rest and skin bind untouched and only the pose shown at export holds the rest bend. Character rows keep their source `file`; `character_ui.same_source` stops a session character from being adopted again into a project that has it, and refuses a second import of the same file. The Cascadeur profile refuses **Character shape keys (FBX)** face baking. VMD is sampled at 30 fps for the same PMX model and can include **PMX Face and Eye Motion (VMD)** through **Export Face**. VMD **Position** changes the final root's planar translation after applying take placement and PMX waist-grant compensation. Keep height, root rotation and the original PMX bone names and hierarchy. **Place at origin** uses a constant offset per VMD. **In Place** removes planar root translation per sample. Character FBX preserves its imported rest hierarchy and keys body bones, not the armature object. The character viewport uses original-resolution base-color textures with simplified lighting. Texture caches are prepared off the GUI thread, independently of motion; existing characters prepare them on first display.
 - A separate Blender runtime is used for character import, rig evaluation and baking/export; the user need not open Blender for the app workflow. Mixamo FBX import uses Blender 4.5's `bpy.ops.wm.fbx_import` for both binary and ASCII files, including FBX 6.1. Preserve upstream licenses and the bundled Blender environment. See [character retargeting](USER_GUIDE.md#character-retargeting) and [FBX/Blender](USER_GUIDE.md#fbx-and-blender).
 - Mixamo FBX exports with a mesh map the existing Principled BSDF specular tint image to FBX `SpecularColor` during export. The legacy Blender importer restores the texture. The newer Blender importer may skip it in Blender-written FBX files.
 - MAMMA retargeting must use `mocap.mamma_body.body_path(project)`, including its actor-specific folded shape data. Never substitute the standard SMPL-X body used by ExMR/GVHMR, or require that extra model for a MAMMA-only workflow.
@@ -1054,7 +1138,7 @@ lists the proposed values and updates local settings only after **OK**.
 `project_workspace_ui.DEFAULT_SETTINGS` maps the stored keys to the editor controls
 and display labels. Starting options include GVHMR add-ons, FlowHMR and ExMR
 options and camera rotation refinement, PromptHMR camera and interaction,
-VGGT-Ω OPT for FlowHMR and MAMMA, correction mode/preset/locks, Track Face and
+VGGT-Ω OPT for FlowHMR and MAMMA, correction mode/preset/locks, Track Face and its options and
 Resource Mode. MainWindow startup and new single- or multi-camera inputs apply
 these preferences after the built-in resets. An explicit reset restores **Automatic** for the next clip alongside the
 other built-in values. Resource Mode stays local and is passed to workers as
@@ -1192,7 +1276,7 @@ The app uses separate runtime profiles to maintain compatibility, with bounded b
 - MAMMA inputs/UI: `mocap/mamma_inputs.py`, `mamma_ui.py`; processing: `mamma_pipeline.py`, `mamma_camera.py`, `mamma_publish.py`, `mamma_body.py`; runtime/assets: `mamma_runtime.py`, `mamma_manager.py`, `mamma_models.py`, `installer/mamma-runtime-lock.json`, `tools/setup_mamma.py`. Follow [the native-build runbook](MAMMA_AGENT_SETUP.md) instead of guessing module build commands.
 - PromptHMR UI/pipeline: `mocap/prompthmr_ui.py`, `prompthmr_pipeline.py`, `prompthmr_cache.py`, `prompthmr_publish.py`, `prompthmr_scene.py`; runtime/assets: `prompthmr_runtime.py`, `prompthmr_manager.py`, `prompthmr_models.py`, `prompthmr_worker_boot.py`, `installer/prompthmr-runtime-lock.json`, `installer/prompthmr_adapters.py`, `installer/verify_prompthmr.py`, `tools/setup_prompthmr.py`. Follow the separate setup/verification steps above.
 - ViDiHand2: `mocap/first_person/` owns runtime configuration, tracking, arm IK, camera alignment and the saved rig. Check the regular workspace, Model Manager and native FBX when changing the take format. [ViDiHand2 verification guidance](#vidihand2-first-person-capture)
-- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`, `body_contacts.py`.
+- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`, `body_contacts.py`, `stay_in_place.py`; manual timing and option tracks: `foot_contacts.py`, `option_tracks.py`, `footlock_editor.py`.
 - Source mesh / bone fit and preview: `source_animation.py`, `source_surface.py`, `surface_roll.py`, `preview_data.py`, `viewer.py`, `viewport.py`; source export: `fbx_export.py`, `fbx_writer.py`, `scene_export.py`.
 - Character pipeline: `mocap/retarget/` plus `character_data.py` and `character_ui.py`; Blender backend and model-specific constraints must be considered separately from source-person export.
 - Installation/update: `install.cmd`, `update.cmd`, `tools/git_bootstrap.ps1`, `tools/git_managed_install.py`, `tools/git_update.py`, `installer/runtime-lock.json`. Native correction source/build instructions: [developer-build/motion-correction](../developer-build/motion-correction/README.md).

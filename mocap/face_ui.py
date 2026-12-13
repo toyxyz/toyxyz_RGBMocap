@@ -1,6 +1,11 @@
 """Link the optional face worker to the ordinary offline processing queue."""
+import json
+
 from PySide6.QtCore import QSignalBlocker, Qt
-from .face_data import root_for
+from .face_data import FILE, face_options, manifest, root_for, saved_options
+
+FACE_OPTION_BOXES = (('sensitive_detection', 'face_sensitive'), ('jaw_from_lips', 'face_jaw'),
+                     ('steady_blinks', 'face_steady_blinks'))
 
 
 class FaceWorkspace:
@@ -21,7 +26,23 @@ class FaceWorkspace:
                 return None
             for person in selected:
                 arguments += ['--person',str(person['id'])]
+        arguments += ['--face-options',json.dumps(self.selected_face_options())]
         return 'face_track',arguments
+
+    def selected_face_options(self):
+        return {key: getattr(self, name).isChecked() for key, name in FACE_OPTION_BOXES}
+
+    def restore_face_options(self, options):
+        options = face_options(options)
+        for key, name in FACE_OPTION_BOXES:
+            box = getattr(self, name)
+            with QSignalBlocker(box):
+                box.setChecked(options[key])
+
+    def face_options_toggled(self, _checked=False):
+        # The face job saves the options; it tracks again only if a capture option changed.
+        if self.track_face.isChecked():
+            self.track_face_toggled(True)
 
     def face_playback_archive(self, root):
         from .face_playback import FacePlayback
@@ -138,7 +159,20 @@ class FaceWorkspace:
     def restore_track_face(self, enabled):
         with QSignalBlocker(self.track_face):
             self.track_face.setChecked(enabled is True)
+        self.restore_face_options(self.saved_face_options())
         self.update_face_overlay()
+
+    def saved_face_options(self):
+        # The options of the saved capture; a project without one starts from the defaults.
+        root = self.face_project()
+        try:
+            state = manifest(root) if root is not None else {}
+        except (OSError, ValueError):
+            state = {}
+        if root is not None and ('face_options' in state or (root/FILE).is_file()):
+            return saved_options(root, state)
+        defaults = self.default_groups()
+        return defaults and defaults['face_options']
 
     def track_face_toggled(self, enabled):
         self.update_face_overlay(refresh=True)

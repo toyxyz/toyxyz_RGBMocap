@@ -1,19 +1,21 @@
 """PMX motion export using the bundled MMD Tools coordinate conversion.
 
-Stream body/finger keys at MMD's fixed 30 Hz. No model, accessory animation,
-camera, morph or physics data is generated. Outputs target the same PMX rig.
+Stream body/finger keys and optional facial morph keys at MMD's fixed 30 Hz.
+Outputs target the same PMX rig.
 """
 import json,math,struct,sys,unicodedata,uuid
+from collections import Counter
 from pathlib import Path
 from .file_paths import io_path
 import bpy,addon_utils
 from mathutils import Matrix,Quaternion
 
 
-def name_bytes(name,size):
+def name_bytes(name,size,kind='bone'):
     try:raw=name.encode('cp932')
-    except UnicodeEncodeError as exc:raise ValueError(f'VMD cannot encode bone name: {name}') from exc
-    if len(raw)>size:raise ValueError(f'VMD bone name exceeds {size} bytes: {name}')
+    except UnicodeEncodeError as exc:raise ValueError(f'VMD cannot encode {kind} name: {name}') from exc
+    if b'\0' in raw or not raw:raise ValueError(f'Invalid VMD {kind} name: {name}')
+    if len(raw)>size:raise ValueError(f'VMD {kind} name exceeds {size} bytes: {name}')
     return raw.ljust(size,b'\0')
 
 
@@ -104,23 +106,56 @@ def center_motion_bone(arm, root, names):
     return center, chain
 
 
-def export_vmd(folder, target, transform, label, placement='original', root_bone='root', *, foot_ik=False):
+def export_vmd(folder, target, transform, label, placement='original', root_bone='root', *, foot_ik=False, face_weights=None):
     if placement not in ('original', 'origin', 'in-place'):
         raise ValueError('Unsupported VMD placement option.')
     if root_bone not in ('auto', 'root', 'center'):
         raise ValueError('Unsupported VMD root bone option.')
     if root_bone == 'auto' and foot_ik:
         try:
-            _export_vmd(folder, target, transform, label, placement, 'center', foot_ik, automatic=True)
+            _export_vmd(folder, target, transform, label, placement, 'center', foot_ik,
+                        automatic=True, face_weights=face_weights)
         except IncompatibleCenter:
             print('CHARACTER: Center is incompatible with independent foot IK on this take. Using Current root.', flush=True)
         else:
             print('CHARACTER: Root motion saved on Center (センター).', flush=True)
             return
-    _export_vmd(folder, target, transform, label, placement, 'root' if root_bone == 'auto' else root_bone, foot_ik)
+    _export_vmd(folder, target, transform, label, placement, 'root' if root_bone == 'auto' else root_bone,
+                foot_ik, face_weights=face_weights)
 
 
-def _export_vmd(folder, target, transform, label, placement, root_bone, foot_ik, *, automatic=False):
+def vmd_face_tracks(scene, arm, face_weights, start, end, fps, count):
+    from mmd_tools.core.model import FnModel
+    from .blender_face import face_track
+    from .pmx_face import sample_vmd_weights
+
+    model = FnModel.find_root_object(arm)
+    if model is None:
+        return (), ()
+    native = Counter(morph.name for morph in model.mmd_root.vertex_morphs)
+    names, weights, _ = face_track(scene.objects, face_weights, end - start + 1, pmx=True)
+    candidates = []
+    for index, name in enumerate(names):
+        if native[name] != 1:
+            print(f'CHARACTER: Skipping missing or ambiguous PMX morph name {name}.', flush=True)
+            continue
+        try:
+            candidates.append((index, name_bytes(name, 15, 'morph')))
+        except ValueError as error:
+            print(f'CHARACTER: {error}', flush=True)
+    encoding_counts = Counter(encoded for _, encoded in candidates)
+    tracks = [(index, encoded) for index, encoded in candidates if encoding_counts[encoded] == 1]
+    if len(tracks) != len(candidates):
+        print('CHARACTER: Skipping PMX morphs with colliding VMD names.', flush=True)
+    if not tracks:
+        return (), ()
+    indices, encoded = zip(*tracks)
+    sampled = sample_vmd_weights(weights[:, indices], fps, count)
+    print(f'CHARACTER: VMD face: {len(encoded)} PMX morph tracks', flush=True)
+    return encoded, sampled
+
+
+def _export_vmd(folder, target, transform, label, placement, root_bone, foot_ik, *, automatic=False, face_weights=None):
     sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'third_party/character_import'))
     addon_utils.enable('mmd_tools',default_set=False,persistent=False)
     from mmd_tools.core.vmd.importer import BoneConverter
@@ -131,6 +166,15 @@ def _export_vmd(folder, target, transform, label, placement, root_bone, foot_ik,
     info=json.loads(Path(io_path(folder/'bake.json')).read_text(encoding='utf8'))
     rig=json.loads(Path(io_path(folder/'pmx-rig.json')).read_text(encoding='utf8'))
     names=set(info['keyed_bones']);compensate={}
+    scene = bpy.context.scene
+    start, end = scene.frame_start, scene.frame_end
+    eyes = set()
+    if face_weights:
+        from .pmx_gaze import bake_gaze
+        eyes = bake_gaze(scene, arm, face_weights, start, end)
+        names.update(eyes)
+        if eyes:
+            print(f'CHARACTER: VMD face: {len(eyes)} PMX eye bone tracks', flush=True)
     # Native PMX grant/cancel rules still run in MMD, even when the Blender
     # bake muted them. Cancel that contribution instead of applying it twice.
     for pb in arm.pose.bones:
@@ -184,9 +228,12 @@ def _export_vmd(folder, target, transform, label, placement, root_bone, foot_ik,
         if root_label in ik or any((pb.mmd_bone.name_j or pb.name) == root_label for pb in bones):
             raise IncompatibleCenter('This PMX requires keys with the original root name. Choose Current root.')
     ik_names=[name_bytes(n,20) for n in sorted(ik)]
-    scene=bpy.context.scene;fps=scene.render.fps/scene.render.fps_base
-    start,end=scene.frame_start,scene.frame_end
+    fps=scene.render.fps/scene.render.fps_base
     count=max(1,math.ceil((end-start)/fps*30-1e-8)+1)
+    face_names, face_samples = (vmd_face_tracks(scene, arm, face_weights, start, end, fps, count)
+                                if face_weights else ((), ()))
+    if face_weights and not (face_names or eyes):
+        raise ValueError('The character has no supported PMX facial morphs or eye bones.')
     world=arm.matrix_world.copy()
     if transform is not None:
         C=np.eye(4);C[:3,:3]=A
@@ -255,7 +302,11 @@ def _export_vmd(folder, target, transform, label, placement, root_bone, foot_ik,
                     previous[pb.name]=q.copy()
                     f.write(encoded_name);f.write(struct.pack('<I3f4f',frame,*loc,q.x,q.y,q.z,q.w));f.write(linear)
                 if frame%60==0:print(f'CHARACTER: Saving VMD {frame+1}/{count}',flush=True)
-            f.write(struct.pack('<4I',0,0,0,0)) # morph, camera, light, shadow
+            f.write(struct.pack('<I', len(face_names)*count))
+            for frame, weights in enumerate(face_samples):
+                for name, weight in zip(face_names, weights):
+                    f.write(struct.pack('<15sIf', name, frame, weight))
+            f.write(struct.pack('<3I',0,0,0)) # camera, light, shadow
             f.write(struct.pack('<IIBI',1,0,1,len(ik_names)))
             for name in ik_names:f.write(name+b'\0') # disable IK: retain baked FK contacts
         if foot_ik:

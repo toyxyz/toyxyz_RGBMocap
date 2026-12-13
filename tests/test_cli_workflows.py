@@ -23,6 +23,13 @@ class SharedWorkflowTests(unittest.TestCase):
         self.assertFalse(parser().parse_args(args).vmd_foot_ik)
         self.assertTrue(parser().parse_args(args + ['--vmd-foot-ik']).vmd_foot_ik)
 
+    def test_character_face_is_opt_in(self):
+        args = ['character', 'take', '--asset', 'rig.vrm', '--output', 'motion.fbx']
+        parsed = parser().parse_args(args)
+        self.assertFalse(parsed.face or parsed.raw_face)
+        parsed = parser().parse_args(args + ['--face', '--raw-face'])
+        self.assertTrue(parsed.face and parsed.raw_face)
+
     def test_gui_single_stage_parameters_are_kept(self):
         jobs = video_jobs('video.mp4', 0.0, 3.0, 'exmr',
                          ['track', 'exmr_preprocess', 'exmr_features', 'exmr', 'correct', 'export'],
@@ -31,7 +38,7 @@ class SharedWorkflowTests(unittest.TestCase):
         self.assertEqual(jobs[0], ('prepare', ['--video', 'video.mp4', '--start', '0.0', '--end', '3.0',
                          '--motion-tool', 'exmr', '--result', 'corrected_initial', '--floor', '0.2',
                          '--correction-preset', 'normal', '--correction-mode', 'flat', '--foot-lock', '1',
-                         '--hand-lock', '0', '--body-contact', '0', '--hand-floor-guard', '0', '--knee-pin', '0', '--stay-in-place', '0',
+                         '--hand-lock', '0', '--body-contact', '0', '--hand-floor-guard', '0', '--knee-pin', '0', '--stay-in-place', '0', '--finger-smoothing', '0',
                          '--pelvis-offset', '0.0']))
         stage, _, jobs = next_job(jobs[1:], 'take')
         self.assertEqual(stage, 'track')

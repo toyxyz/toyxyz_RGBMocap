@@ -3,7 +3,10 @@
 Choose a model in **AI Motion Model** before preparing its files or opening
 videos. The app starts with the last model picked in the selector when its
 runtime is available. ExMR is the first-launch fallback. Reopening a project
-restores its saved selection.
+restores its saved selection. These guides describe the Windows workflows. Use the
+[Linux guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/linux_support/docs/LINUX.md)
+or [Apple Silicon guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/macos_support/docs/MACOS.md)
+for support and setup on those branches.
 
 | Model | Input and body | Fingers | Detailed guide |
 | --- | --- | --- | --- |
@@ -71,7 +74,10 @@ ViDiHand2 use 30 fps.
    and a separate Model Manager download. ViDiHand2 uses
    [Setup_ViDiHand2.cmd](../FIRST_PERSON_ARMS.md#local-runtime-setup) to fetch
    source with Git and verify the installed FlowHMR CUDA environment.
-3. Run `RGBMoCap.cmd`, select the model and use **Model Manager**. Follow each
+   [Track Object](../USER_GUIDE.md#object-tracking) in FlowHMR uses SAM 3.1
+   and the separate MoSE3 source setup. Both reuse ExMR Python.
+3. Run `RGBMoCap.exe` (or `RGBMoCap.cmd` for console output), select the
+   model and use **Model Manager**. Follow each
    row's exact download/import instructions. Some files require registration
    and license acceptance; Google Drive downloads may need manual import.
 4. Open footage, trim, reconstruct and review. For full-body models contact correction defaults on;
@@ -85,6 +91,11 @@ hands, head and any solved arms as native skeleton FBX. See the
 GEM-X uses its native SOMA result for preview, foot and hand correction,
 and character retargeting. **File > Export...** offers Native77 FBX and BVH for
 the skeleton and a Blender bundle with the evaluated surface and source video.
+
+[Finger Smoothing](../USER_GUIDE.md#finger-smoothing) is available for the
+corrected export skeleton of ExMR, MAMMA and GVHMR with HandFlow. FlowHMR's
+HaMeR refinement and GEM-X's native body smoothing are applied during
+reconstruction.
 
 Model-specific settings affect reconstruction; they are separate from contact
 correction and display-only viewport controls. Original and corrected results

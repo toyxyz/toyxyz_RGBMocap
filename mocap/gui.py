@@ -29,6 +29,12 @@ from .preview_data import PreviewDataLoader, project_signature
 from .motion_tools import MOTION_TOOLS, selected_export, RESULTS, result_kind, result_options, result_is_current, base_result, body_result, has_handflow
 
 STAGES = {"prepare": "Prepare Video", "track": "Track Actor", "pva": "Analyze 2D", "gvhmr": "Initial 3D Reconstruction", "refine": "Refine Motion", "export": "Export", "download": "Model Manager", "diagnose": "Check System"}
+# Status words while a timeline edit saves: [only rows of the Options group changed] -> saving, saved, failed.
+CONTACT_SAVE_WORDS = {
+    False: ('Saving contact-lock timing...', 'Contact-lock timing saved. Apply Correction to update the motion and FBX.',
+            'Cannot save contact-lock timing: '),
+    True: ('Saving the frame range...', 'Frame range saved. Apply Correction to update the motion and FBX.',
+           'Cannot save the frame range: ')}
 
 from .theme import STYLE
 STAGES["mesh"] = "Prepare SMPL-X Mesh"
@@ -697,7 +703,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     @read_only_checks
     def update_readiness(self):
         self.export_preview_action.setEnabled(self.preview_export_available())
-        self.track_face.setEnabled(not self.busy and not self.contact_saving)
+        face_controls_enabled = not self.busy and not self.contact_saving
+        self.track_face.setEnabled(face_controls_enabled)
+        self.face_options_panel.setEnabled(face_controls_enabled)
         cache = getattr(self, '_face_playback', None)
         self.update_neutral_face_controls(cache.archive if cache else None)
         if getattr(self,'_readiness_depth',0):
@@ -709,6 +717,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.viewport_fps_label.setText(f"Motion {motion_fps:g} fps" if motion_fps else "")
         self.viewport_fps_label.setVisible(bool(motion_fps))
         tool = MOTION_TOOLS[self.model_choice.currentData()]
+        from .correction_settings import supports_finger_smoothing
+        smoothing_supported = supports_finger_smoothing(tool.key, self.selected_result(True))
+        self.finger_smoothing.setVisible(smoothing_supported)
+        self.finger_smoothing.setEnabled(smoothing_supported and self.motion_correction.isChecked() and not self.busy)
         self.compute_mode.setEnabled(not self.busy)
         self.resource_safety.setEnabled(not self.busy)
         stages = tool.stages(self.htd_refine.isChecked(), self.footmr_refine.isChecked(), handflow=self.handflow_refine.isChecked())
@@ -763,9 +775,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.slider.trim_enabled = not self.busy and self.info is not None
         object_contacts=self.slider.object_contact_bounds is not None
         self.slider.contact_edit_enabled=not self.busy and not self.contact_saving and (object_contacts or self.motion_correction.isChecked()) and self.slider.contacts_available
-        self.slider.contact_track_enabled=(
+        self.slider.set_correction_tracks(
             (self.foot_lock.isChecked(),)*2+(self.hand_lock.isChecked(),)*2+
-            (self.body_contact.isChecked() and flat,)*len(self.slider.body_tracks))
+            (self.body_contact.isChecked() and flat,)*len(self.slider.body_tracks)+self.option_rows_enabled(),
+            visible=self.motion_correction.isChecked())
         self.slider.update()
         self.reset_footlocks_button.setEnabled(self.slider.contact_edit_enabled)
         self.reset_footlocks_button.setText('Reset Contacts' if object_contacts else 'Reset Locks')
@@ -875,9 +888,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.mamma_mode_changed(previous,tool.key)
         self.update_readiness()
 
-    def selected_result(self, correction=None):
-        if self.model_choice.currentData()=="vidihand2":return "initial"
-        gvhmr=self.model_choice.currentData()=='gvhmr'
+    def selected_result(self, correction=None, *, model=None):
+        model = model or self.model_choice.currentData()
+        if model=="vidihand2":return "initial"
+        gvhmr=model=='gvhmr'
         return result_kind(gvhmr and self.htd_refine.isChecked(),gvhmr and self.footmr_refine.isChecked(),
             self.motion_correction.isChecked() if correction is None else correction,
             handflow=gvhmr and self.handflow_refine.isChecked())
@@ -1161,6 +1175,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.motion_correction.setChecked(result.startswith('corrected_') if has_motion or saved_selection else True)
         self.motion_correction.blockSignals(False)
         self.restore_correction_options(manifest.get('correction',{}))
+        # Options opens with the project when one of its rows takes edits; closed otherwise, the timeline stays short.
+        self.slider.options_toggle.setChecked(any(self.option_rows_enabled()))
         self.active_result = self.selected_result()
         self.video_path = source_video(project, manifest)
         self.video_readable = False
@@ -1193,9 +1209,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.seek(self.slider.value())
         self.update_readiness()
         self.mamma_project_loaded(project,manifest)
-        if workspace is not None:
+        if workspace is not None and not keep_current_options:
             self.restore_track_face(workspace.get('track_face',False))
         else:
+            if not keep_current_options:
+                self.restore_face_options(self.saved_face_options())
             self.update_face_overlay()
         if not self._workspace_loading:
             from .recent_projects import record
@@ -1469,11 +1487,20 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
 
     def selected_correction_options(self):
         from .correction_settings import correction_options
+        # A workspace switch can save the previous model after the combo box changes.
+        model = getattr(self, '_selected_tool', None) or self.model_choice.currentData()
         return correction_options({'auto_floor':self.auto_floor.isChecked(),'floor':self.floor_height.value(),
                                    'mode':self.correction_mode.currentData(),'foot_lock':self.foot_lock.isChecked(),'hand_lock':self.hand_lock.isChecked(),'body_contact':self.body_contact.isChecked(),
                                    'hand_floor_guard':self.hand_floor_guard.isChecked(),'knee_pin':self.knee_pin.isChecked(),
-                                   'stay_in_place':self.stay_in_place.isChecked(),
-                                   'preset':self.correction_preset.currentData(),'pelvis_offset':self.pelvis_offset.value()})
+                                   'stay_in_place':self.stay_in_place.isChecked(),'finger_smoothing':self.finger_smoothing.isChecked(),
+                                   'preset':self.correction_preset.currentData(),'pelvis_offset':self.pelvis_offset.value()},
+                                  model=model, result=self.selected_result(True, model=model))
+
+    def option_rows_enabled(self):
+        """One flag per row of the timeline's Options group: its option is on with everything it needs."""
+        from .option_tracks import OPTION_TRACKS, row_enabled
+        options=self.selected_correction_options()
+        return tuple(row_enabled(track,options) for track in OPTION_TRACKS)
 
     def update_correction_description(self):
         descriptions = {
@@ -1490,7 +1517,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     def restore_correction_options(self, options):
         from .correction_settings import correction_options
         options=correction_options(options)
-        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.body_contact,self.hand_floor_guard,self.knee_pin,self.stay_in_place)
+        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.body_contact,self.hand_floor_guard,self.knee_pin,self.stay_in_place,self.finger_smoothing)
         for control in controls:control.blockSignals(True)
         try:
             self.correction_preset.setCurrentIndex(self.correction_preset.findData(options['preset']))
@@ -1499,6 +1526,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.hand_floor_guard.setChecked(options['hand_floor_guard']);self.knee_pin.setChecked(options['knee_pin'])
             for control in (self.hand_floor_guard,self.knee_pin):control.setEnabled(options['body_contact'])
             self.stay_in_place.setChecked(options['stay_in_place']);self.stay_in_place.setEnabled(options['foot_lock'])
+            self.finger_smoothing.setChecked(options['finger_smoothing'])
             self.auto_floor.setChecked(options['auto_floor']);self.floor_height.setValue(options['floor'])
             self.pelvis_offset.setValue(options['pelvis_offset'])
         finally:
@@ -1563,23 +1591,29 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if self.project is None or self.busy or self.contact_saving:return
         base=base_result(self.active_result);info=self.contact_tracks.get(base)
         if info is None:return
-        from .foot_contacts import BODY_KEYS
-        if overrides is None:
-            overrides=[None]*len(info['ranges'])
-            ranges=info['automatic']
-        body={key:track for key,track in zip(BODY_KEYS,overrides[4:]) if track is not None}
+        from .foot_contacts import TRACK_KEYS
+        from .footlock_editor import OPTION_ROW
+        # An edit of only rows of the Options group saves a frame range, not contact-lock timing.
+        changed=[] if overrides is None else [row for row,(new,old) in
+                 enumerate(zip(overrides,info.get('overrides') or [None]*len(overrides))) if new!=old]
+        self.contact_save_words=CONTACT_SAVE_WORDS[bool(changed) and min(changed or [0])>=OPTION_ROW]
+        if overrides is None:  # Reset Locks: contact timing back to automatic; the Options rows keep their frames
+            kept=info.get('overrides') or [None]*len(info['ranges'])
+            overrides=[None]*OPTION_ROW+list(kept[OPTION_ROW:])
+            ranges=[*info['automatic'][:OPTION_ROW],*info['ranges'][OPTION_ROW:]]
+        body={key:track for key,track in zip(TRACK_KEYS,overrides[4:]) if track is not None}
         self.stop_playback();self.contact_saving=True
         try:self.contact_save_token=self.contact_writer.request(self.project,base,overrides[:4],info['context'],body=body)
         except Exception as error:
             self.contact_saving=False
             self.slider.set_contacts(info['ranges'],info['automatic'],self.motion_correction.isChecked(),
                                      (str(self.project),base),object(),info['overrides'])
-            self.status.setText('Cannot save contact-lock timing: '+str(error));return
+            self.status.setText(self.contact_save_words[2]+str(error));return
         self.contact_previous=(self.project,base,info)
         # Keep immutable metadata while the writer commits off the GUI thread.
         self.contact_tracks[base]={**info,'ranges':ranges,'overrides':overrides,
                                    'manual':any(track is not None for track in overrides),'unsaved':True}
-        self.status.setText('Saving contact-lock timing...')
+        self.status.setText(self.contact_save_words[0])
         self.update_readiness()
 
     def foot_contacts_saved(self,sequence,record):
@@ -1596,7 +1630,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if sequence==self.contact_save_token:
             if self.preview_data is not None:self.apply_preview()
             else:self.update_foot_contacts()
-            self.status.setText('Contact-lock timing saved. Apply Correction to update the motion and FBX.')
+            self.status.setText(getattr(self,'contact_save_words',CONTACT_SAVE_WORDS[False])[1])
 
     def foot_contacts_failed(self,sequence,message):
         if sequence==self.contact_save_token:
@@ -1604,7 +1638,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             if project==self.project:
                 self.contact_tracks[base]=previous
                 self.update_foot_contacts()
-            self.status.setText('Cannot save contact-lock timing: '+message)
+            self.status.setText(getattr(self,'contact_save_words',CONTACT_SAVE_WORDS[False])[2]+message)
 
     def foot_contacts_settled(self,sequence):
         if sequence==self.contact_save_token:
@@ -1757,6 +1791,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             completion_message=self.status.text()
             self.finish_people_jobs()
             if self.failed or self.cancelled:self.status.setText(completion_message)
+            if self.current_stage == 'face_track' and (self.failed or self.cancelled):
+                self.restore_face_options(self.saved_face_options())
+                self.update_face_overlay(refresh=True)
             if not self.failed and not self.cancelled:
                 if self.current_stage == "diagnose" and self.hardware_summary:
                     self.status.setText(self.hardware_summary)

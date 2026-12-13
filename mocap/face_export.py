@@ -116,6 +116,30 @@ def write_live_link_csv(stream, archive, project, state, offset, leading, filter
         writer.writerow([live_link_timecode(frame + offset, fps), count, *values, *rotations])
 
 
+def character_weights(project, smooth):
+    """ARKit weights for every take frame; a missed face holds its last value, frames before the first face hold the first."""
+    project = Path(project)
+    state = manifest(project)
+    archive = FaceArchive(root_for(project, state))
+    person = state.get('person_id', 1)
+    if person not in archive.index:
+        raise ValueError('Run Track Face for this person first.')
+    filtered = expression_values(archive, archive.index[person], smooth=smooth, frames=neutral_frames(archive))
+    rows = [weights for *_, weights in expression_frames(archive, project, state, filtered)]
+    return archive.channels, hold_missing(rows, len(archive.channels))
+
+
+def hold_missing(rows, width):
+    if all(row is None for row in rows):
+        raise ValueError('No face was tracked for this person.')
+    held = next(row for row in rows if row is not None)
+    out = np.empty((len(rows), width), np.float32)
+    for frame, row in enumerate(rows):
+        held = held if row is None else row
+        out[frame] = held
+    return out
+
+
 def write_sidecar(destination, archive, project, state, offset, leading, name, *, filtered=None):
     temp=destination.with_name('.'+uuid4().hex+'.partial')
     try:

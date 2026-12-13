@@ -111,5 +111,7 @@ def setup():
             print('Recent verification metadata could not be saved; the next install will fully verify: '+str(exc),flush=True)
         from tools.optional_support import prepare as prepare_support
         prepare_support(ROOT)
+        from tools.build_launcher import prepare as prepare_launcher
+        prepare_launcher(ROOT)
 
 if __name__=='__main__':setup()

@@ -1,10 +1,10 @@
 """Editor workspace layout; processing and playback live in MainWindow."""
 from .tooltips import tooltip_text, plain_tooltip
 from .console_log import ConsoleLog
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, QSize, QTimer
+from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QComboBox, QCheckBox,
-    QVBoxLayout, QHBoxLayout, QGroupBox, QSplitter,
+    QVBoxLayout, QHBoxLayout, QGroupBox, QSplitter, QScrollArea,
     QSpinBox, QDoubleSpinBox, QProgressBar, QTextEdit, QMessageBox, QSizePolicy, QStackedWidget, QApplication, QDialog, QStyle)
 from .viewer import VideoView, MotionView
 from .timeline import TimelineSlider
@@ -76,6 +76,18 @@ class SettingsStack(QStackedWidget):
     def minimumSizeHint(self):
         page=self.currentWidget()
         return page.minimumSizeHint() if page else QSize(0,0)
+
+
+class PreviewSplitter(QSplitter):
+    """Keep the Movie Clip footer visible above the timeline."""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        movie = self.widget(0)
+        if movie:
+            # Leave enough room for the Movie Clip controls when they wrap.
+            hint.setHeight(movie.minimumSizeHint().height())
+        return hint
 
 
 def fit_model_sidebar(window):
@@ -180,16 +192,26 @@ def build_workspace(w):
     workspace_split = QSplitter(Qt.Vertical)
     w.workspace_split = workspace_split
     workspace_split.setHandleWidth(4)
-    editors = QSplitter(Qt.Horizontal)
-    # Allow the video and 3D editors to yield height to the expanded timeline.
-    editors.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+    editors = PreviewSplitter(Qt.Horizontal)
     editors.setHandleWidth(4)
     w.video_view = VideoView()
     w.motion_view = MotionView()
     w.video_view.frame_presented.connect(w.present_frame)
     w.video_view.metadata_ready.connect(w.video_ready)
     w.video_view.decode_error.connect(w.video_failed)
-    video_panel, video_header = editor("Movie Clip", w.build_people_editor(w.video_view))
+    w.video_view.open_requested.connect(lambda: w.open_actions[0].trigger())
+    movie = w.build_people_editor(w.video_view)
+    video_panel, video_header = editor("Movie Clip", movie)
+
+    def fit_movie_width(footer_width):
+        video_panel.ensurePolished()
+        frame = 2 * video_panel.frameWidth()
+        preview_width = max(w.video_view.minimumWidth(), footer_width)
+        width = w.people_panel.minimumWidth() + movie.layout().spacing() + preview_width + frame
+        video_panel.setMinimumWidth(width)
+
+    w.movie_footer.minimum_width_changed.connect(fit_movie_width)
+    fit_movie_width(w.movie_footer.minimumWidth())
     w.fps_label = QLabel("No clip loaded")
     w.fps_label.setObjectName("muted")
     w.fps_label.setMinimumWidth(0)
@@ -320,6 +342,8 @@ def build_workspace(w):
     object_tools.addStretch()
     motion_panel.layout().addLayout(object_tools)
     editors.addWidget(video_panel)
+    motion_panel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    motion_panel.setMinimumWidth(96)
     editors.addWidget(motion_panel)
     editors.setSizes([460, 650])
     workspace_split.addWidget(editors)
@@ -334,7 +358,14 @@ def build_workspace(w):
     w.slider.contacts_edit_started.connect(w.stop_playback)
     w.slider.contacts_changed.connect(w.foot_contacts_changed)
     w.slider.contacts_reset.connect(w.reset_foot_contacts)
-    timeline_panel, timeline_header = editor("Timeline", w.slider)
+    timeline_scroll = QScrollArea()
+    timeline_scroll.setFrameShape(QFrame.NoFrame)
+    timeline_scroll.setWidgetResizable(True)
+    timeline_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    timeline_scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+    timeline_scroll.setMinimumHeight(24)
+    timeline_scroll.setWidget(w.slider)
+    timeline_panel, timeline_header = editor("Timeline", timeline_scroll)
     w.timeline_panel = timeline_panel
     w.timeline_help_dialog = QMessageBox(w)
     w.timeline_help_dialog.setWindowTitle("Timeline Help")
@@ -348,7 +379,8 @@ def build_workspace(w):
         "Alt+[ / Alt+]: reset the start / end to the original clip edge.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
-        "Select a person for their foot, hand and body tracks.\n"
+        "For the selected person, only enabled Motion Correction tracks are shown.\n"
+        "Expand Options to edit the frame ranges of enabled correction options.\n"
         "Select an object for its two hand contact tracks and choose the person under Contact with.\n"
         "Body: the red row combines the 12 body regions. Click it to seek.\n"
         "Use the arrow to the right of Body to expand its tracks, then scroll over them to see more. Ctrl+wheel zooms.\n"
@@ -441,6 +473,18 @@ def build_workspace(w):
     workspace_split.setSizes([650, 150])
     workspace_split.setStretchFactor(0, 1)
     workspace_split.setStretchFactor(1, 0)
+
+    def fit_timeline(previous, minimum):
+        top, bottom = workspace_split.sizes()
+        if minimum > previous:
+            change = max(0, minimum - timeline_scroll.viewport().height())
+        else:
+            change = -min(previous - minimum, bottom)
+        if change:
+            workspace_split.setSizes([max(0, top - change), bottom + change])
+
+    w.slider.contact_height_changed.connect(fit_timeline)
+    QTimer.singleShot(0, w, lambda: fit_timeline(0, w.slider.minimumHeight()))
     main.addWidget(workspace_split)
 
     sidebar = QWidget()
@@ -631,13 +675,17 @@ def build_workspace(w):
     for checkbox in (w.hand_floor_guard,w.knee_pin):
         contact_options.addWidget(checkbox);checkbox.setEnabled(False);checkbox.toggled.connect(w.correction_settings_changed)
         w.body_contact.toggled.connect(checkbox.setEnabled)
-    w.hand_floor_guard.setToolTip(tooltip_text('Body Contact option: keep free hands (palm and fingers) from sinking below the floor by bending the elbow. Hand Lock contacts are unchanged. The elbow correction is limited, so a deep penetration can leave a small residual. Click Apply Correction to update.'))
+    w.hand_floor_guard.setToolTip(tooltip_text('Body Contact option: keep free hands (palm and fingers) from sinking below the floor by bending the elbow. Hand Lock contacts are unchanged. The elbow correction is limited, so a deep penetration can leave a small residual. To use it on some frames only, edit its track under Options in the timeline. Click Apply Correction to update.'))
     w.knee_pin.setToolTip(tooltip_text('Experimental Body Contact option: hold each grounded knee or shin on one floor point while it rests, to reduce knee sliding. Only the hip and knee rotate; frames where the ankle would turn too far keep the Body Contact result. Can look stiff when the knee really slides. Click Apply Correction to update.'))
     w.stay_in_place=QCheckBox('Stay in Place (Experimental)')
-    w.stay_in_place.setToolTip(tooltip_text('Shift the whole body horizontally to counter foot drift during timeline foot contacts. Intended for standing motion. Review or edit the contacts, then click Apply Correction.'))
+    w.stay_in_place.setToolTip(tooltip_text('Shift the whole body horizontally to counter foot drift during timeline foot contacts. Intended for standing motion. To use it on some frames only, edit its track under Options in the timeline. Review or edit the contacts, then click Apply Correction.'))
     contact_options.addWidget(w.stay_in_place)
     w.foot_lock.toggled.connect(w.stay_in_place.setEnabled)
     w.stay_in_place.toggled.connect(w.correction_settings_changed)
+    w.finger_smoothing=QCheckBox('Finger Smoothing')
+    w.finger_smoothing.setToolTip(tooltip_text('Reduce tracked finger jitter in the export skeleton and the FBX, BVH and character exports made from it. Available for corrected ExMR, MAMMA and GVHMR with HandFlow. Off by default. Click Apply Correction to update.'))
+    contact_options.addWidget(w.finger_smoothing)
+    w.finger_smoothing.toggled.connect(w.correction_settings_changed)
     w.correction_preset_label=QLabel('Lock Preset');contact.addWidget(w.correction_preset_label)
     w.correction_preset=QComboBox()
     for key in PRESETS:w.correction_preset.addItem(key.title(),key)
@@ -689,6 +737,19 @@ def build_workspace(w):
     w.set_neutral_face.clicked.connect(w.set_current_neutral_face)
     face_row.addWidget(w.set_neutral_face)
     settings.addLayout(face_row)
+    w.face_options_panel = QWidget()
+    face_options = QVBoxLayout(w.face_options_panel)
+    face_options.setContentsMargins(ui_px(18), 0, 0, 0)
+    face_options.setSpacing(4)
+    settings.addWidget(w.face_options_panel)
+    w.face_sensitive=QCheckBox('Sensitive Detection')
+    w.face_sensitive.setToolTip(tooltip_text('Also accept faces that MediaPipe finds with low confidence, such as small or turned faces in dance footage. Each face must still belong to the person track. Off by default. Changing it tracks faces again.'))
+    w.face_jaw=QCheckBox('Jaw from Lips')
+    w.face_jaw.setToolTip(tooltip_text('Open the jaw by the inner-lip gap when the tracked jawOpen stays near zero, as on small faces. Off by default. Changing it tracks faces again.'))
+    w.face_steady_blinks=QCheckBox('Steady Blinks')
+    w.face_steady_blinks.setToolTip(tooltip_text('Smoothed face curves blink both eyes together by the less closed eye, above its resting level over the surrounding second. Helps when a lowered gaze reads as half-closed eyes. Unsmoothed exports keep the tracked values. Off by default.'))
+    for checkbox in (w.face_sensitive,w.face_jaw,w.face_steady_blinks):
+        face_options.addWidget(checkbox);checkbox.toggled.connect(w.face_options_toggled)
     neutral_row = QHBoxLayout()
     w.neutral_face_note = WrappedLabel('Neutral: Default')
     w.neutral_face_note.setObjectName('muted')
@@ -851,6 +912,7 @@ def build_workspace(w):
 
     file_menu = w.menuBar().addMenu("File")
     w.open_actions = [file_menu.addAction("Open Video...", w.choose_video), file_menu.addAction("Open Project...", w.choose_project)]
+    w.open_actions[0].setShortcut(QKeySequence.Open)
     w.recent_projects_menu = file_menu.addMenu("Open Recent Projects")
     w.open_actions.append(w.recent_projects_menu.menuAction())
     w.recent_projects_menu.setToolTipsVisible(True)

@@ -298,6 +298,10 @@ The adapter accepts **4–1,800 working frames** and **up to eight people**.
 Available RAM/VRAM may require less.
 These are app limits, not claimed upstream limits. Long unobserved absences are
 not displayed as stationary poses or replaced with another actor.
+A person first detected later in the clip can have a take that starts after
+frame 1. The saved take contains that person's frame range at the working rate.
+If preparing that clip fails, the last published project results remain
+available for inspection.
 
 Both Automatic and Low Memory keep the validated **one-image batch**, model
 precision, full temporal context and selected world optimizer. Additional

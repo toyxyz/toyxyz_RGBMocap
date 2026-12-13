@@ -21,6 +21,7 @@ class VideoView(QWidget):
     frame_painted = Signal(int)
     decode_error = Signal(str)
     metadata_ready = Signal(object)
+    open_requested = Signal()
 
     def __init__(self):
         super().__init__()
@@ -30,6 +31,7 @@ class VideoView(QWidget):
         self.preview_rotation=0.
         self._external_saved=None
         self.frame = None
+        self._opening = False
         self.boxes = self.observed = self.keypoints = self.confidence = None
         self.index = 0
         self.requested_index = 0
@@ -118,7 +120,10 @@ class VideoView(QWidget):
         event.accept()
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MiddleButton and self.frame is not None:
+        if event.button() == Qt.LeftButton and self.frame is None and not (self.external_mode or self._opening):
+            self.open_requested.emit()
+            event.accept()
+        elif event.button() == Qt.MiddleButton and self.frame is not None:
             self._pan_position = event.position()
             self.setCursor(Qt.ClosedHandCursor)
             event.accept()
@@ -173,6 +178,7 @@ class VideoView(QWidget):
         self.timeline_start = timeline_start
         self.native_fps = None
         self.native_timing = None
+        self._opening = True
         self.frame = None
         self._obscured_frame = None
         self.boxes = self.observed = self.keypoints = self.confidence = None
@@ -195,7 +201,9 @@ class VideoView(QWidget):
 
     def _failed(self, generation, message):
         if self.decoder is not None and self.sender() is self.decoder and generation == self.generation:
+            self._opening = False
             self._source_key = None
+            self.update()
             self.decode_error.emit(message)
 
     def shutdown(self):
@@ -209,6 +217,7 @@ class VideoView(QWidget):
             decoder.wait()
             decoder.deleteLater()
         self.frame = None
+        self._opening = False
         self._obscured_frame = None
 
     def closeEvent(self, event):
@@ -236,6 +245,7 @@ class VideoView(QWidget):
 
     def _present(self, index, image):
         if self.external_mode:return
+        self._opening = False
         self.index, self.frame = (self.timeline_requested_index if self.timeline_fps else index), image
         self.update()
         self.frame_presented.emit(self.index)
@@ -267,7 +277,10 @@ class VideoView(QWidget):
         painter.fillRect(self.rect(), QColor(theme_color("#202020", "#f1f3f6") if self.frame is None else "#202020"))
         if self.frame is None:
             painter.setPen(QColor(theme_color("#afbdd2")))
-            painter.drawText(self.rect(), Qt.AlignCenter, "Open a video to begin\nMP4 · MOV · AVI")
+            if not self.external_mode:
+                message = ("Opening video…" if self._opening else
+                           "Click to open a video (Ctrl+O)\nor drop it into the workspace\nMP4 · MOV · AVI")
+                painter.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, message)
             return
         if self.hide_video:
             painter.setPen(QColor(theme_color("#afbdd2")))
