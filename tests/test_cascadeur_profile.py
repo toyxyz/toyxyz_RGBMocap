@@ -102,14 +102,17 @@ class CascadeurProfileTest(unittest.TestCase):
         self.assertEqual(export_path(self.tmp, 'Person', set()).name, 'Person.fbx')
 
 
-def limb(bends, twist=0.0, rolls=None):
-    """Arm, forearm and hand frames for the given elbow bends (radians), segments along each bone's Y."""
+def limb(bends, twist=0.0, rolls=None, planes=None):
+    """Arm, forearm and hand frames for the given elbow bends (radians), segments along each bone's Y.
+    planes turns the bend plane about the upper segment, relative to the upper bone."""
     n = len(bends)
     rolls = np.zeros(n) if rolls is None else rolls
+    planes = np.zeros(n) if planes is None else planes
     pose = np.tile(np.eye(4), (n, 3, 1, 1))
     for i, (theta, r) in enumerate(zip(bends, rolls)):
         upper = scene.roll(np.array((0.0, 0.0, 1.0)), 0.3 * math.sin(i)) @ scene.roll(np.array((0.0, 1.0, 0.0)), r)
-        lower = upper @ scene.roll(np.array((1.0, 0.0, 0.0)), theta) @ scene.roll(np.array((0.0, 1.0, 0.0)), twist * math.sin(3 * i))
+        lower = (upper @ scene.roll(np.array((0.0, 1.0, 0.0)), planes[i]) @ scene.roll(np.array((1.0, 0.0, 0.0)), theta)
+                 @ scene.roll(np.array((0.0, 1.0, 0.0)), twist * math.sin(3 * i)))
         pose[i, 0, :3, :3] = upper
         pose[i, 1, :3, :3] = lower
         pose[i, 1, :3, 3] = upper[:, 1] * 0.3
@@ -150,7 +153,9 @@ class CascadeurHingeTest(unittest.TestCase):
         joints = {'ForeArm': self.JOINT}
         axis, _ = scene.find_hinge(names, pose, self.JOINT)
         offsets = {'ForeArm': scene.hinge_offset(names, pose, self.JOINT, axis)}
-        out, report = scene.pure_hinge(names, pose, joints, {'ForeArm': axis}, offsets)
+        hinges = {'ForeArm': axis}
+        rolls = scene.drop_turned_hinges(names, pose, joints, hinges, offsets, {'ForeArm': {}})
+        out, report = scene.pure_hinge(names, pose, joints, hinges, offsets, rolls)
         self.assertTrue(np.isfinite(out).all())
         np.testing.assert_allclose(out[:, :, :3, 3], pose[:, :, :3, 3], atol=1e-9)
         np.testing.assert_allclose(out[:, 2], pose[:, 2], atol=1e-9)
@@ -167,7 +172,9 @@ class CascadeurHingeTest(unittest.TestCase):
         self.assertIsNotNone(axis, report)
         joints = {'ForeArm': self.JOINT}
         offsets = {'ForeArm': scene.hinge_offset(names, pose, self.JOINT, axis)}
-        out, report = scene.pure_hinge(names, pose, joints, {'ForeArm': axis}, offsets)
+        hinges = {'ForeArm': axis}
+        rolls = scene.drop_turned_hinges(names, pose, joints, hinges, offsets, {'ForeArm': {}})
+        out, report = scene.pure_hinge(names, pose, joints, hinges, offsets, rolls)
         self.assertLess(report['ForeArm']['upper_roll_max_deg'], 1.0)  # no 180 degree roll of the upper bone
         self.assertLess(report['ForeArm']['end_shift_m'], 1e-6)
         np.testing.assert_allclose(out[:, 2], pose[:, 2], atol=1e-9)
@@ -179,6 +186,21 @@ class CascadeurHingeTest(unittest.TestCase):
         world_axis = np.einsum('fij,j->fi', upper, axis)
         signs = np.sign(np.einsum('fi,fi->f', np.cross(d1, d2), world_axis))
         self.assertTrue((signs[[12, 13, 27]] < 0).all() and (np.delete(signs, [12, 13, 27]) > 0).all())
+
+    def test_a_bend_plane_turned_half_way_round_leaves_the_joint_unchanged(self):
+        # The plane turns 180 degrees about the upper arm while the elbow stays bent, then holds there.
+        planes = np.clip(np.linspace(0.0, 2.5, 40), 0.0, 1.0) * math.pi
+        names, pose = limb(np.full(40, 0.8), planes=planes)
+        joints, axis = {'ForeArm': self.JOINT}, np.array((1.0, 0.0, 0.0))
+        hinges, axes = {'ForeArm': axis}, {'ForeArm': {}}
+        offsets = {'ForeArm': scene.hinge_offset(names, pose, self.JOINT, axis)}
+        rolls = scene.drop_turned_hinges(names, pose, joints, hinges, offsets, axes)
+        self.assertEqual((rolls, offsets), ({}, {}))
+        self.assertIsNone(hinges['ForeArm'])
+        self.assertIn('more than 90 degrees', axes['ForeArm']['skipped'])
+        out, report = scene.pure_hinge(names, pose, joints, hinges, offsets, rolls)
+        np.testing.assert_array_equal(out, pose)
+        self.assertEqual(report, {})
 
 
 class CharacterCascadeurFaceTest(unittest.TestCase):
