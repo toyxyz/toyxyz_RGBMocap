@@ -2363,9 +2363,17 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
     def export_source_take(self, project, source, stem):
         fmt=self._source_export_options['format']
         default=stem+'.'+fmt
-        name, _ = QFileDialog.getSaveFileName(self, "Export", default, fmt.upper()+" (*."+fmt+")",options=QFileDialog.DontConfirmOverwrite if fmt=='blend' else QFileDialog.Option(0))
+        from .export_options import companion_paths
+        companions=bool(companion_paths(default,self._source_export_options))
+        # With companion files (a Cascadeur template) one question below covers every file replaced.
+        name, _ = QFileDialog.getSaveFileName(self, "Export", default, fmt.upper()+" (*."+fmt+")",options=QFileDialog.DontConfirmOverwrite if fmt=='blend' or companions else QFileDialog.Option(0))
         if name:
             if not Path(name).suffix:name+='.'+fmt
+            if companions:
+                existing=[p for p in (Path(name),*companion_paths(name,self._source_export_options)) if p.exists()]
+                if existing and QMessageBox.question(self,'Replace files','These files already exist and will be replaced:\n\n'
+                        +'\n'.join(p.name for p in existing),QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:
+                    return
             self.submit_fbx_exports([(project,self.active_result,source,Path(name))])
 
     def validate_source_export(self, options):

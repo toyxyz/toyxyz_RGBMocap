@@ -980,8 +980,10 @@ class PeopleWorkspace:
         if folder:
             copies=[]
             from .person_names import export_path
+            from .export_options import companion_paths
             used={p.name.casefold() for p in Path(folder).iterdir()}
+            companions=tuple(p.suffix for p in companion_paths(Path(folder)/'x', options))
             for choice in files:
-                target=export_path(folder,choice.stem,used,suffix='.'+fmt)
+                target=export_path(folder,choice.stem,used,suffix='.'+fmt,companions=companions)
                 copies.append((choice.project,self.active_result,choice.source,target))
             self.submit_fbx_exports(copies)

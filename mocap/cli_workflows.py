@@ -540,8 +540,12 @@ def output_paths(args, rows):
             if bundle.exists():
                 raise ValueError(f'Choose a new Blender bundle directory: {bundle}')
             path = bundle / path.name
-        elif path.exists() and not args.overwrite:
-            raise ValueError(f'Destination exists: {path}. Pass --overwrite to replace it.')
+        elif not args.overwrite:
+            from .export_options import companion_paths
+            extra = companion_paths(path, dict(format=fmt, fbx_profile=getattr(args, 'fbx_profile', 'generic')))
+            existing = [p for p in (path, *extra) if p.exists()]
+            if existing:
+                raise ValueError(f'Destination exists: {", ".join(map(str, existing))}. Pass --overwrite to replace it.')
         outputs.append(path)
     if not combined and len({str(path).casefold() for path in outputs}) != len(outputs):
         raise ValueError('The selected takes have duplicate destinations. Export them individually.')
@@ -561,7 +565,7 @@ def export(args, report):
         raise ValueError('Combined and whole-scene export require --format blend and --output.')
     if args.whole_scene and (args.model != 'mamma' or group is None):
         raise ValueError('--whole-scene uses a reconstructed MAMMA people scene.')
-    if fmt != 'fbx' and (ue5 or args.rest_pose or args.fbx_compatibility):
+    if fmt != 'fbx' and (args.fbx_profile != 'generic' or args.rest_pose or args.fbx_compatibility):
         raise ValueError('FBX profile, rest pose and compatibility are FBX options.')
     if fmt != 'bvh' and args.bvh_profile is not None:
         raise ValueError('--bvh-profile requires --format bvh.')
@@ -569,6 +573,8 @@ def export(args, report):
         raise ValueError('Blender export writes a new bundle directory.')
     if ue5 and (args.rest_pose or args.prepend_tpose or args.place_at_origin or args.symmetric_rest or args.fbx_compatibility):
         raise ValueError('The UE5 Mannequin profile uses the stock rest pose and axis settings.')
+    if args.fbx_profile == 'cascadeur' and (args.prepend_tpose or args.fbx_compatibility):
+        raise ValueError('The Cascadeur profile writes its own rest pose; drop --prepend-tpose and --fbx-compatibility.')
     if not ue5 and (args.ue5_target or args.in_place or args.include_mesh):
         raise ValueError('Choose --fbx-profile ue5_mannequin to set mannequin options.')
     options = dict(format=fmt, fbx_profile=args.fbx_profile, export_face=bool(args.face),
