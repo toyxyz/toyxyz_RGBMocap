@@ -69,8 +69,6 @@ class CharacterExportDialog(QDialog):
         options=self.options()
         if options['export_face'] and options['face_format']=='shape_keys' and not options['include_mesh']:
             QMessageBox.warning(self,'Export Character','Character shape keys need FBX with the character mesh.');return
-        if options['export_face'] and options['face_format']=='shape_keys' and options.get('fbx_profile')=='cascadeur':
-            QMessageBox.warning(self,'Export Character','Character shape keys are not baked with the Cascadeur FBX profile. Use the Generic profile or another face format.');return
         try:remember(self.remembered_controls(),CHOICES,self.kept_choices)
         except (OSError,ValueError) as error:
             log=getattr(self.parent(),'log',None)

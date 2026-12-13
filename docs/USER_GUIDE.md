@@ -94,7 +94,7 @@ object stays unkeyed. Hair, clothing and secondary physics are not simulated.
 | **FBX + Include character mesh** | Character mesh, skeleton and animation. Enable **Export Face** and choose **Character shape keys (FBX)** to bake supported expressions into the FBX. |
 | **FBX, mesh unchecked** | Skeleton and animation only. |
 | **VMD (PMX characters only)** | Body/finger motion at 30 fps for the same PMX model, with optional **PMX Face and Eye Motion (VMD)** under **Export Face**. |
-| **FBX profile → Cascadeur (Quick Rigging)** | FBX for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it, with or without the mesh. | Character shape keys are not baked with this profile.
+| **FBX profile → Cascadeur (Quick Rigging)** | FBX for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it, with or without the mesh. **Character shape keys (FBX)** under **Export Face** work with this profile too; the template is replaced together with the FBX. |
 
 PMX face retargeting uses existing vertex morphs for blinks, winks, mouth
 opening, supported vowel shapes, smiles and brows. The 3D viewport and

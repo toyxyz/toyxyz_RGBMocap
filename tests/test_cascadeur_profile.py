@@ -182,12 +182,53 @@ class CascadeurHingeTest(unittest.TestCase):
 
 
 class CharacterCascadeurFaceTest(unittest.TestCase):
-    def test_cascadeur_profile_refuses_baked_shape_keys(self):
+    """Baked shape keys stage each take under a temporary name; the template must follow it."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.targets = [self.folder / 'take 1.fbx', self.folder / 'take 2.fbx']
+        self.templates = [t.with_suffix('.qrigcasc') for t in self.targets]
+        for path in self.targets + self.templates:
+            path.write_text('old')
+        self.job = dict(takes=[dict(folder='a', source='a'), dict(folder='b', source='b')],
+                        files=list(map(str, self.targets)), format='fbx', include_mesh=True,
+                        fbx_profile='cascadeur', export_face=True, face_format='shape_keys')
+
+    @staticmethod
+    def write_take(job, out, take, target, weights):
+        # The Blender export writes the FBX and its template beside the staged path.
+        target.write_text(take['source'] + ' fbx')
+        target.with_suffix('.qrigcasc').write_text(take['source'] + ' template')
+
+    def test_templates_are_published_with_the_takes(self):
+        from unittest.mock import patch
         from mocap.retarget import worker
-        job = dict(takes=[{}], files=['a.fbx'], format='fbx', include_mesh=True, fbx_profile='cascadeur',
-                   export_face=True, face_format='shape_keys')
-        with self.assertRaisesRegex(ValueError, 'Cascadeur FBX profile does not bake'):
-            worker.export_takes(job, Path('unused'))
+        with patch.object(worker, 'face_weights', return_value='face.npz'), \
+                patch.object(worker, 'export_take', side_effect=self.write_take):
+            worker.export_takes(self.job, self.folder)
+        self.assertEqual([p.read_text() for p in self.targets], ['a fbx', 'b fbx'])
+        self.assertEqual([p.read_text() for p in self.templates], ['a template', 'b template'])
+        self.assertEqual(sorted(self.folder.iterdir()), sorted(self.targets + self.templates))
+
+    def test_a_failed_template_keeps_every_previous_file(self):
+        from unittest.mock import patch
+        from mocap.retarget import worker
+        replace = Path.replace
+
+        def replace_target(source, target):
+            if target.name == self.templates[1].name:
+                raise PermissionError('template in use')
+            return replace(source, target)
+
+        with patch.object(worker, 'face_weights', return_value='face.npz'), \
+                patch.object(worker, 'export_take', side_effect=self.write_take), \
+                patch.object(Path, 'replace', replace_target):
+            with self.assertRaisesRegex(PermissionError, 'template in use'):
+                worker.export_takes(self.job, self.folder)
+        self.assertEqual([p.read_text() for p in self.targets + self.templates], ['old'] * 4)
+        self.assertEqual(sorted(self.folder.iterdir()), sorted(self.targets + self.templates))
 
 
 class PublishTogetherTest(unittest.TestCase):
