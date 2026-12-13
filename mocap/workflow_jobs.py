@@ -132,6 +132,35 @@ def publish_output(source, target, *, replace=True):
 
 
 
+def publish_outputs(pairs, *, replace=True):
+    """Publish files that belong together (an FBX and its .qrigcasc): all of them or none.
+
+    Existing targets are first moved aside in their own folder; if any publish fails, the files already
+    published are removed and the previous ones are put back, so a failed export never loses them."""
+    import os
+    import uuid
+    kept, done = [], []
+    try:
+        if replace:
+            for _, target in pairs:
+                target = Path(target)
+                if target.exists():
+                    aside = target.with_name(f'.{target.name}.{uuid.uuid4().hex[:8]}.previous')
+                    os.replace(target, aside)
+                    kept.append((aside, target))
+        for source, target in pairs:
+            publish_output(source, target, replace=replace)
+            done.append(Path(target))
+    except BaseException:
+        for target in done:
+            target.unlink(missing_ok=True)
+        for aside, target in kept:
+            os.replace(aside, target)
+        raise
+    for aside, _ in kept:
+        aside.unlink(missing_ok=True)
+
+
 def sam31_arguments(prompt, time, points):
     import json
     return ['--sam31-options', json.dumps(dict(prompt=prompt, time=time, points=points), ensure_ascii=True)]

@@ -23,6 +23,21 @@ def body_trajectory_root(parents, mapped):
         raise ValueError('The mapped humanoid body must share one hierarchy root.')
     return next(iter(roots))
 
+FINGERS = ('Thumb', 'Index', 'Middle', 'Ring', 'Pinky')
+FINGER_ROLES = tuple(f'{side}Hand{finger}{n}' for side in ('Left', 'Right') for finger in FINGERS for n in (1, 2, 3))
+
+
+def character_roles(kind, bones, semantic, parents):
+    """Mixamo role -> bone of an imported character, from its body mapping. Mixamo rigs add their fingers
+    (names matched after any namespace); VRM and PMX rigs map the body only."""
+    roles = dict(zip(NAMES, body_mapping(kind, bones, semantic, parents=parents)))
+    if kind == 'mixamo':
+        suffix = {}
+        for name in bones:
+            suffix.setdefault(name.split(':')[-1], []).append(name)
+        roles.update({role: suffix[role][0] for role in FINGER_ROLES if len(suffix.get(role, ())) == 1})
+    return roles
+
 def body_mapping(kind,bones,semantic,*,parents=None):
     names=set(bones)
     if kind=='mixamo':

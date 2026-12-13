@@ -43,6 +43,11 @@ Up to **8 characters** can be imported per project. Each character can use a
 different source person. Check or uncheck its row to show or hide it; use
 **Remove Character** in its right-click menu to remove it from the project.
 Character data and assigned motion are saved inside the project.
+A character imported before the first reconstruction moves into the project with the
+motion. When the project already has a character from the same file (the same video
+reopens its existing project), that copy is kept and no duplicate is added. Importing
+a file the project already has is refused; remove the character first to import the
+file again.
 
 Mixamo FBX exports with the mesh embed its specular tint texture in the FBX
 specular color channel. Blender's legacy FBX importer reads this texture.
@@ -89,6 +94,7 @@ object stays unkeyed. Hair, clothing and secondary physics are not simulated.
 | **FBX + Include character mesh** | Character mesh, skeleton and animation. Enable **Export Face** and choose **Character shape keys (FBX)** to bake supported expressions into the FBX. |
 | **FBX, mesh unchecked** | Skeleton and animation only. |
 | **VMD (PMX characters only)** | Body/finger motion at 30 fps for the same PMX model, with optional **PMX Face and Eye Motion (VMD)** under **Export Face**. |
+| **FBX profile → Cascadeur (Quick Rigging)** | FBX for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it, with or without the mesh. **Character shape keys (FBX)** under **Export Face** work with this profile too; the template is replaced together with the FBX. |
 
 PMX face retargeting uses existing vertex morphs for blinks, winks, mouth
 opening, supported vowel shapes, smiles and brows. The 3D viewport and
@@ -105,6 +111,18 @@ and material morphs require separate editing.
 For a take corrected with **Flat Ground** and **Auto Floor Height**, character
 FBX/VMD export places the estimated floor at world zero using one constant
 vertical motion offset. Explicit manual floor heights retain their placement.
+
+With **FBX profile → Cascadeur (Quick Rigging)**, each elbow and knee, and the middle neck
+joint when the rig has one, bends about one axis, as in the source export profile below:
+the twist moves to the bone above, and every hand, foot and head keeps its position.
+The FBX shows the rest pose with those joints bent 20° (neck 15°) on that axis, so Quick
+Rigging builds the hinges the motion uses. With the mesh, the skin keeps the bind pose it
+was weighted in; only the pose shown at import is bent. Every bone is keyed, without leaf
+bones. The template maps the character's own bone names (Mixamo with
+fingers; VRM and PMX without fingers). Export asks once before replacing the FBX or the
+template. In Cascadeur, import the FBX as a model, load the template in the Quick Rigging
+Tool, generate the rig, then import the same FBX as animation. **Import Model** alone
+brings no animation.
 
 VMD **Position** defaults to **Keep original position**. **Place at origin**
 centers the first frame horizontally and retains subsequent travel. **In Place**
@@ -1472,6 +1490,18 @@ For **Generic / Blender** FBX, enable **FBX Compatibility (Maya)** to use the
 included Blender runtime for the final export. The file retains the skeleton's rest pose and
 animation and can also be opened in Blender. This option defaults off.
 For the stock Unreal skeleton and optional skinned mesh, see [UE5 Mannequin FBX](#ue5-mannequin-fbx).
+For **FBX profile → Cascadeur (Quick Rigging)**, the included Blender runtime writes an FBX
+for Cascadeur's Quick Rigging Tool and a `.qrigcasc` template with the same name beside it.
+Native77 bones get Mixamo names (`LeftUpLeg` is the thigh, `LeftLeg` the shin). Each elbow,
+knee and the middle neck joint bends about one axis: the twist moves to the bone above,
+and every hand, foot and head keeps its recorded position and rotation. The rest pose
+bends those joints on that axis (20°, the neck 15°) so Quick Rigging builds the hinges the
+motion uses. A joint whose bend has no clear axis, or whose bend plane turns more than 90° from that
+axis on over a tenth of the frames, is exported unchanged. Export refuses to replace an
+existing template without confirmation, just like the FBX. In Cascadeur, import the FBX as a model, load the template in
+the Quick Rigging Tool, generate the rig, then import the same FBX as animation. Cascadeur's
+automatic template choice does not recognise this skeleton; load the exported template.
+This profile replaces Maya compatibility and the leading reference frame.
 
 For SMPL BVH, choose **Generic / Blender** (default) or **3ds Max Biped** in the
 **BVH profile** list.

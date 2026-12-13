@@ -67,7 +67,8 @@ class LocalChoicesTest(unittest.TestCase):
         self.assertEqual(local_choices.start_model(), 'exmr')
         self.assertEqual(self.dialog().options(), DEFAULT_OPTIONS)
         self.assertEqual(self.dialog(CharacterExportDialog, 'pmx').options(),
-                         dict(format='fbx', include_mesh=True, export_face=False, face_format='txt', smooth_face=True))
+                         dict(format='fbx', include_mesh=True, export_face=False, face_format='txt', smooth_face=True,
+                              fbx_profile='generic'))
         self.assertFalse(self.settings.exists())
 
     def test_round_trip_preserves_resource_safety(self):
@@ -277,7 +278,7 @@ class LocalChoicesTest(unittest.TestCase):
         dialog = self.dialog(CharacterExportDialog, 'fbx')
         dialog.defaults_button.click()
         self.assertEqual(dialog.options(), dict(format='fbx', include_mesh=True, export_face=False,
-                                                face_format='txt', smooth_face=True))
+                                                face_format='txt', smooth_face=True, fbx_profile='generic'))
         dialog.reject()
         self.assertEqual(self.read(), original)
 
@@ -299,7 +300,7 @@ class LocalChoicesTest(unittest.TestCase):
         self.write(dict(character_export=dict(format='vmd', include_mesh=False, export_face=True)))
         dialog = self.dialog(CharacterExportDialog, 'fbx')
         self.assertEqual(dialog.options(), dict(format='fbx', include_mesh=False, export_face=True,
-                                                face_format='txt', smooth_face=True))
+                                                face_format='txt', smooth_face=True, fbx_profile='generic'))
         dialog.accept()
         self.assertEqual(self.read()['character_export']['format'], 'vmd')
         self.assertEqual(self.dialog(CharacterExportDialog, 'pmx').format.currentData(), 'vmd')

@@ -52,6 +52,8 @@ def export_take(job, out, take, target, weights=None):
     options = dict(format=job.get('format', 'fbx'), include_mesh=job.get('include_mesh', True))
     if weights is not None:
         options['face_weights'] = weights
+    if options['format'] == 'fbx':
+        options['fbx_profile'] = job.get('fbx_profile', 'generic')
     if options['format'] == 'vmd':
         options['vmd_placement'] = job.get('vmd_placement', 'original')
         options['vmd_root_bone'] = job.get('vmd_root_bone', 'root')
@@ -159,13 +161,18 @@ def export_takes(job, out):
         for i, take in enumerate(takes)
     ]
     staged = [target.with_name(f'.rgbmocap-{uuid4().hex}.{baked_format}') for target in targets]
+    # A Cascadeur export writes its .qrigcasc beside the staged FBX: it is published with the takes.
+    from ..export_options import companion_paths
+    options = dict(format=job.get('format', 'fbx'), fbx_profile=job.get('fbx_profile', 'generic'))
+    pending_files = staged + [extra for pending in staged for extra in companion_paths(pending, options)]
+    target_files = targets + [extra for target in targets for extra in companion_paths(target, options)]
     try:
         for i, (take, pending, face) in enumerate(zip(takes, staged, weights), 1):
             report(f'Exporting character take {i}/{len(takes)}')
             export_take(job, out, take, pending, face)
-        publish_face_takes(staged, targets)
+        publish_face_takes(pending_files, target_files)
     finally:
-        for pending in staged:
+        for pending in pending_files:
             remove_export_temp(pending)
 
 

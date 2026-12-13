@@ -1,8 +1,17 @@
 """Optional transforms of exported copies, never of committed source motion."""
+from pathlib import Path
 import numpy as np
 
 # Mean upper-arm depression in Epic's two MetaHuman DNA Calibration body binds.
 FBX_A_POSE_DEGREES = 54
+CASCADEUR_TEMPLATE_SUFFIX = '.qrigcasc'
+
+
+def companion_paths(target, options):
+    """Files an export writes beside its target; overwrite checks cover them too."""
+    if options.get('format', 'fbx') == 'fbx' and options.get('fbx_profile') == 'cascadeur':
+        return [Path(target).with_suffix(CASCADEUR_TEMPLATE_SUFFIX)]
+    return []
 
 
 def symmetric_rest(names, parents, rest, ends):
