@@ -10,6 +10,7 @@ from scipy.spatial.transform import Rotation
 
 from .first_person.camera_gizmo import ANGLES, COLORS, CameraGizmo
 from .footlock_editor import CONTACT_COLORS
+from .object_attach import LANES, contact_points
 from .object_tracks import frame_at, pose_at, surface_point
 from .theme import ui_px
 
@@ -208,18 +209,18 @@ def draw_objects(view, painter, native, clear_depth):
         points = owner.object_pose_at(ident, view.scene_time)
         if points is None:
             continue
-        for side, hand in enumerate(owner.palm_points(points)):
-            if not contacts[side]:
+        for lane, part in enumerate(contact_points(points)):
+            if not contacts[lane]:
                 continue
-            point = surface_point(row['kind'], pose, hand)
+            point = surface_point(row['kind'], pose, part)
             if view.camera_edit is not None:
                 point = view.camera_edit.points(point)
             xy, z, _ = view.project(point)
             if z > .08:
-                color = QColor(CONTACT_COLORS[side+2])
+                color = QColor(CONTACT_COLORS[lane])
                 painter.setPen(QPen(QColor('#332e28'), 1.5))
                 painter.setBrush(color)
                 p = QPointF(*xy)
                 painter.drawEllipse(p, 5, 5)
                 painter.setPen(color)
-                painter.drawText(p + QPointF(8, -6), 'L Hand' if side == 0 else 'R Hand')
+                painter.drawText(p + QPointF(8, -6), LANES[lane])

@@ -870,7 +870,7 @@ least one person's 3D motion is ready. One clip can contain multiple objects.
    or the center square to scale all axes equally. **OK** saves the local
    offset for the complete track, **Cancel** discards the edit, and **Reset**
    restores the automatic placement in the current edit.
-7. Select the object in **Track** to show its **L hand** and **R hand** contact
+7. Select the object in **Track** to show its **L foot**, **R foot**, **L hand** and **R hand** contact
    lanes in the main timeline. Choose a reconstructed person under **Contact with**
    or use the object's **Contact** context menu. Edits are saved for that object
    and person. Drag empty space to add an interval, drag its middle to move it,
@@ -887,6 +887,17 @@ use the hand's position relative to the mask in the source video. Edit
 those intervals in the timeline to include or exclude frames from the fit.
 The fit blends in and out within the contact intervals. Turn off **Fit Rod
 to Hand** to view the original track with its transform offset.
+
+**Attach to Contacts (Experimental)** in the object menu moves the object with the hand or foot
+during each contact interval of the chosen person. Off by default. During an interval the object keeps
+the position and rotation it has relative to that hand or foot (the median over the interval), so it
+follows a held, carried or dribbled object closely, also through frames where tracking lost it. It
+blends in and out at the interval edges, and averages the poses when both hands hold it. Automatic foot
+intervals use the same distance and speed test as the hands. Edit the intervals in the timeline to choose
+when it is held. On a multi-person clip, choose the person from **Contact** first. Hands and feet are
+oriented by their joint rotations, or by the fingers when the result has no rotations; without either,
+the object keeps its tracked rotation and only follows the position. The viewport and
+**Export Object FBX…** use the attached motion; on a Rod it applies after **Fit Rod to Hand**.
 
 8. Right-click an object in **Track** and choose **Export Object FBX…**.
    This exports one complete Sphere, Rod or Box mesh with its baked motion,

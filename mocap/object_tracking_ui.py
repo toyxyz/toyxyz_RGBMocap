@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLa
 
 from .object_tracking_worker import mask_at, mose3_assets, read_masks, runtime_root, snap_to_mask
 from .foot_contacts import normalize_track
+from .object_attach import attach_track, palm_points, part_frames, track_space
 from .object_tracks import (MAX_FRAMES, POSE_POINT_COUNTS, commit_track, contact_candidates, interpolate_object_gaps,
                             frame_at, load_object_camera, load_track, pose_points_ready, read_objects, remove_track, track_folder,
                             write_objects)
@@ -570,6 +571,7 @@ class ObjectWorkspace:
         self._object_contact_people = {}
         self._object_contact_auto = {}
         self._rod_contacts = {}
+        self._object_attached = {}
         self._object_contact_state = None
         self._object_alignment_key = None
         self._object_alignment_value = None
@@ -619,6 +621,22 @@ class ObjectWorkspace:
             index = int(np.floor((seconds-self.source_offset) * self.info['fps'] + 1e-6))
             if 0 <= index < len(view.joints):
                 return np.asarray(view.joints[index])
+        return None
+
+    def object_rotations_at(self, ident, seconds):
+        """Global joint rotations matching object_pose_at, or None when the result has none."""
+        view = self.motion_view
+        if self.scene_data is not None and self.people_root is not None:
+            entry = self.scene_data.take_at(ident, seconds, preferred=self.project)
+            if entry:
+                take, frame = entry
+                rotations = take.arrays.get('rotations')
+                if rotations is not None and frame < len(rotations):
+                    return np.einsum('ij,kjl->kil', take.transform[:3, :3], rotations[frame])
+        elif view.rotations is not None and self.info and self.project == getattr(view.path, 'parent', None):
+            index = int(np.floor((seconds-self.source_offset) * self.info['fps'] + 1e-6))
+            if 0 <= index < len(view.rotations):
+                return np.asarray(view.rotations[index])
         return None
 
     def object_camera(self):
@@ -762,6 +780,7 @@ class ObjectWorkspace:
         if reload:
             if self._object_key is None or self._object_key[0] != root or self._object_key[2:] != key[2:]:
                 self._rod_contacts.clear()
+                self._object_attached.clear()
             self._object_key = key
             self._object_rows = []
             self._object_tracks = {}
@@ -820,13 +839,48 @@ class ObjectWorkspace:
         item = self.people_list.currentItem()
         return self.object_row(item.data(Qt.UserRole)) if item is not None else None
 
-    def object_hands(self, row, track, person):
-        hands = np.full((len(track['valid']), 2, 3), np.nan)
-        for index in np.flatnonzero(track['valid']):
-            points = self.object_pose_at(person, row['start'] + index/row['fps'])
+    def object_body(self, row, track, person, every_frame=False):
+        """World frames of the person's feet and hands (lanes L foot, R foot, L hand, R hand) per track frame."""
+        frames = np.full((len(track['valid']), 4, 4, 4), np.nan)
+        for index in range(len(frames)) if every_frame else np.flatnonzero(track['valid']):
+            seconds = row['start'] + index/row['fps']
+            points = self.object_pose_at(person, seconds)
             if points is not None:
-                hands[index] = self.palm_points(points)
-        return hands
+                frames[index] = part_frames(points, self.object_rotations_at(person, seconds))
+        return frames
+
+    def object_hands(self, row, track, person):
+        return self.object_body(row, track, person)[:, 2:, :3, 3]
+
+    @staticmethod
+    def contact_person_key(row):
+        return 'rod_contact_person' if row['kind'] == 'Rod' else 'contact_person'
+
+    def object_contact_partner(self, row, people):
+        """The saved contact person, or the only reconstructed person."""
+        ids = [person for person, _ in people]
+        person = row.get(self.contact_person_key(row))
+        if person in ids:
+            return person
+        return ids[0] if len(ids) == 1 else None
+
+    def automatic_object_contacts(self, row, track, person):
+        """Suggested (foot, hand) intervals for one person, each a pair of per-side lists."""
+        key = self.object_root(), row['id'], str(person)
+        feet = row.get('foot_contact_automatic', {}).get(str(person))
+        if feet is None:
+            if (*key, 'feet') not in self._object_contact_auto:
+                points = self.object_body(row, track, person)[:, :2, :3, 3]
+                self._object_contact_auto[(*key, 'feet')] = contact_candidates(row, track, points, self.object_alignment())
+            feet = self._object_contact_auto[(*key, 'feet')]
+        if row['kind'] == 'Rod':
+            hands = self.rod_contact(row, track, person)['auto']
+        elif (hands := row.get('contact_automatic', {}).get(str(person))) is None:
+            if key not in self._object_contact_auto:
+                self._object_contact_auto[key] = contact_candidates(row, track, self.object_hands(row, track, person),
+                                                                    self.object_alignment())
+            hands = self._object_contact_auto[key]
+        return feet, hands
 
     def rod_contact(self, row, track, person):
         from .rod_contact import grip_observations, suggest_grips
@@ -860,6 +914,32 @@ class ObjectWorkspace:
         return cached
 
     def object_render_track(self, row, people):
+        fitted = self.rod_fitted_track(row, people)
+        return self.attached_track(row, fitted, people) if row.get('attach_to_contacts') else fitted
+
+    def attached_track(self, row, base, people):
+        """base with the object attached to the contact person's feet and hands during their contacts."""
+        person = self.object_contact_partner(row, people)
+        if person is None:
+            return base
+        track = self._object_tracks[row['id']]
+        alignment = self.object_alignment()
+        generation = (self.project, self.active_result, id(self.motion_view.joints), id(self.scene_data),
+                      self.source_offset, alignment.tobytes() if alignment is not None else None)
+        cached = self._object_attached.get((row['id'], person))
+        if cached is None or cached['generation'] != generation:
+            frames = track_space(self.object_body(row, track, person, every_frame=True), alignment)
+            cached = self._object_attached[(row['id'], person)] = dict(generation=generation, frames=frames)
+        feet, hands = self.automatic_object_contacts(row, track, person)
+        intervals = [*row.get('foot_contacts', {}).get(str(person), feet), *row.get('contacts', {}).get(str(person), hands)]
+        result_key = id(base), json.dumps(intervals)
+        if cached.get('result_key') != result_key:
+            cached['result'] = attach_track(base, cached['frames'], intervals, row['fps'])
+            cached['result_key'] = result_key
+            cached['base'] = base  # keeps id(base) unique while cached
+        return cached['result']
+
+    def rod_fitted_track(self, row, people):
         track = self._object_tracks[row['id']]
         display = self._object_display_tracks[row['id']]
         if row['kind'] != 'Rod' or not row.get('fit_rod_to_hand', True):
@@ -894,7 +974,7 @@ class ObjectWorkspace:
 
         people = self.object_people() if not row['_stale'] else []
         key = self.object_root(), row['id']
-        choice = self._object_contact_people.get(key, row.get('rod_contact_person', self.active_person_id))
+        choice = self._object_contact_people.get(key, row.get(self.contact_person_key(row), self.active_person_id))
         ids = [ident for ident, _ in people]
         if choice not in ids:
             choice = ids[0] if ids else None
@@ -930,15 +1010,8 @@ class ObjectWorkspace:
             return True
 
         person = str(choice)
-        if row['kind'] == 'Rod':
-            auto = self.rod_contact(row, track, choice)['auto']
-        elif (auto := row.get('contact_automatic', {}).get(person)) is None:
-            auto_key = (*key, person)
-            if auto_key not in self._object_contact_auto:
-                hands = self.object_hands(row, track, choice)
-                self._object_contact_auto[auto_key] = contact_candidates(row, track, hands, self.object_alignment())
-            auto = self._object_contact_auto[auto_key]
-        saved = row.get('contacts', {}).get(person, auto)
+        autos = self.automatic_object_contacts(row, track, choice)
+        saved = (row.get('foot_contacts', {}).get(person, autos[0]), row.get('contacts', {}).get(person, autos[1]))
 
         def project_intervals(tracks):
             result = []
@@ -948,12 +1021,12 @@ class ObjectWorkspace:
                 result.append(normalize_track([(a,b) for a,b in clipped if a<b], join_adjacent=True))
             return result
 
-        ranges = [[], [], *project_intervals(saved)]
-        automatic = [[], [], *project_intervals(auto)]
+        ranges = [*project_intervals(saved[0]), *project_intervals(saved[1])]
+        automatic = [*project_intervals(autos[0]), *project_intervals(autos[1])]
         overrides = [None if ranges[i]==automatic[i] else ranges[i] for i in range(4)]
         identity = (*key, person, offset, scale, start, end)
         editable = not self.busy and not self.contact_saving
-        self._object_contact_state = (row['id'], person, auto, count, offset*fps, scale, start, end, ranges[2:4])
+        self._object_contact_state = (row['id'], person, autos, count, offset*fps, scale, start, end, ranges)
         # Preserve undo and the current selection when reloading after our own save.
         if identity == self.slider._contact_identity and self.slider.contacts[:4] == ranges:
             self.slider.contact_edit_enabled = editable
@@ -967,24 +1040,28 @@ class ObjectWorkspace:
         row = self.selected_object()
         if state is None or row is None or self.busy or self.contact_saving:
             return
-        ident, person, auto, count, offset, scale, start, end, displayed = state
+        ident, person, autos, count, offset, scale, start, end, displayed = state
         if row['id'] != ident:
             return
-        prior = row.get('contacts', {}).get(person, auto)
         first = max(0, round((start-offset)/scale))
         last = min(count, round((end-offset)/scale))
-        updated = []
-        for edited, existing, previous in zip(ranges[2:4], prior, displayed):
-            if edited == previous:
-                updated.append(existing)
-                continue
-            outside = [(a,min(b,first)) for a,b in existing if a<first]
-            outside.extend((max(a,last),b) for a,b in existing if b>last)
-            inside = [(max(first,round((a-offset)/scale)),min(last,round((b-offset)/scale))) for a,b in edited]
-            updated.append(normalize_track([(a,b) for a,b in [*outside,*inside] if a<b], count, join_adjacent=True))
+        groups = []
+        for lanes, name, auto in ((slice(0, 2), 'foot_contacts', autos[0]), (slice(2, 4), 'contacts', autos[1])):
+            updated = []
+            for edited, existing, previous in zip(ranges[lanes], row.get(name, {}).get(person, auto), displayed[lanes]):
+                if edited == previous:
+                    updated.append(existing)
+                    continue
+                outside = [(a,min(b,first)) for a,b in existing if a<first]
+                outside.extend((max(a,last),b) for a,b in existing if b>last)
+                inside = [(max(first,round((a-offset)/scale)),min(last,round((b-offset)/scale))) for a,b in edited]
+                updated.append(normalize_track([(a,b) for a,b in [*outside,*inside] if a<b], count, join_adjacent=True))
+            groups.append(updated)
         try:
-            self.change_object(ident, contacts={**row.get('contacts', {}), person:updated},
-                               contact_automatic={**row.get('contact_automatic', {}), person:auto})
+            self.change_object(ident, foot_contacts={**row.get('foot_contacts', {}), person:groups[0]},
+                               foot_contact_automatic={**row.get('foot_contact_automatic', {}), person:autos[0]},
+                               contacts={**row.get('contacts', {}), person:groups[1]},
+                               contact_automatic={**row.get('contact_automatic', {}), person:autos[1]})
         except (OSError, ValueError, KeyError) as error:
             self.update_foot_contacts()
             self.status.setText(f'Cannot save object contact timing. {error}')
@@ -996,14 +1073,32 @@ class ObjectWorkspace:
 
     def set_object_contact_person(self, row, person):
         self._object_contact_people[(self.object_root(), row['id'])] = person
-        if row['kind'] == 'Rod' and person != row.get('rod_contact_person'):
+        name = self.contact_person_key(row)
+        if (row['kind'] == 'Rod' or row.get('attach_to_contacts')) and person != row.get(name):
             try:
-                self.change_object(row['id'], rod_contact_person=person)
+                self.change_object(row['id'], **{name: person})
                 return
             except (OSError, ValueError, KeyError) as error:
                 self.status.setText(f'Cannot save the contact person. {error}')
         self.update_foot_contacts()
         self.motion_view.update()
+
+    def toggle_object_attach(self, row, enabled):
+        changes = dict(attach_to_contacts=enabled)
+        people = self.object_people()
+        if enabled and row.get(self.contact_person_key(row)) is None:
+            person = self._object_contact_people.get((self.object_root(), row['id']))
+            if person is None and len(people) == 1:
+                person = people[0][0]
+            if person is not None:
+                changes[self.contact_person_key(row)] = person
+            else:
+                self.status.setText('Choose the person under Contact in the object menu, then attach again.')
+                return
+        try:
+            self.change_object(row['id'], **changes)
+        except (OSError, ValueError, KeyError) as error:
+            self.status.setText(f'Cannot change the object attachment. {error}')
 
     def toggle_rod_hand_fit(self, row, enabled):
         try:
@@ -1051,6 +1146,11 @@ class ObjectWorkspace:
                 fit.setCheckable(True)
                 fit.setChecked(row.get('fit_rod_to_hand', True))
                 fit.toggled.connect(lambda enabled: self.toggle_rod_hand_fit(row, enabled))
+            attach = menu.addAction('Attach to Contacts')
+            attach.setCheckable(True)
+            attach.setChecked(bool(row.get('attach_to_contacts')))
+            attach.setToolTip('Move the object with the hand or foot during each contact interval (experimental).')
+            attach.toggled.connect(lambda enabled: self.toggle_object_attach(row, enabled))
             menu.addSeparator()
         menu.addAction('Delete Object…', lambda: self.delete_object(row))
         try:
@@ -1123,6 +1223,7 @@ class ObjectWorkspace:
         self._object_contact_people.pop(key, None)
         self._object_contact_auto = {k: value for k, value in self._object_contact_auto.items() if k[:2] != key}
         self._rod_contacts = {k: value for k, value in self._rod_contacts.items() if k[0] != ident}
+        self._object_attached = {k: value for k, value in self._object_attached.items() if k[0] != ident}
         listing = self.people_list
         current = listing.currentItem()
         if current is not None and current.data(Qt.UserRole) == 'object:'+ident:
@@ -1155,19 +1256,11 @@ class ObjectWorkspace:
     def active_object_contact(self, row, seconds):
         state = self._object_contact_state
         if state is None or state[0] != row['id']:
-            return None, (False,False)
+            return None, (False,)*4
         frame = int(np.floor((seconds-self.source_offset)*self.info['fps']+1e-6))
         return int(state[1]), self.slider.active_object_contacts(frame)
 
-    @staticmethod
-    def palm_points(points):
-        wrist = points[[20, 21]]
-        if len(points) >= 52:
-            roots = points[np.arange(22, 52, 3)].reshape(2, 5, 3)
-            if np.isfinite(roots).all():
-                return (wrist + roots.mean(axis=1)) * .5
-        forward = wrist - points[[18, 19]]
-        return wrist + .055 * forward/np.maximum(1e-6, np.linalg.norm(forward, axis=1, keepdims=True))
+    palm_points = staticmethod(palm_points)
 
     def build_object_edit_controls(self, header):
         self.object_edit_controls = QWidget()
@@ -1216,7 +1309,7 @@ class ObjectWorkspace:
                     raise ValueError('The object project changed.')
                 self._object_contact_auto = {key: value for key,value in self._object_contact_auto.items()
                                              if key[:2] != (edit.root, edit.ident)}
-                self.change_object(edit.ident, offset=edit.offset, contact_automatic={})
+                self.change_object(edit.ident, offset=edit.offset, contact_automatic={}, foot_contact_automatic={})
             except (OSError, ValueError, KeyError) as error:
                 self.status.setText(str(error))
                 return
