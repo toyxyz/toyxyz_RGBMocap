@@ -2,6 +2,27 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Walk from March (2026-12-13)
+
+- Clip: a rigged character rendered in Blender marching in place, 120 frames at
+  30 fps, 1.8 steps per second, knee lift 55 degrees, camera static in front.
+  FlowHMR, static camera, Flat Ground, Auto Floor, Normal, Foot on.
+- Without the option the corrected root moved 1 cm over the clip and the
+  correction reported no warning.
+- With it: 6 steps of 0.42 m (the reach limit shortened the 0.70 m estimate),
+  2.53 m in 4 s, 0.63 m/s. The path pointed along the body's facing (dot
+  product 0.99). Each planted foot moved at most 3 mm during its contact while
+  the ankle went from about 0.3 m in front of the pelvis to 0.3 m behind it.
+  Contact goal error was below 1 mm, the pelvis was 3.6 cm lower in the median
+  and at most 7.8 cm lower than the march, and the report kept one warning:
+  some short contact gaps require rapid foot motion (the swing foot travels
+  two reach lengths in about 0.3 s).
+- The first try used the full 0.70 m step: the pelvis dropped up to 25 cm and
+  some foot locks stayed unresolved, which is why the step is now limited by
+  the planted foot's reach.
+- A side view of the exported Blender scene showed alternating planted feet in
+  front of and behind the body, with the march's knee lift in each swing.
+
 ## Stay in Place and Hand Floor Guard over frame ranges (2026-12-05)
 
 - Clips: a deadlift, 511 frames at 30 fps (the performer kneels behind the bar

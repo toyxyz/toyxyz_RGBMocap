@@ -200,6 +200,11 @@ Camera centers, body motion, and the source camera files stay unchanged.
 - `--stay-in-place` and `--no-stay-in-place` set the experimental horizontal
   root correction on `reconstruct` or `correct`. It defaults off, requires
   `--foot-lock`, and uses automatic foot intervals and saved timing edits.
+- `--walk-from-march` and `--no-walk-from-march` set the experimental Walk
+  from March on `reconstruct` or `correct`: a march in place becomes a walk of
+  estimated steps. It defaults off, requires `--foot-lock`, and is not used with
+  `--stay-in-place`. The correction report's `walk_from_march` entry gives the
+  steps, step length, distance and mean speed.
 - `--finger-smoothing` and `--no-finger-smoothing` set Finger Smoothing on
   `reconstruct` or `correct`. It defaults off and is available for corrected
   ExMR, MAMMA and GVHMR with HandFlow. The export skeleton smooths tracked

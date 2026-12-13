@@ -49,6 +49,7 @@ def correction_options(options=None, *, model=None, result='corrected_initial'):
             'body_contact':bool(options.get('body_contact',False)),'hand_floor_guard':bool(options.get('hand_floor_guard',False)),
             'knee_pin':bool(options.get('knee_pin',False)),
             'stay_in_place':bool(options.get('stay_in_place',False)),
+            'walk_from_march':bool(options.get('walk_from_march',False)),
             'finger_smoothing':bool(options.get('finger_smoothing',False)) and
             (model is None or supports_finger_smoothing(model, result))}
 

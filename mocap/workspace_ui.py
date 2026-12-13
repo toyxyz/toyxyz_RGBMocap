@@ -682,6 +682,13 @@ def build_workspace(w):
     contact_options.addWidget(w.stay_in_place)
     w.foot_lock.toggled.connect(w.stay_in_place.setEnabled)
     w.stay_in_place.toggled.connect(w.correction_settings_changed)
+    w.walk_from_march=QCheckBox('Walk from March (Experimental)')
+    w.walk_from_march.setToolTip(tooltip_text('For a march in place: move the body forward one step at each alternating foot contact, facing where the feet point, and pin the feet so the march becomes a walk. The step length is estimated from the pelvis height, not measured. The knees keep the march lift. Not used with Stay in Place. Review or edit the contacts, then click Apply Correction.'))
+    contact_options.addWidget(w.walk_from_march)
+    def walk_enabled(*_):
+        w.walk_from_march.setEnabled(w.foot_lock.isChecked() and not w.stay_in_place.isChecked())
+    w.foot_lock.toggled.connect(walk_enabled);w.stay_in_place.toggled.connect(walk_enabled)
+    w.walk_from_march.toggled.connect(w.correction_settings_changed)
     w.finger_smoothing=QCheckBox('Finger Smoothing')
     w.finger_smoothing.setToolTip(tooltip_text('Reduce tracked finger jitter in the export skeleton and the FBX, BVH and character exports made from it. Available for corrected ExMR, MAMMA and GVHMR with HandFlow. Off by default. Click Apply Correction to update.'))
     contact_options.addWidget(w.finger_smoothing)
