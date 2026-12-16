@@ -589,7 +589,16 @@ class ObjectWorkspace:
             return [(1, (self._single_actor or {}).get('name', 'Person 1'))]
         return []
 
+    def soma_object_take(self):
+        if not getattr(self, '_soma', None) or not self.soma_active():
+            return None
+        return self._soma if self._soma['project'] == self.project else None
+
     def object_alignment(self):
+        soma = self.soma_object_take()
+        if soma:
+            placement = soma['pair'].get('placement')
+            return np.asarray(placement) if placement is not None else None
         if self.people_root is not None:
             return self.scene_data.alignment if self.scene_data is not None else None
         from .camera_alignment import FILENAME, read
@@ -621,6 +630,15 @@ class ObjectWorkspace:
                 return np.asarray(view.joints[index])
         return None
 
+    def object_camera_path(self, root):
+        take = self.soma_object_take()
+        if take and self.people_root:
+            from .flow_soma import session
+            shared = session.folder(root, take['info']['source'])/'flow_camera.npz'
+            if shared.is_file():
+                return shared
+        return (take['source'] if take else root)/'flow_camera.npz'
+
     def object_camera(self):
         from .camera_tracks import load
         from .people_store import safe_child
@@ -628,15 +646,22 @@ class ObjectWorkspace:
         project = self.project
         if self.people_root is not None:
             project = safe_child(root, self.scene_data.reference['anchor'])
-        data = load(project, self.people_root)
+        soma = self.soma_object_take()
+        if soma:
+            from .flow_soma.placement import camera_data
+            data = camera_data(soma['source'], soma['pair'], soma['info'], self.source_offset, group=self.people_root)
+        else:
+            data = load(project, self.people_root)
         if not data or data['model'] != 'flowhmr':
             raise ValueError('Object tracking requires a saved FlowHMR camera.')
         if not data['static_camera']:
             from .flow_camera import saved_camera_options
             manifest = json.loads((root/'project.json').read_text(encoding='utf-8'))
-            if not saved_camera_options(root, manifest).get('vggt_opt', True):
+            options = soma['info']['flow_options'] if soma else saved_camera_options(root, manifest)
+            if not soma and (options.get('camera_model','vggt_omega') != 'vggt_omega' or not options.get('vggt_opt', True)):
                 raise ValueError('Enable VGGT-Ω OPT and reconstruct the moving-camera clip for object tracking.')
-            if data['cameras'][0]['displacement'] is None:
+            displacement = data['cameras'][0]['displacement']
+            if displacement is None or not np.isfinite(displacement).all():
                 raise ValueError('The saved FlowHMR camera has no displacement track.')
         return data
 
@@ -681,7 +706,7 @@ class ObjectWorkspace:
         if moving:
             if alignment is not None:
                 displacement = displacement @ np.asarray(alignment)[:3,:3]
-            context.update(camera_displacement=displacement.tolist(), camera_stamp=file_stat(root/'flow_camera.npz'))
+            context.update(camera_displacement=displacement.tolist(), camera_stamp=file_stat(self.object_camera_path(root)))
         return context
 
     def sync_object_readiness(self):
@@ -695,8 +720,10 @@ class ObjectWorkspace:
             try:
                 from .flow_camera import saved_camera_options
                 manifest = json.loads((root/'project.json').read_text(encoding='utf-8'))
-                options = saved_camera_options(root, manifest)
-                if options.get('camera_interval', 0) != -1 and not options.get('vggt_opt', True):
+                soma = self.soma_object_take()
+                options = soma['info']['flow_options'] if soma else saved_camera_options(root, manifest)
+                if not soma and options.get('camera_interval', 0) != -1 and (
+                        options.get('camera_model','vggt_omega') != 'vggt_omega' or not options.get('vggt_opt', True)):
                     reason = 'Moving-camera object tracking requires a reconstruction with VGGT-Ω OPT.'
             except (OSError, ValueError, TypeError):
                 reason = 'The prepared clip is unavailable.'
@@ -752,7 +779,7 @@ class ObjectWorkspace:
             stamp = index.stat().st_mtime_ns if index.is_file() else None
             if stamp is not None and (root/'input.mp4').is_file():
                 media = file_stat(root/'input.mp4')
-                camera_path = root/'flow_camera.npz'
+                camera_path = self.object_camera_path(root)
                 if camera_path.is_file():
                     camera_stamp = file_stat(camera_path)
         else:

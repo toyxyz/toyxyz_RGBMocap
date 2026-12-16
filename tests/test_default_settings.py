@@ -16,7 +16,7 @@ from mocap.gui import MainWindow
 from mocap.project_workspace_ui import DEFAULTS, DefaultSettingsDialog
 
 APP = QApplication.instance() or QApplication([])
-BUILT_IN = dict(flow_options=dict(camera_interval=0, vggt_opt=True, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
+BUILT_IN = dict(flow_options=dict(body_model='smplh', camera_model='vggt_omega', camera_interval=0, vggt_opt=True, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
                                   sam_hand_stride4=True, hamer=False),
                 exmr_options=dict(static_camera=True, smoothing='global'),
                 prompthmr_options=dict(people=2, interaction=True),
@@ -75,6 +75,24 @@ class DefaultSettingsTest(unittest.TestCase):
     def choose(self, window, combo, value):
         combo.setCurrentIndex(combo.findData(value))
 
+    def test_flow_body_switch_restores_independent_camera_and_sam_options(self):
+        window = self.window()
+        self.choose(window, window.model_choice, 'flowhmr')
+        project = self.settings.parent.parent / 'flowhmr'
+        (project / 'flow_soma').mkdir(parents=True)
+        smpl = dict(BUILT_IN['flow_options'], camera_interval=5, sam_gpu_crop=False)
+        soma = dict(BUILT_IN['flow_options'], body_model='soma_x', camera_model='vggt_commercial',
+                    camera_interval=10, sam_batch4=False)
+        (project / 'project.json').write_text(json.dumps(dict(flow_options=smpl)), encoding='utf-8')
+        prefs = project / 'flow_soma' / 'settings.json'
+        prefs.write_text(json.dumps(dict(flow_options=soma)), encoding='utf-8')
+        with patch.object(window, 'project', project), patch.object(window, 'refresh_results'), \
+                patch.object(window, 'update_readiness'):
+            for options in (soma, smpl, soma, smpl):
+                self.choose(window, window.flow_body, options['body_model'])
+                self.assertEqual(window.selected_flow_options(), options)
+                self.assertEqual(json.loads(prefs.read_text(encoding='utf-8'))['flow_options'], soma)
+
     def test_file_menu_confirms_save_and_reset_with_the_values_that_apply(self):
         window = self.window(automatically_confirm=False)
         self.choose(window, window.flow_sampling, 5)
@@ -122,7 +140,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertFalse(self.settings.exists())
         self.assertEqual(window.status.text(), status)
         self.assertEqual({group: len(values) for group, values in preview.items()},
-                         {'GVHMR': 3, 'FlowHMR': 8, 'ExMR': 3, 'PromptHMR': 2, 'MAMMA': 1, 'GEM-X': 1,
+                         {'GVHMR': 3, 'FlowHMR': 10, 'ExMR': 3, 'PromptHMR': 2, 'MAMMA': 1, 'GEM-X': 1,
                           'Motion Correction': 9, 'Processing Resources': 1, 'Face Tracking': 4})
         self.assertEqual(preview['GEM-X'], {'Smoothing': 'Off'})
         self.assertEqual(preview['FlowHMR']['Camera / Sampling'], 'Every 5 Frames')
@@ -241,6 +259,20 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertTrue(window.mamma_vggt_opt.isEnabled())
         self.assertFalse(window.selected_flow_options()['vggt_opt'])
         self.assertFalse(window.mamma_options()['vggt_opt'])
+
+    def test_flow_body_and_camera_defaults_preserve_legacy_project(self):
+        window = self.window()
+        self.choose(window, window.flow_body, 'soma_x')
+        self.choose(window, window.flow_camera_model, 'vggt_commercial')
+        window.save_default_settings()
+        second = self.window()
+        self.assertEqual(second.flow_body.currentData(), 'soma_x')
+        self.assertEqual(second.flow_camera_model.currentData(), 'vggt_commercial')
+        legacy = second.with_default_groups({'flow_options': {'camera_interval': 5}}, 'flowhmr')
+        second.restore_workflow_options(legacy)
+        self.assertEqual(second.flow_body.currentData(), 'smplh')
+        self.assertEqual(second.flow_camera_model.currentData(), 'vggt_omega')
+        self.assertEqual(second.flow_sampling.currentData(), 5)
 
     def test_save_then_new_window_and_new_video_start_from_saved(self):
         window = self.window()

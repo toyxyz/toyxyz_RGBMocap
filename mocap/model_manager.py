@@ -32,7 +32,7 @@ def workflow_catalog():
         if key == 'vidihand2':
             keys.update(STAGE_REQUIREMENTS['flow_camera'])
         if key == 'flowhmr':
-            keys.update(('flow_metadata', *MODEL_KEYS, *MOSE3_KEYS))
+            keys.update(('flow_vggt_commercial', 'gemx_soma_neutral', 'gemx_soma_rig', 'flow_metadata', *MODEL_KEYS, *MOSE3_KEYS))
         if key != 'vidihand2':
             from .rife_video import MODEL_KEY
             keys.add(MODEL_KEY)
@@ -106,6 +106,9 @@ def runtime_aliases(model):
     if key != 'person_reid' and not key.startswith('phmr_'):
         for engine in ('GVHMR', 'HTD-Refine', 'FootMR'):
             yield UPSTREAM / engine / 'inputs/checkpoints' / model.relative, ROOT
+    if key == 'flow_vggt':
+        # Older installations linked the checkpoint into the FlowHMR source tree.
+        yield UPSTREAM/'FlowHMR/ckpts/vggt-omega/vggt_omega_1b_512.pt', ROOT
     if key in ASSET_LINKS:
         yield UPSTREAM / 'FlowHMR' / ASSET_LINKS[key], ROOT
     if key in exmr_links:

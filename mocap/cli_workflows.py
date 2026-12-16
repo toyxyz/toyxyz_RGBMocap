@@ -8,6 +8,7 @@ import os
 import uuid
 
 from . import project_workspace as workspace
+from .flow_soma import cli as soma
 from .cli_runner import WorkerError, run_process, run_worker
 from .compute_policy import MODES as COMPUTE_MODES
 from .correction_settings import MODES, PRESETS, correction_options, effective_options, supports_finger_smoothing
@@ -215,9 +216,17 @@ def stage_settings(args, state, corrected):
                 flow[key] = getattr(args,key)
     return MOTION_TOOLS[model].stages(correction=corrected), result_kind(correction=corrected), flow
 
-def missing_models(stages, tool=None):
-    from .models import missing
-    return list(dict.fromkeys(model.name for stage in stages for model in missing(stage, tool=tool)))
+def missing_models(stages, tool=None, camera_model=None):
+    from .models import BY_KEY, missing, ready
+    models = []
+    for stage in stages:
+        if tool == 'flowhmr' and stage == 'flow_camera' and camera_model == 'vggt_commercial':
+            camera = BY_KEY['flow_vggt_commercial']
+            if not ready(camera):
+                models.append(camera)
+        else:
+            models.extend(missing(stage, tool=tool))
+    return list(dict.fromkeys(model.name for model in models))
 
 
 def video_range(video, start, end, offset):
@@ -299,6 +308,11 @@ def reconstruct(args, report):
     corrected = args.correction if args.correction is not None else (settings or {}).get('pipeline', {}).get('result', 'corrected_initial').startswith('corrected_')
     interpolation = args.rife if args.rife is not None else bool((settings or {}).get('interpolation'))
     stages, kind, flow = stage_settings(args, settings or {}, corrected)
+    native = soma.native(args)
+    if flow is not None:
+        soma.configure(args, flow)
+    if native:
+        stages = ['track', 'flow_soma']
     exmr, correction, compute = chosen_settings(args, settings, result=kind)
     discovery = ['people' if args.tracker == 'default' else 'sam31_people'] if args.find_person else []
     if args.find_only:
@@ -313,7 +327,10 @@ def reconstruct(args, report):
         optional = [BY_KEY[k].name for k in MODEL_KEYS if not ready(BY_KEY[k])]
     else:
         optional = []
-    absent = missing_models(required, tool=args.model) + optional
+    if native and not args.find_only:
+        absent = missing_models(discovery, tool=args.model) + soma.missing(flow, tracked=bool(discovery))
+    else:
+        absent = missing_models(required, tool=args.model, camera_model=(flow or {}).get('camera_model')) + optional
     if interpolation:
         from .rife_video import recipe
         from .models import BY_KEY, ready
@@ -333,11 +350,15 @@ def reconstruct(args, report):
     if absent:
         raise ValueError('Prepare these models in Model Manager: ' + ', '.join(absent))
     env = environment(compute, exmr, flow)
-    jobs = video_jobs(video, first, last, args.model, discovery or stages,
+    if flow:
+        env['RGB_MOCAP_FLOW_CAMERA_MODEL'] = flow['camera_model']
+    jobs = video_jobs(video, first, last, args.model, discovery or (['track'] if native else stages),
                      result=None if discovery else kind, correction=correction,
                      workspace=workspace_path, interpolation=interpolation, people_options=people_options)
     project = run_jobs(jobs, None, env, report)
     if not discovery:
+        if native:
+            soma.reconstruct([project], flow, correction, corrected, env, report)
         return reconstruction_result(args, project, result=kind)
 
     group = load_people(project)
@@ -383,7 +404,10 @@ def reconstruct(args, report):
         published.extend(paths)
     if not published:
         raise WorkerError('No take was prepared for the selected people.')
-    run_jobs(grouped_take_jobs(project, inference, [], post), project, env, report)
+    if native:
+        soma.reconstruct(published, flow, correction, corrected, env, report)
+    else:
+        run_jobs(grouped_take_jobs(project, inference, [], post), project, env, report)
     if args.model != 'flowhmr':
         prepare_people_scene(project, env, report)
     return reconstruction_result(args, project, result=kind, takes=[str(path) for path in published])
@@ -433,8 +457,17 @@ def inspect(args):
     for ident, path, person in rows:
         state = manifest(path)
         kind = selected_kind(path, args.result)
-        issue = diagnose_take(path, kind) if selected_export(path, kind) is None else None
-        if issue is None and group is not None:
+        if soma.native(args):
+            from .take_selection import TakeIssue
+            kind = soma.kind(path, args.result)
+            try:
+                soma.jobs.export_source(path, kind)
+                issue = None
+            except (OSError, KeyError, ValueError) as exc:
+                issue = TakeIssue('Prepare Preview', str(exc), 'Rebuild the selected SOMA-X take.')
+        else:
+            issue = diagnose_take(path, kind) if selected_export(path, kind) is None else None
+        if issue is None and group is not None and not soma.native(args):
             from .scene_export import context
             try:
                 context(root, path)
@@ -468,6 +501,8 @@ def prepare_people_scene(root, env, report):
 def correct(args, report):
     from .scene_floor import read_config, save_config
     root, group, rows = select_takes(args)
+    if soma.native(args):
+        return soma.rebuild(args, root, rows, report, correct=True)
     from .workflow_jobs import scene_correction_jobs
     updates, jobs, compute = [], [], None
     floor_requested = args.floor is not None or args.auto_floor or args.mode is not None
@@ -583,6 +618,10 @@ def export(args, report):
     else:
         options['fbx_rest_pose'] = args.rest_pose or 't'
     env = environment('auto')
+    native = soma.native(args)
+    refs = {}
+    if native and fmt == 'blend' and args.prepend_tpose:
+        raise ValueError('The synchronized SOMA-X Blender cache starts at the first motion frame.')
     selected, errors = [], []
     archives = {}
     for ident, path, person in takes:
@@ -594,7 +633,11 @@ def export(args, report):
             if person['id'] not in archives[face_root].index:
                 raise ValueError(f"{person['name']}: run face track before exporting face.")
         kind = selected_kind(path, args.result)
-        source = selected_export(path, kind)
+        if native:
+            kind = soma.kind(path, args.result)
+            source, refs[path] = soma.jobs.export_source(path, kind)
+        else:
+            source = selected_export(path, kind)
         if source is None:
             issue = diagnose_take(path, kind)
             errors.append(issue.report(f'{person["name"]}, {ident}'))
@@ -602,7 +645,7 @@ def export(args, report):
     if errors:
         raise ValueError('\n\n'.join(errors))
     if args.dry_run:
-        if group is not None:
+        if group is not None and not native:
             from .scene_export import context
             for path, _, _, _ in selected:
                 context(root, path)
@@ -614,8 +657,10 @@ def export(args, report):
         prepare_people_scene(root, env, report)
     plan = []
     for (path, person, kind, source), target in zip(selected, targets):
-        row = export_row(path, kind, source, target, person['name'], options, people_root=root if group else None,
+        row = export_row(path, kind, source, target, person['name'], options, people_root=root if group and not native else None,
                          person_id=person['id'] if group else None)
+        if native:
+            row['flow_soma'] = refs[path]
         row['replace_existing'] = args.overwrite
         plan.append(row)
     stage = {'fbx':'save_fbx','bvh':'copy_bvh','blend':'save_blend'}[fmt]
@@ -660,11 +705,18 @@ def export(args, report):
 
 
 def execute(args, report):
+    if (getattr(args, 'body_model', None) or getattr(args, 'camera_model', None)) and args.model != 'flowhmr':
+        raise ValueError('Body and camera model choices require --model flowhmr.')
+    if args.command == 'check' and soma.native(args):
+        flow = dict(camera_interval=0)
+        soma.configure(args, flow)
+        return dict(model=args.model, **flow, missing_models=soma.missing(flow, tracked=False))
     if args.command == 'check':
         from .offline_jobs import DEDICATED
         model = args.model
         stages = [model + '_assets'] if model in DEDICATED else MOTION_TOOLS[model].stages(correction=True) + ['people']
-        return {'runtime': 'verified', 'model': model, 'missing_models': missing_models(stages, tool=model)}
+        absent = missing_models(stages, tool=model, camera_model=getattr(args, 'camera_model', None))
+        return {'runtime': 'verified', 'model': model, 'missing_models': absent}
     if args.command in {'models','face','batch','contacts','prepare-preview'} or (args.command == 'project' and args.project_action == 'copy'):
         from .cli_tools import batch, contacts, copy_project, face_command, model_command, prepare_preview
         command = {'models': model_command, 'face': face_command, 'project': copy_project,

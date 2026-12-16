@@ -13,17 +13,15 @@ from mocap.retarget.blender_bake import key_values
 from mocap.retarget.file_paths import io_path, save_blend
 
 
-def main(folder):
-    job = json.loads(Path(io_path(folder / 'blend-job.json')).read_text(encoding='utf-8'))
+def add_take(root, job, scene, reference, total):
+    folder = root / job['folder']
+    prefix = job['folder'] + '/' if job['folder'] else ''
+    offset = job['offset']
+    bpy.ops.object.select_all(action='DESELECT')
     with np.load(io_path(folder / 'rig.npz'), allow_pickle=False) as data:
         names, parents, rest, poses, first, faces = (data[key] for key in
             ('names', 'parents', 'rest', 'pose', 'first', 'faces'))
     n, fps = job['frames'], job['fps']
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene = bpy.context.scene
-    scene.name = 'SOMA Motion'
-    scene.unit_settings.system = 'METRIC'
-    scene.frame_start, scene.frame_end, scene.render.fps = 1, n, fps
     convert = np.array(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
     rest_world = convert @ rest
     arm = bpy.data.armatures.new('SOMA Native77')
@@ -73,8 +71,8 @@ def main(folder):
         polygon.use_smooth = True
     cache = surface.modifiers.new('Exact SOMA animation', 'MESH_CACHE')
     cache.cache_format = 'PC2'
-    cache.filepath = '//surface.pc2'
-    cache.play_mode, cache.time_mode, cache.frame_start = 'SCENE', 'FRAME', 1
+    cache.filepath = '//' + prefix + 'surface.pc2'
+    cache.play_mode, cache.time_mode, cache.frame_start = 'SCENE', 'FRAME', 1 + offset
     cache.forward_axis, cache.up_axis, cache.deform_mode = 'POS_Y', 'POS_Z', 'OVERWRITE'
     points = posed[:, :, :3, 3]
     center = Vector((points.min(axis=(0, 1)) + points.max(axis=(0, 1))) / 2)
@@ -86,15 +84,55 @@ def main(folder):
                 region = area.spaces.active.region_3d
                 region.view_distance, region.view_location, region.view_rotation = distance, center, view
 
-    reference = bpy.data.scenes.new('Input Video')
-    reference.frame_start, reference.frame_end, reference.render.fps = 1, n, fps
-    reference.render.resolution_x, reference.render.resolution_y = job['width'], job['height']
-    reference.render.resolution_percentage = 100
+    if prefix:
+        rig.name = job['name'] + ' · Native77'
+        surface.name = job['name'] + ' · Surface'
+    if offset:
+        from mocap.retarget.blender_bake import curves
+        for curve in curves(rig.animation_data.action):
+            for point in curve.keyframe_points:
+                point.co.x += offset
+            curve.update()
+    if offset or n != total:
+        for obj in (surface, rig):
+            for frame, hidden in ((offset, True), (offset+1, False), (offset+n+1, True)):
+                obj.hide_render = obj.hide_viewport = hidden
+                for prop in ('hide_render', 'hide_viewport'):
+                    obj.keyframe_insert(prop, frame=frame)
     strips = reference.sequence_editor_create().strips
-    video = strips.new_movie('Synchronized input', io_path(folder / 'video.mp4'), channel=1, frame_start=1)
+    video = strips.new_movie('Synchronized input', io_path(folder / 'video.mp4'), channel=1, frame_start=1+offset)
     if video.frame_duration != n:
         raise ValueError('Blender decoded a different number of video frames.')
-    video.filepath = '//video.mp4'
+    video.filepath = '//' + prefix + 'video.mp4'
+    if job.get('camera'):
+        from mocap.blend_export_scene import add_camera
+        data = dict(job['camera'], first=1+offset, video=prefix+'video.mp4')
+        if data['camera_track']:
+            data['camera_track'] = prefix + data['camera_track']
+        cam = add_camera(Path(io_path(root)), scene, data, 'Camera', False)
+        if not scene.camera:
+            scene.camera = cam
+        if prefix and not any(marker.frame == 1+offset for marker in scene.timeline_markers):
+            scene.timeline_markers.new(cam.name, frame=1+offset).camera = cam
+
+
+def main(folder):
+    job = json.loads(Path(io_path(folder / 'blend-job.json')).read_text(encoding='utf-8'))
+    takes = sorted(job['takes'], key=lambda t: (t['offset'], -t['frames']))
+    total = max(t['frames'] + t['offset'] for t in takes)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.name = 'SOMA Motion'
+    scene.unit_settings.system = 'METRIC'
+    for take in takes:
+        reference = bpy.data.scenes.new('Input Video')
+        for target in (scene, reference):
+            fps = take['fps']
+            target.frame_start, target.frame_end = 1, total
+            target.render.fps, target.render.fps_base = round(fps), round(fps) / fps
+            target.render.resolution_x, target.render.resolution_y = take['width'], take['height']
+            target.render.resolution_percentage = 100
+        add_take(folder, take, scene, reference, total)
     scene.frame_set(1)
     save_blend(folder / job['target'])
 

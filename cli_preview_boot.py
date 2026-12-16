@@ -11,6 +11,7 @@ parser.add_argument('project', type=Path)
 parser.add_argument('output', type=Path)
 parser.add_argument('--frames', type=int)
 parser.add_argument('--camera', choices=('saved', 'refined'))
+parser.add_argument('--body-model', choices=('smplh','soma_x'))
 args = parser.parse_args()
 
 from mocap.runtime_registry import activate
@@ -30,6 +31,11 @@ app = QApplication([sys.argv[0]])
 configure_application(app, *load_appearance())
 window = MainWindow(None)
 window.load_project(args.project)
+if args.body_model and window.flow_body.currentData() != args.body_model:
+    window.remember_flow_models = lambda: None
+    window.flow_body.setCurrentIndex(window.flow_body.findData(args.body_model))
+if args.body_model and window.soma_active() != (args.body_model == 'soma_x'):
+    raise ValueError('Could not activate the requested FlowHMR body model.')
 if args.camera:
     camera_tools = window.camera_tools
     camera_tools.restore_background({window.model_choice.currentData(): args.camera == 'refined'})

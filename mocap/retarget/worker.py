@@ -58,7 +58,7 @@ def export_take(job, out, take, target, weights=None):
         options['vmd_foot_ik'] = job.get('vmd_foot_ik', False)
     transform = take.get('transform')
     receipt_path = folder / 'receipt.json'
-    if take.get('source') and receipt_path.is_file():
+    if 'flow_soma' not in take and take.get('source') and receipt_path.is_file():
         from ..export_options import align_auto_floor, recorded_auto_floor
         from ..result_artifacts import file_stat
 
@@ -206,8 +206,18 @@ def main(args):
             for name in [f'{kind}-rest.blend',f'{kind}-rig.json',f'{kind}-canonical.npz',f'{kind}-contact-geometry.npz','import.json']:
                 shutil.copy2(asset/name,folder/name)
             project=Path(take['project'])
+            native = 'flow_soma' in take
             face = preview_face_weights(project, folder) if job.get('preview_face') else ()
-            if gemx_result.is_project(project):
+            if native:
+                from ..flow_soma.character import resolve_take
+                ref = take['flow_soma']
+                folder_source, pair, files = resolve_take(project, job['result'], ref)
+                receipt = dict(frames=pair['frames'], fps=pair['fps'], source_stats=stamp(files))
+                diagnostic = dict(source='FlowHMR SOMA-X', flow_soma=ref)
+                report('Baking FlowHMR SOMA-X ' + ref['variant'])
+                invoke('bake_flow_soma', folder, kind, folder_source, pair['fps'], *face)
+                resolve_take(project, job['result'], ref)
+            elif gemx_result.is_project(project):
                 from mocap.motion_tools import result_is_current
                 from mocap.gemx_correct import selected
                 if not result_is_current(project, job['result']):
@@ -236,6 +246,8 @@ def main(args):
                 raise RuntimeError('Source changed during retargeting. Apply your changes and retarget again.')
             atomic_json(folder/'receipt.json',dict(receipt,diagnostic=diagnostic))
             takes.append(dict(folder=f'take-{i}',start=take['start'],frames=receipt['frames'],fps=receipt['fps'],transform=take.get('transform'),source=take['project']))
+            if native:
+                takes[-1]['flow_soma'] = ref
         result=dict(takes=takes,source_name=job['source_name'],result=job['result'])
     result['seconds']=time.perf_counter()-start
     atomic_json(out/'complete.json',result)

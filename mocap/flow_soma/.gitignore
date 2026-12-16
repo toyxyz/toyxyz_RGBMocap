@@ -1,0 +1,7 @@
+# Only the five hash-checked conversion assets belong in source control.
+/calibration/*
+!/calibration/common.npz
+!/calibration/prior.npz
+!/calibration/review14.json
+!/calibration/soma.npz
+!/calibration/stride11.json

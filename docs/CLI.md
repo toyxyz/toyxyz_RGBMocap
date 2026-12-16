@@ -21,7 +21,7 @@ and [model guides](models/README.md) for setup and required files.
 | Model key | Reconstruction options |
 | --- | --- |
 | `exmr` | Static or moving camera, smoothing and motion correction. |
-| `flowhmr` | Static or moving camera, automatic or explicit camera sampling, Fast SAM and HaMeR finger refinement. |
+| `flowhmr` | SMPL-H or experimental SOMA-X, static or moving camera, automatic or explicit camera sampling, Fast SAM and HaMeR finger refinement. |
 | `gvhmr` | Fixed camera, with optional HTD, FootMR and HandFlow. |
 | `gemx` | Native SOMA reconstruction and motion correction in the dedicated runtime. `--gemx-smoothing off`, `weak`, `normal` or `strong` sets optional body motion smoothing; off by default. |
 | `prompthmr` | People count, interaction, camera mode and `--gravity spec` or `--gravity geocalib`. Moving camera requires the optional camera runtime. |
@@ -44,6 +44,23 @@ reconstructing them. Use `--find-person` and repeat `--person` with numeric
 IDs to select people for reconstruction. Add `--tracker sam31` for optional
 SAM 3.1 tracking. Set `--sam31-prompt` for a text prompt, `--sam31-time` for
 the marker time and repeat `--sam31-point X Y` for normalized image points.
+
+### FlowHMR body and camera models
+
+For the [commercial motion output settings](models/FLOWHMR.md#commercial-motion-outputs),
+use the following moving-camera example after preparing the files in Model Manager.
+The first command checks the required files. It does not verify usage rights.
+
+```powershell
+.\RGBMoCapCLI.cmd check --model flowhmr --body-model soma_x --camera-model vggt_commercial --json
+.\RGBMoCapCLI.cmd reconstruct "D:\clips\walk.mp4" --model flowhmr --project "D:\projects\walk-soma" --body-model soma_x --camera moving --camera-model vggt_commercial --no-hamer
+.\RGBMoCapCLI.cmd project inspect "D:\projects\walk-soma" --model flowhmr --body-model soma_x --json
+```
+
+For a fixed camera without zoom, replace `--camera moving --camera-model vggt_commercial`
+with `--camera static` on **reconstruct**. The **check** command assumes a
+moving camera. Keep `--body-model soma_x` when selecting the take for correction,
+preview or export. Omitting the body flag selects SMPL-H.
 
 ## Correct, edit contacts and export
 
@@ -101,10 +118,10 @@ CLI reconstruction uses the standard 30 fps workflow. In the desktop app,
 choose [Original FPS](USER_GUIDE.md#motion-fps) to reconstruct at the source
 rate. CLI export follows the sample rate of the selected prepared take.
 
-For FlowHMR, `--camera static` or `--camera-interval -1` skips VGGT-Omega.
+For FlowHMR, `--camera static` or `--camera-interval -1` skips both VGGT camera models.
 Use `--camera-interval 0` for automatic moving-camera sampling, or select
 `1`, `2`, `5`, `10` or `30`. This sets the camera sample interval. Motion
-reconstruction still uses the full 30 fps working sequence.
+reconstruction still uses every working frame.
 
 Use `--vggt-opt` or `--no-vggt-opt` to set the lower-memory VGGT-Omega camera
 path for FlowHMR and MAMMA. The built-in default is on. FlowHMR Static Camera

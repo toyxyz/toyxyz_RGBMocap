@@ -213,6 +213,8 @@ class PeopleWorkspace:
         if self.people_root is None:return
         from .motion_tools import base_result
         kind=self.active_result
+        if self.soma_active():
+            kind='soma_x/'+kind
         key=(str(self.people_root),kind)
         if key==self._scene_key and not force:return
         if self._scene_key and self.scene_data:
@@ -226,7 +228,7 @@ class PeopleWorkspace:
             for scene in self.scene_cache.values():scene.close()
             self.scene_cache.clear()
         asset=self.preview_data.mesh_asset if self.preview_data else None
-        self.scene_loader.request(self.people_root,kind,asset,self.scene_cache.get(key))
+        self.scene_loader.request(self.people_root,kind,asset,None if self.soma_active() else self.scene_cache.get(key))
 
     def people_scene_ready(self,generation,scene):
         if generation!=self.scene_loader.generation:
@@ -253,6 +255,11 @@ class PeopleWorkspace:
             self.floor_height_label.setText('Floor Height (World Y)')
             self.floor_description.setText('Enable Correction Floor below the viewport to preview this height.\nHigher values raise the correction floor.\nApply Correction updates the motion.')
             self.sync_correction_floor_preview()
+            return
+        if self.soma_active():
+            self.auto_floor.setText('Auto Floor Height')
+            self.floor_height_label.setText('Floor Height (Shared World Y)')
+            self.floor_description.setText('Auto aligns each take to the common ground. Apply Correction updates all reconstructed takes.')
             return
         from .scene_floor import ensure_config,current_resolution
         options=ensure_config(self.people_root);resolved=current_resolution(self.people_root)
@@ -848,7 +855,7 @@ class PeopleWorkspace:
             self.status.setText('Check at least one person in the Track tab to extract motion.')
             return True
         from .models import missing
-        unavailable=[model for stage in stages for model in ([] if self.model_choice.currentData()=='flowhmr' and stage=='flow_camera' and self.flow_sampling.currentData()==-1 else missing('flow_export' if self.model_choice.currentData()=='flowhmr' and stage in ('correct','export') else stage))]
+        unavailable = self.missing_for_stages(stages)
         if unavailable:
             self.status.setText('Prepare the required motion models first.');self.open_model_manager();return True
         root_manifest=json.loads((self.people_root/'project.json').read_text(encoding='utf-8'))
@@ -910,7 +917,8 @@ class PeopleWorkspace:
             return []
         people=self.people_state['people'] if people is None else people
         choices=[]
-        kind=self.active_result
+        native = getattr(self, 'soma_active', lambda: False)()
+        kind = self.selected_result() if native else self.active_result
         edits=self.contact_tracks.get(base_result(kind),{})
         for person in people:
             takes=person.get('takes',[])
@@ -921,14 +929,21 @@ class PeopleWorkspace:
                 active=project==self.project
                 pending=active and kind.startswith('corrected_') and (self.contact_saving or edits.get('unsaved'))
                 try:
-                    source=self.current_export() if active else selected_export(project,kind)
-                    issue=diagnose_take(project,kind,pending) if source is None else None
+                    if native:
+                        from .flow_soma.jobs import export_source
+                        if active and self.soma_pending():
+                            raise ValueError('Apply pending correction edits first.')
+                        source, _ = export_source(project,kind)
+                        issue = None
+                    else:
+                        source=self.current_export() if active else selected_export(project,kind)
+                        issue=diagnose_take(project,kind,pending) if source is None else None
                 except (OSError,ValueError,KeyError,TypeError) as error:
                     from .storage import path_error_message
                     source=None
                     issue=TakeIssue('Prepare Preview', 'Saved take data could not be verified. '+path_error_message(error),
                                     'Select the take and click Prepare Preview.')
-                if source is not None and validate_scene:
+                if source is not None and validate_scene and not native:
                     from .scene_export import context
                     try:
                         context(self.people_root,project)
@@ -965,6 +980,7 @@ class PeopleWorkspace:
 
     def export_checked_people(self, files):
         options = self._source_export_options
+        kind = self.selected_result() if options.get('flow_soma') else self.active_result
         fmt = options['format']
         if len(files)==1:
             choice=files[0]
@@ -974,7 +990,7 @@ class PeopleWorkspace:
             from .blend_export_ui import choose_combined
             target = choose_combined(self)
             if target is not None:
-                self.submit_fbx_exports([(choice.project,self.active_result,choice.source,target) for choice in files])
+                self.submit_fbx_exports([(choice.project,kind,choice.source,target) for choice in files])
             return
         folder=QFileDialog.getExistingDirectory(self,'Export Checked Takes')
         if folder:
@@ -983,5 +999,5 @@ class PeopleWorkspace:
             used={p.name.casefold() for p in Path(folder).iterdir()}
             for choice in files:
                 target=export_path(folder,choice.stem,used,suffix='.'+fmt)
-                copies.append((choice.project,self.active_result,choice.source,target))
+                copies.append((choice.project,kind,choice.source,target))
             self.submit_fbx_exports(copies)

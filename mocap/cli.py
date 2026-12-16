@@ -30,6 +30,7 @@ def correction_flags(parser):
 
 
 def take_flags(parser):
+    parser.add_argument('--body-model', choices=('smplh','soma_x'), help='FlowHMR body backend')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--person', type=int, action='append', help='Include this person ID. Repeat for more people.')
     selection.add_argument('--take', action='append', help='Include this saved take ID from project inspect.')
@@ -119,6 +120,10 @@ def parser():
     check = commands.add_parser('check', help='Check offline model files.')
     check.add_argument('--model', choices=OFFLINE_MODELS, default='exmr')
     option_parsers(commands, OFFLINE_MODELS, take_flags)
+    for item in (rec, check, commands.choices['preview']):
+        item.add_argument('--body-model', choices=('smplh','soma_x'), help='FlowHMR body backend')
+    for item in (rec, check):
+        item.add_argument('--camera-model', choices=('vggt_omega','vggt_commercial'))
     for sub in (rec, correct, exp, inspect, copy, opn, check):
         sub.add_argument('--json', action='store_true', help='Print one JSON result to stdout.')
     for sub in (rec, correct, exp):

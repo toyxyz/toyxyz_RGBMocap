@@ -27,6 +27,14 @@ def command(args):
     return [str(python), '-B', '-I', '-X', 'utf8', '-u', str(ROOT/'face_worker_boot.py'), *map(str, args)]
 
 
+def cached_canonical():
+    # Playback must never install a runtime from the viewport paint path.
+    path = HOME / 'cache/face_runtime' / sha(LOCK.read_bytes())[:16] / 'canonical.obj'
+    if sha(path.read_bytes()) != CANONICAL[1]:
+        raise ValueError('Invalid canonical face. Run Track Face again.')
+    return path
+
+
 def setup(emit):
     base = HOME / 'cache/face_runtime'
     cache = base / sha(LOCK.read_bytes())[:16]

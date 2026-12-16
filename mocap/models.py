@@ -85,6 +85,10 @@ MODELS_LIST.extend([
           expected_sha256='1012fc3f39cb5e90e3f8fbadf7bded31604bfafdce0321d17a7c1a2d3f08b88d'),
     Model('flow_mhr', 'SAM Body Geometry / MHR', 'flowhmr/sam/assets/mhr_model.pt', 'https://huggingface.co/facebook/sam-3d-body-dinov3', minimum_bytes=696110248,
           expected_sha256='352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc'),
+    Model('flow_vggt_commercial', 'Scene Camera / VGGT-1B-Commercial (Optional)',
+          'flowhmr/vggt-commercial/model.safetensors', 'https://huggingface.co/facebook/VGGT-1B-Commercial',
+          minimum_bytes=5026367224,
+          expected_sha256='2b766b284359bc47ce26be107254621f685b758a0282082ff109f3ff02788b53'),
     Model('flow_vggt', 'Scene Camera / VGGT-Omega 512', 'flowhmr/vggt_omega_1b_512.pt', 'https://huggingface.co/facebook/VGGT-Omega', minimum_bytes=4576706117,
           expected_sha256='c02da418b18bb01d0392598d3f6147366bcde1bb70fd08a5e3bf7925b0667934'),
     Model('smplh', 'Body Model / AMASS SMPL-H Neutral', 'body_models/smplh/neutral/model.npz', 'https://mano.is.tue.mpg.de/index.html', minimum_bytes=80000000,
@@ -152,6 +156,7 @@ MANUAL_INSTRUCTIONS = {
 
     "pva": "Download pvanet.pt using the official Google Drive link below, then import that file here. Google Drive may temporarily limit downloads of this public file. If the limit also affects your browser, retry later. You can import a previously downloaded official copy. The app does not sign in or use account tokens.",
     'smplh': "1. Open the Recommended AMASS download link below, or click Open Download Page. This opens the official download server. Sign in and accept the provider terms; register on the official MANO website if needed.\n2. Download smplh.tar.xz. On the MANO website this is \"Extended SMPL+H model\" marked \"used in AMASS project\" under Models & Code. This is the recommended model for this app.\n3. Extract smplh.tar.xz. If your extractor first produces a TAR file, extract that file as well.\n4. Open the extracted smplh folder, then neutral. Select model.npz and leave this NPZ file intact.\n5. Return to Body Model / AMASS SMPL-H Neutral and click Import. Select smplh/neutral/model.npz. This is the neutral model with 16 shape components.",
+    'flow_vggt_commercial': 'Sign in to Hugging Face and request access to facebook/VGGT-1B-Commercial. After approval download model.safetensors from the supported revision below. Use Import on this row. No access token is needed in RGB MoCap. The camera selection alone does not determine the terms for the complete workflow.',
     'flow_vggt': '1. Open facebook/VGGT-Omega on Hugging Face. Sign in, review the conditions and request access if required.\n2. Wait until your account has access, then open Files and versions.\n3. Find vggt_omega_1b_512.pt and download that file using its download button. The file link below opens it directly after access is granted.\n4. Return to the Scene Camera / VGGT-Omega 512 row and click Import. Select the downloaded PT file.\nThe app does not need your account password or access token.',
     'flowhmr': '1. Open the supported file link below. It selects flowhmr_latest at the app-supported revision.\n2. Download flowhmr_latest.ckpt. If browsing the repository instead, open flowhmr_latest, not flowhmr_base.\n3. Return to Motion / FlowHMR latest and click Import to select the CKPT file. Also import the matching config.yml in its separate configuration row.',
     'flow_config': '1. Open the supported file link below. It selects config.yml inside flowhmr_latest at the app-supported revision.\n2. Save that file. If your browser displays its contents, use the file download button or Save As to save config.yml.\n3. Return to FlowHMR configuration and click Import. Use the configuration paired with the supported flowhmr_latest checkpoint.',
@@ -212,6 +217,8 @@ def manual_download_page(key: str) -> str:
                   'smplh':'https://download.is.tue.mpg.de/download.php?domain=mano&resume=1&sfile=smplh.tar.xz',
                   'mano_right':'https://download.is.tue.mpg.de/download.php?domain=mano&resume=1&sfile=mano_v1_2.zip',
                   'smpl':'https://smpl.is.tue.mpg.de/download.php'}
+    if key == 'flow_vggt_commercial':
+        return model.url + '/blob/ebb29a532abe92960eeb6903a5530f16990ef4ab/model.safetensors'
     if key in body_pages:
         return body_pages[key]
     if key in SAM_MANUAL_FILES:
@@ -256,6 +263,8 @@ def manual_instructions_html(key: str) -> str:
     if key == 'mano_right':
         links.insert(0,('Recommended download: mano_v1_2.zip (sign-in required)',
             manual_download_page(key)))
+    if key == 'flow_vggt_commercial':
+        links.append(('Supported file: model.safetensors', manual_download_page(key)))
     if key == 'flow_vggt':
         links.append(('Files: vggt_omega_1b_512.pt',
                       model.url + '/blob/main/vggt_omega_1b_512.pt'))

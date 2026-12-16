@@ -14,7 +14,7 @@ from .file_paths import io_path, save_blend
 from .mapping import body_trajectory_root
 
 
-def bake(out, kind, project, motion=None):
+def bake(out, kind, project, motion=None, *, flow_fps=None):
     motion = project if motion is None else motion
     bpy.ops.wm.open_mainfile(filepath=io_path(out / f'{kind}-rest.blend'))
     rig = json.loads(Path(io_path(out / f'{kind}-rig.json')).read_text(encoding='utf-8'))
@@ -50,12 +50,50 @@ def bake(out, kind, project, motion=None):
     target_lateral = heads[targets[1]] - heads[targets[2]]
     yaw = np.arctan2(target_lateral[1], target_lateral[0]) - np.arctan2(source_lateral[1], source_lateral[0])
     axes_map = np.array(Matrix.Rotation(float(yaw), 3, 'Z')) @ A
+    # The experimental FlowHMR v3 display rig has straight reference limbs.
+    # Transport the signed surface roll onto each target's actual rest shaft.
+    shafts = {}
+    if flow_fps is not None:
+        if not np.isfinite(flow_fps) or not 1 <= flow_fps <= 240:
+            raise ValueError('Invalid FlowHMR frame rate')
+        for a, b in ((1,4), (4,7), (2,5), (5,8), (16,18), (18,20), (17,19), (19,21)):
+            source = source_rest[source_indices[BODY[b]], :3, 3] - source_rest[source_indices[BODY[a]], :3, 3]
+            target = heads[targets[b]] - heads[targets[a]]
+            if min(np.linalg.norm(source), np.linalg.norm(target)) < 1.e-6:
+                raise ValueError('Invalid retarget limb length')
+            shafts[targets[a]] = align(target, axes_map @ source)
+        from .flow_hands import hand_offsets
+        source = {key: source_rest[j, :3, 3].astype(float) for key, j in source_indices.items()}
+        vectors = {}
+        for name, key in mapping.items():
+            if key in ('LeftHand', 'RightHand'):
+                wrist = targets.index(name)
+                vector = heads[name] - heads[targets[wrist - 2]]
+            elif 'Hand' in key:
+                vector = np.array(arm.matrix_world @ arm.data.bones[name].tail_local) - heads[name]
+            else:
+                continue
+            vectors[key] = axes_map.T @ vector
+        offsets = hand_offsets(source, vectors, align)
+        for name, key in mapping.items():
+            if key in offsets:
+                shafts[name] = axes_map @ offsets[key] @ axes_map.T
+    # Rig yaw belongs to the bind pose. Camera placement is in app world
+    # space and must be applied outside that yaw, including for tilted cameras.
+    placed_axes = axes_map
+    placement = None
+    if flow_fps is not None:
+        receipt = json.loads(Path(io_path(motion / 'receipt.json')).read_text(encoding='utf-8'))
+        if receipt.get('placement') is not None:
+            placement = np.asarray(receipt['placement'], dtype=float)
+            r, t = placement[:3, :3], placement[:3, 3]
+            placed_axes = A @ r @ A.T @ axes_map @ r.T
     clavicles = {}
     for collar, upper in ((13, 16), (14, 17)):
         shoulder, arm_joint = targets[collar], targets[upper]
         source_collar, source_arm = (source_indices[BODY[i]] for i in (collar, upper))
         rest_direction = heads[arm_joint] - heads[shoulder]
-        tracked = (native[:, source_arm, :3, 3] - native[:, source_collar, :3, 3]) @ axes_map.T
+        tracked = (native[:, source_arm, :3, 3] - native[:, source_collar, :3, 3]) @ placed_axes.T
         clavicles[shoulder] = rest_direction, tracked
     target_length = sum(np.linalg.norm(heads[targets[a]] - heads[targets[b]]) for a, b in ((1, 4), (4, 7), (2, 5), (5, 8)))
     source_length = sum(np.linalg.norm(source_rest[source_indices[BODY[a]], :3, 3] -
@@ -69,6 +107,25 @@ def bake(out, kind, project, motion=None):
         if bone.name in mapping or (kind == 'pmx' and bone.name.startswith('腰キャンセル')):
             for constraint in bone.constraints:
                 constraint.mute = True
+    hinges = {}
+    if kind == 'pmx' and flow_fps is not None:
+        from .pmx_hinge import hinge_chain
+        for i in (1, 2):
+            hip, knee, ankle = (targets[j] for j in (i, i+3, i+6))
+            pb = arm.pose.bones[knee]
+            if (not pb.parent or pb.parent.name != hip or arm.pose.bones[ankle].parent != pb
+                    or not pb.use_ik_limit_x or not any(c.type == 'IK' for c in pb.constraints)
+                    or not all(getattr(pb, 'lock_ik_'+k) or
+                               (getattr(pb, 'use_ik_limit_'+k) and abs(getattr(pb, 'ik_max_'+k)) < 1e-5
+                                and abs(getattr(pb, 'ik_min_'+k)) < 1e-5) for k in 'yz')):
+                continue
+            def capture(key):
+                j = source_indices[mapping[key]]
+                delta = native[:, j, :3, :3] @ source_rest[j, :3, :3].T
+                return placed_axes @ delta @ axes_map.T @ shafts[key]
+            hinges[hip], hinges[knee] = hinge_chain(
+                capture(hip), capture(knee), heads[knee]-heads[hip], heads[ankle]-heads[knee],
+                axes[knee][:,0], (pb.ik_min_x, pb.ik_max_x), align)
     world, positions = {}, {}
     n = len(native)
     for bone in bones:
@@ -85,7 +142,11 @@ def bake(out, kind, project, motion=None):
             continue
         j = source_indices[mapping[name]]
         delta = native[:, j, :3, :3] @ source_rest[j, :3, :3].T
-        desired = axes_map @ delta @ axes_map.T
+        desired = placed_axes @ delta @ axes_map.T
+        if name in hinges:
+            desired = hinges[name]
+        elif name in shafts:
+            desired = desired @ shafts[name]
         if name in clavicles:
             rest_direction, tracked = clavicles[name]
             # Preserve the source roll while aiming the target shoulder segment.
@@ -104,11 +165,17 @@ def bake(out, kind, project, motion=None):
         pb.keyframe_insert('rotation_quaternion', frame=1)
         key_values(arm, pb.path_from_id('rotation_quaternion'), q)
 
-    native_root = native[:, 0, :3, 3] @ A.T
+    native_root = native[:, 0, :3, 3] @ (A if flow_fps is None else placed_axes).T
     start = native_root[0].copy()
     # Preserve the source starting X/Z in app space and its height above the
     # preview floor. Scale travel by the character's original leg proportions.
     start[2] = float(surface[0, :, 1].min()) * scale
+    if placement is not None:
+        # Recover the original floor pivot before character scaling.
+        start = axes_map @ (r.T @ (native[0, 0, :3, 3] - t))
+        start[2] = ((surface[0] - t) @ r[:, 1]).min() * scale
+        hip = heads[targets[0]]
+        start = A @ r @ A.T @ (hip + start) + A @ t - hip
     desired_hips = heads[targets[0]] + start + (native_root - native_root[0]) * scale
     shift = desired_hips - positions[targets[0]]
     pb = arm.pose.bones[root_name]
@@ -122,7 +189,11 @@ def bake(out, kind, project, motion=None):
         raise ValueError('Unexpected armature object animation.')
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end = 1, n
-    scene.render.fps, scene.render.fps_base = FPS, 1.
+    if flow_fps is None:
+        scene.render.fps, scene.render.fps_base = FPS, 1.
+    else:
+        scene.render.fps = round(flow_fps)
+        scene.render.fps_base = scene.render.fps / flow_fps
     scene.frame_set(1)
     save_blend(out / 'animation.blend')
     return arm, sorted(set(mapping) | {root_name})

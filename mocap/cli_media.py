@@ -49,14 +49,19 @@ def character(args, report):
     if args.face and fmt == 'fbx' and args.no_mesh:
         raise ValueError('--face needs the character mesh for FBX output.')
     kind = selected_kind(take, args.result)
-    if selected_export(take, kind) is None:
+    from .flow_soma import cli as soma
+    native = soma.native(args)
+    if native:
+        kind = soma.kind(take, args.result)
+        _, ref = soma.jobs.export_source(take, kind)
+    elif selected_export(take, kind) is None:
         raise ValueError('Prepare the selected source motion before retargeting.')
     if args.dry_run:
         return {'dry_run': True, 'project': str(take), 'output': str(target), 'result': kind,
                 'face': ('raw' if args.raw_face else 'smoothed') if args.face else None}
     blender()
     from .people_store import root_for
-    transform = context(root_for(take), take)['transform'] if group else None
+    transform = context(root_for(take), take)['transform'] if group and not native else None
     temporary = target.with_name(f'.rgbmocap-{uuid4().hex}.{fmt}')
     env = environment('auto')
     try:
@@ -69,7 +74,9 @@ def character(args, report):
             imported, animation, work = (scratch / name for name in ('imported','animation','export'))
             process(dict(mode='import', output=str(imported), file=str(asset)))
             source = dict(project=str(take), start=manifest(take)['start'], transform=transform)
-            extra = () if is_project(take) else ('--project', str(take))
+            if native:
+                source['flow_soma'] = ref
+            extra = () if native or is_project(take) else ('--project', str(take))
             process(dict(mode='retarget', output=str(animation), asset=str(imported),
                          result=kind, source_name=person['name'], takes=[source]), extra)
             result = json.loads((animation / 'complete.json').read_text(encoding='utf-8'))
@@ -78,7 +85,7 @@ def character(args, report):
             process(dict(mode='export', output=str(work), animation=str(animation), takes=result['takes'],
                          files=[str(temporary)], source_name=person['name'], format=fmt,
                          include_mesh=not args.no_mesh, vmd_placement=placement or 'original',
-                         vmd_root_bone=root_bone or 'root', vmd_foot_ik=foot_ik, **face))
+                         vmd_root_bone=root_bone or ('auto' if native and foot_ik else 'root'), vmd_foot_ik=foot_ik, **face))
         publish_output(temporary, target, replace=False)
     finally:
         temporary.unlink(missing_ok=True)
@@ -104,6 +111,8 @@ def preview(args, report):
     try:
         command = [str(ROOT/'runtime/python.exe'), '-I', '-X', 'utf8', '-u', '-B',
                    str(ROOT/'cli_preview_boot.py'), str(project), str(output)]
+        if getattr(args, 'body_model', None):
+            command.extend(['--body-model', args.body_model])
         if args.frames is not None:
             command.extend(['--frames', str(args.frames)])
         if show_camera:
@@ -118,14 +127,19 @@ def preview(args, report):
     return result
 
 
-def stream_take(path, result, root, stack):
+def stream_take(path, result, root, stack, native=False):
     import numpy as np
     from . import gemx_result
     from .bone_stream import StreamRig
     from .cli_workflows import manifest
     from .scene_export import context
 
-    if gemx_result.is_project(path):
+    if native:
+        from .flow_soma.jobs import export_source
+        file, _ = export_source(path, result)
+        rig = StreamRig.soma(gemx_result.load_rig(file.parent))
+        source = file.parent / gemx_result.POSE
+    elif gemx_result.is_project(path):
         rig = StreamRig.soma(gemx_result.load_rig(path))
         if result != 'initial':
             from .gemx_correct import selected
@@ -147,7 +161,7 @@ def stream_take(path, result, root, stack):
     if frames.ndim != 4 or frames.shape[1:] != (len(rig.bones),4,4):
         raise ValueError('Invalid stream pose array.')
     state = manifest(path)
-    transform = np.asarray(context(root,path)['transform']) if root is not None else None
+    transform = np.asarray(context(root,path)['transform']) if root is not None and not native else None
     return state, rig, frames, transform
 
 
@@ -180,9 +194,12 @@ def stream(args, report):
         takes = []
         for _, path, person in rows:
             kind = selected_kind(path, args.result)
-            if selected_export(path, kind) is None:
+            from .flow_soma import cli as soma
+            if soma.native(args):
+                kind = soma.kind(path, args.result)
+            elif selected_export(path, kind) is None:
                 raise ValueError('Prepare the selected motion before streaming.')
-            state, rig, frames, transform = stream_take(path, kind, root if group else None, stack)
+            state, rig, frames, transform = stream_take(path, kind, root if group else None, stack, soma.native(args))
             takes.append((path, person, state, rig, frames, transform))
         first = min(state['start'] for _,_,state,_,_,_ in takes)
         end = max(state['start'] + len(frames)/state['fps'] for _,_,state,_,frames,_ in takes)
@@ -268,12 +285,15 @@ def reference(args, report):
         raise ValueError('Choose one take and a new FBX outside the source project.')
     _, path, _ = rows[0]
     result = selected_kind(path, args.result)
-    if selected_export(path, result) is None:
+    from .flow_soma import cli as soma
+    if soma.native(args):
+        result = soma.kind(path, args.result)
+    elif selected_export(path, result) is None:
         raise ValueError('Prepare the selected motion before exporting the reference rig.')
     temporary = target.with_name(f'.rgbmocap-{uuid4().hex}.fbx')
     try:
         with ExitStack() as stack:
-            _, rig, _, _ = stream_take(path, result, root if group else None, stack)
+            _, rig, _, _ = stream_take(path, result, root if group else None, stack, soma.native(args))
             with request_file(dict(target=str(temporary), schema=rig_schema(rig))) as (request, _):
                 run_worker('stream_reference', ['--output', str(request)], environment('auto'), report)
         publish_output(temporary, target, replace=False)

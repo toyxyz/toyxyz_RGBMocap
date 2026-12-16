@@ -21,8 +21,59 @@ def copy_tree(source,dest):
     excluded={'__pycache__','.git','checkpoints','ckpts','outputs','inputs','cache','.cache','build','dist','bin','tests','experiments'}
     forbidden={'.pt','.pth','.ckpt','.safetensors','.onnx','.npz','.npy','.pkl','.mp4','.avi','.fbx','.bvh','.blend','.exe','.dll','.pyd','.pyc','.pyo'}
     def ignore(folder,names):
-        return [n for n in names if n.lower() in excluded or (Path(folder)/n).is_symlink() or (Path(n).suffix.lower() in forbidden and (Path(folder)/n).resolve() not in allowed) or n.lower() in {'agents.md','claude.md','gemini.md','codex.md'}]
+        # Only stage_flow_soma may copy the pinned calibration files.
+        if Path(folder).resolve() == (ROOT / 'mocap/flow_soma').resolve():
+            private = [name for name in names if name.lower() == 'calibration']
+        else:
+            private = []
+        return private + [n for n in names if n.lower() in excluded or (Path(folder)/n).is_symlink() or (Path(n).suffix.lower() in forbidden and (Path(folder)/n).resolve() not in allowed) or n.lower() in {'agents.md','claude.md','gemini.md','codex.md'}]
     shutil.copytree(source,dest,ignore=ignore,dirs_exist_ok=True)
+
+CALIBRATION = 'mocap/flow_soma/calibration'
+
+
+def stage_calibration(app):
+    # A source checkout without the optional data can still use manual import.
+    source = ROOT / CALIBRATION
+    if not source.exists():
+        return {}
+    sys.path.insert(0, str(ROOT))
+    try:
+        from mocap.flow_soma.assets import HASHES
+    finally:
+        sys.path.pop(0)
+    target = app / CALIBRATION
+    expected = {}
+    for name, digest in HASHES.items():
+        path = source / name
+        if (not path.is_file() or path.resolve() != path.absolute()
+                or path.stat().st_size > 8 * 1024 * 1024 or sha(path) != digest):
+            raise ValueError('Missing or changed SOMA-X calibration file: ' + name)
+        expected[CALIBRATION + '/' + name] = digest
+    target.mkdir(parents=True, exist_ok=False)
+    for name in HASHES:
+        shutil.copy2(source / name, target / name)
+    return expected
+
+
+def verify_calibration_manifest(manifest, expected):
+    prefix = CALIBRATION + '/'
+    actual = {row['path']: row['sha256'] for row in manifest
+              if row['path'].lower().startswith(prefix)}
+    if actual != expected:
+        raise ValueError('Unexpected or missing SOMA-X calibration data in application manifest.')
+
+
+def stage_flow_soma(app):
+    # These source workers run under the managed Python outside PyInstaller.
+    for relative in ('tools/flow_soma_job.py', 'tools/flow_soma_correct.py',
+                     'tools/flow_soma_static.py', 'tools/install_flow_soma.py',
+                     'tools/pinned_download.py', 'installer/gemx-models.json'):
+        dest = app / relative
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / relative, dest)
+    return stage_calibration(app)
+
 
 def main():
     p=argparse.ArgumentParser()
@@ -59,6 +110,7 @@ def main():
         copy_tree(ROOT/name,app/name)
     # Auxiliary body-derived data is supplied separately, hash checked and never in Git.
     stage(a.asset_root,app)
+    calibration = stage_flow_soma(app)
     character=stage_blender(blender,app)
     character['version']=blender_version
     native=a.native_module
@@ -81,6 +133,7 @@ def main():
     source_commit=commit.stdout.strip() if commit.returncode==0 else None
     (app/'BUILD_INFO.json').write_text(json.dumps(dict(version=version,source_build=True,source_commit=source_commit,runtime_setup=True,models_bundled=False,character_runtime=character),indent=2), encoding='utf-8')
     manifest=[dict(path=f.relative_to(app).as_posix(),bytes=f.stat().st_size,sha256=sha(f)) for f in app.rglob('*') if f.is_file()]
+    verify_calibration_manifest(manifest, calibration)
     (work/'application-manifest.json').write_text(json.dumps(dict(app=str(app),files=manifest),indent=2), encoding='utf-8')
     print('APP_READY',app,flush=True)
     if not a.app_only:

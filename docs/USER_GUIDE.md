@@ -823,7 +823,8 @@ depth and orientation can be unstable across frames.
 The tracker struggles with objects that appear small or move quickly in the video.
 
 Object tracking works on Windows with a reconstructed **FlowHMR** clip.
-It supports **Static Camera** and moving camera with **VGGT-Ω OPT**.
+It supports **Static Camera**. For moving footage SMPL-H requires **VGGT-Ω OPT**.
+SOMA-X uses its own saved camera.
 The **Track** tab lists people, imported characters and
 then tracked objects. Use **Track Object** beside **Find person** after at
 least one person's 3D motion is ready. One clip can contain multiple objects.
@@ -1064,10 +1065,11 @@ The app does not need your provider password or access token.
 | Used by | Registered or access-controlled files |
 | --- | --- |
 | ExMR / GVHMR | [SMPL-X v1.1 neutral](https://smpl-x.is.tue.mpg.de/download.php): import `models/smplx/SMPLX_NEUTRAL.npz` from the downloaded archive. The app stores it under `models/body_models/smplx/`. |
-| FlowHMR | [AMASS SMPL-H neutral](https://mano.is.tue.mpg.de/download.php): Extended SMPL+H model, `smplh/neutral/model.npz` (16 shape components). |
+| FlowHMR with VGGT-1B-Commercial | Request [access](https://huggingface.co/facebook/VGGT-1B-Commercial) and import `model.safetensors` in Model Manager. |
+| FlowHMR with SMPL-H | [AMASS SMPL-H neutral](https://mano.is.tue.mpg.de/download.php): Extended SMPL+H model, `smplh/neutral/model.npz` (16 shape components). |
 | ExMR / GVHMR HandFlow | [MANO](https://mano.is.tue.mpg.de/download.php): `MANO_RIGHT.pkl` from `mano_v1_2.zip`. |
 | ExMR / FlowHMR | [SAM 3D Body](https://huggingface.co/facebook/sam-3d-body-dinov3): supported `model.ckpt`, `model_config.yaml` and `assets/mhr_model.pt`, each in its matching row. |
-| FlowHMR moving camera / MAMMA automatic cameras | [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega): supported `vggt_omega_1b_512.pt`, shared under `models/flowhmr/`. Not needed for FlowHMR Static Camera or MAMMA Manual Camera Data. |
+| FlowHMR with VGGT-Omega / MAMMA automatic cameras | [VGGT-Omega](https://huggingface.co/facebook/VGGT-Omega): supported `vggt_omega_1b_512.pt`, shared under `models/flowhmr/`. Not needed for FlowHMR Static Camera or MAMMA Manual Camera Data. |
 | MAMMA automatic cameras · PromptHMR + GeoCalib | [GeoCalib](https://github.com/cvg/GeoCalib) estimates background vertical direction. Both workflows reuse `models/pear/geocalib-pinhole.tar`. |
 | MAMMA | [Registered MAMMA downloads](https://mamma.is.tue.mpg.de/): `mamma_mask_full_cvpr.ckpt` and `verts_512.pkl`. Follow the matching Model Manager rows. |
 | MAMMA | [SMPL-X with removed head bun (NPZ, 392 MB)](https://smpl-x.is.tue.mpg.de/download.php): import the neutral, male and female locked-head bodies into `models/mamma/smplx/`. Standard SMPL-X v1.1 is not interchangeable. |
@@ -1132,9 +1134,10 @@ line and Console report the result.
 | **GEM-X → Smoothing** | Default Off. Weak, Normal or Strong reduces frame-to-frame jitter in the GEM-X body motion, mainly shaking legs and feet, before Motion Correction. Root height is kept. Stronger settings can turn short seated contacts into knee contacts. See the [GEM-X guide](models/GEMX.md#smoothing). |
 | **FlowHMR → Fast SAM** | Speed up body/hand image processing with the same model files. Small numerical differences can affect motion and automatic contacts. |
 | **FlowHMR → Fast SAM Acceleration** | Three default-on switches: **Adaptive Batching**, **GPU Hand Crops** and **4-Frame Hand Sampling**. Automatic selects 1, 2, 4, 8 or 16 spatial frames; Low Memory or disabling batching uses one. Four-frame hand sampling interpolates intermediate hand features: faster with less VRAM, but finger accuracy, body/wrist motion and contacts can change. Off uses every hand frame. Used only with Fast SAM, on Reconstruct 3D. Tooltips and the [FlowHMR guide](models/FLOWHMR.md#controls) explain measurements and differences. Query size, hand interval, batch selection and OOM retries appear in Console and CMD. |
+| **FlowHMR → Body Model / Camera Model** | Defaults to SMPL-H and VGGT-Omega. See [commercial motion settings](../README.md#flowhmr-motion-for-commercial-projects) for SOMA-X and VGGT-1B-Commercial. Run **Reconstruct 3D** to generate new motion. |
 | **FlowHMR → HaMeR Finger Refinement** | Default off. Aims to improve finger tracking accuracy with every-frame HaMeR inference using ExMR crops and Gaussian rotation smoothing, preserving FlowHMR body/wrists/trajectory. Enables and locks Fast SAM and 4-Frame Hand Sampling while on. Slower and may still jitter; this is not ExMR learned HandMR inference. Prepare shared HaMeR/MANO files in Model Manager. Uses the existing ExMR runtime from install.cmd. Reconstruct 3D after changing it. |
 | **FlowHMR → Camera / Sampling** | Start with Moving / Unknown - Auto for moving or uncertain cameras. Static Camera skips camera estimation for locked footage. Explicit frame intervals control camera analysis only; denser sampling uses more memory. |
-| **FlowHMR / MAMMA → VGGT-Ω OPT** | On by default. Reduces VGGT camera VRAM with BF16 and PyTorch SDPA on compatible GPUs. Switch it off for standard VGGT inference. Applies on Reconstruct 3D and works with Low Memory. Static Camera and Manual Camera Data skip VGGT. [Measured VRAM](PERFORMANCE.md#vggt-camera-memory-with-opt) |
+| **FlowHMR / MAMMA → VGGT-Ω OPT** | On by default for VGGT-Omega. Reduces VGGT camera VRAM with BF16 and PyTorch SDPA on compatible GPUs. Switch it off for standard VGGT inference. Applies on Reconstruct 3D and works with Low Memory. Static Camera and Manual Camera Data skip VGGT. [Measured VRAM](PERFORMANCE.md#vggt-camera-memory-with-opt) |
 | **GVHMR → HTD Refine** | Improve body-motion consistency over time. Runs before FootMR when both are enabled. |
 | **GVHMR → FootMR** | Refine ankle angles from foot observations. Separate from foot contact locking. |
 | **GVHMR → HandFlow** | Add finger tracking while preserving the selected body and wrist motion. Requires additional weights and MANO. |
@@ -1783,7 +1786,7 @@ orientation. For a portable Blender project, enable **Export saved camera
 tracking** and **Refine Camera Rotation** in the export dialog to include the
 refined orientation. Camera centers, the saved camera track, source poses,
 contact correction and FBX/BVH animation retain their original values. With the option
-off, FlowHMR retains its saved VGGT-Omega tracking and ExMR its saved SimpleVO
+off, FlowHMR retains its saved VGGT tracking and ExMR its saved SimpleVO
 tracking without this additional operation. Failures keep the original camera
 and display a notice.
 

@@ -30,17 +30,17 @@ def run(request,emit=lambda *a,**k:None):
         for i,row in enumerate(rows):
             profile=row.get('bvh_profile','generic')
             if profile not in ('generic','biped'):raise ValueError('Unsupported BVH export profile')
-            project=Path(row['project']);source=selected_export(project,row['kind']);target=Path(row['target'])
+            project=Path(row['project']);source=Path(row['source']) if row.get('flow_soma') else selected_export(project,row['kind']);target=Path(row['target'])
             if is_first_person_take(project):raise ValueError('Export the ViDiHand2 first-person skeleton as FBX.')
             if target.suffix.lower()!='.bvh':raise ValueError('Choose a BVH destination')
             if source is None or source.resolve()!=Path(row['source']).resolve():raise ValueError('Selected target motion changed. Export again.')
             if source.resolve() in destinations:raise ValueError('An export destination overlaps a committed source file.')
             temporary=target.with_name('.'+target.name+'.rgbmocap-'+request.stem+'.partial')
-            if is_project(project):
+            if row.get('flow_soma') or is_project(project):
                 from .gemx_skeleton_export import write as write_soma
 
                 def progress(done,total):
-                    emit('progress',stage='copy_bvh',current=i*total+done,total=len(rows)*total,message='Export SOMA BVH')
+                    emit('progress',stage='copy_bvh',current=i*total+done,total=len(rows)*total,message='Export BVH')
 
                 staged.append((temporary,target))
                 native_checks.append(write_soma(temporary,row,source,destinations,'bvh',progress))

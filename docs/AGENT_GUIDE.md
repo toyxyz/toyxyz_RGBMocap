@@ -92,7 +92,7 @@ Keep warm generator measurements separate from fresh feature jobs and the
 additional HaMeR child pass. HaMeR is an optional finger-accuracy refinement,
 not a guarantee of better results for every video.
 
-FlowHMR moving-camera estimation and automatic MAMMA calibration expose
+FlowHMR with VGGT-Omega and automatic MAMMA calibration expose
 **VGGT-Ω OPT**, on by default. `mocap/vggt_camera_opt.py` uses BF16 and PyTorch
 SDPA with the same checkpoint and input samples. Keep the standard path
 available for an explicit opt-out and GPUs without native CUDA BF16. Camera
@@ -175,7 +175,7 @@ input. Do not replace the YAML or invalidate motion to add this metadata.
 | Model | Practical use | Hands / options |
 | --- | --- | --- |
 | ExMR | Default; generally fast, good quality in the project's subjective tests. SMPL-X. | Fingers included; static/moving camera and smoothing options. |
-| FlowHMR | Slower; best overall quality in those tests, not a universal ranking. SMPL-H. | Fingers included; Fast SAM and camera/sampling choices. Moving camera needs VGGT-Omega. |
+| FlowHMR | SMPL-H by default or experimental SOMA-X. | Fingers included. Moving camera uses VGGT-Omega or VGGT-1B-Commercial. See [commercial motion outputs](#flowhmr-commercial-motion-outputs). |
 | GVHMR | Lower overall quality in those tests but sometimes better for unusual poses such as backflips. SMPL-X. | Fingers via optional HandFlow. HTD refines body motion; FootMR refines ankles. Both are separate from contact correction. |
 | MAMMA | Optional multi-view SMPL-X capture from two or more synchronized fixed cameras, without a fixed camera-count maximum. Practical capacity depends on RAM/VRAM. Not part of the single-video quality ranking. | Fingers included; separate setup and locked-head body assets. VGGT-Omega + GeoCalib or compatible manual calibration. |
 | PromptHMR | Multiple people reconstructed jointly from one video; can improve relative placement and interactions. Overall motion quality was lower than ExMR in our subjective tests. Fixed/moving-camera Windows paths, up to eight people; placement can still be wrong. | No finger tracking; fixed neutral fingers. Setup_PromptHMR.cmd; People defaults to 2, Interaction Prompt on. |
@@ -186,6 +186,41 @@ Start with the [model guide index](models/README.md), then [ExMR](models/EXMR.md
 The [Motion FPS](USER_GUIDE.md#motion-fps) selector defaults to the legacy 30 fps grid. Original FPS validates decoded presentation timestamps, records the exact CFR numerator and denominator, and prepares an independent result for each model and trim. Preserve both workspace result pointers when saving a copy. Keep the 30 fps inference and RIFE paths compatible with existing projects. Test high-FPS live delivery separately from the offline bake, which preserves every sample.
 
 Use **Model Manager** for the selected model and add-ons. Automatic download may fail, especially on Google Drive. Gated models require the user to register, accept upstream terms and obtain files; use **Manual Download...** and **Import...**. Do not handle provider passwords or redistribute licensed weights. Imports validate files; several model receipts tie validity to file size, timestamp and expected hash. If a copied file is not marked ready, import it again rather than assuming it is missing or editing receipts.
+
+### FlowHMR commercial motion outputs
+
+When the deliverable is animation data for a commercial project, follow the
+[README settings table](../README.md#flowhmr-motion-for-commercial-projects)
+and [FlowHMR model guide](models/FLOWHMR.md#commercial-motion-outputs).
+The [FlowHMR model card](https://huggingface.co/fafsaf1/flowhmr-0.46B#license)
+allows commercial use of generated motion. Its non-commercial restrictions on
+pretrained weights still apply. Do not promise that paid inference, a hosted
+service, model redistribution or every third-party asset is covered.
+
+1. Select **FlowHMR**, then **Body Model > SOMA-X (Experimental)**. Leave **HaMeR Finger
+   Refinement** off to avoid adding the ExMR hand pass and MANO. Keep the
+   existing SMPL-H and VGGT-Omega defaults available for other workflows.
+2. For moving or uncertain footage use **Moving / Unknown - Auto** and
+   **Camera Model > VGGT-1B-Commercial**. For a locked shot without zoom use
+   **Static Camera**. It bypasses both camera models. **VGGT-Ω OPT** only
+   changes Omega inference. Never substitute Omega when Commercial is missing.
+3. Check **Model Manager** for the selected combination. Respect gated downloads.
+   See `mocap/flow_soma/assets.py` for required assets and calibration hashes.
+   The SOMA-X reconstruction worker in `tools/flow_soma_static.py` guards against
+   loading SMPL and GVHMR modules. Preserve that isolation and the separate
+   SMPL-H results. The two bodies can coexist in one project.
+4. Verify each existing take before reusing it. In the take's `flow_soma/current.json`,
+   follow the `source` ID to `flow_soma/<source>/source/receipt.json`.
+   Check `body_model = soma_x`, `hamer = false` and `camera = vggt_commercial`
+   or `static`. Static can retain an unused camera selection in the UI.
+   Use `mocap.flow_soma.session.saved` and `resolve` to validate the saved
+   generation. `settings.json` stores preferences and cannot verify provenance.
+5. If the receipt is missing, stale or inconsistent, preserve the original take
+   and flag it as unverified. To generate a replacement, confirm the intended
+   settings and run **Reconstruct 3D** on a copy. **Apply Correction** and
+   **Prepare Preview** cannot change the source models. Review the selected
+   result before **File > Export...**. For automation, pass `--body-model soma_x`
+   explicitly on [CLI commands](CLI.md#flowhmr-body-and-camera-models) that select a take.
 
 ### Installation routes
 
@@ -657,7 +692,7 @@ unlimited option.
 FlowHMR and ExMR use the sequence of body observations to estimate root
 velocity. A visible gait on a moving belt can produce forward travel even
 when the performer remains in roughly the same place in the camera view.
-FlowHMR's **Static Camera** mode skips VGGT-Omega and continues to infer root
+FlowHMR's **Static Camera** mode skips both VGGT models and continues to infer root
 motion. Preserve that behavior when changing camera inputs or contact correction.
 
 The walking-pad and sprint examples were verified with FlowHMR. The original
@@ -814,7 +849,7 @@ and reject overlong bone identities rather than truncating them.
 ### Saved camera display and source export implementation
 
 `mocap/camera_tracks.py` adapts committed camera receipts without inference or
-body-based camera refitting. Single-person FlowHMR may have no
+body-based camera refitting. Single-person SMPL-H FlowHMR may have no
 `scene_camera.json`; use its validated `flow_world.json` basis/height and native
 `flow_camera.npz` without creating a scene receipt or fitting the corrected pose. Moving FlowHMR
 uses one shared median of valid original-pixel VGGT intrinsics for SAM feature
@@ -1115,7 +1150,7 @@ lists the proposed values and updates local settings only after **OK**.
 `project_workspace_ui.DEFAULT_SETTINGS` maps the stored keys to the editor controls
 and display labels. Starting options include GVHMR add-ons, FlowHMR and ExMR
 options and camera rotation refinement, PromptHMR camera and interaction,
-VGGT-Ω OPT for FlowHMR and MAMMA, correction mode/preset/locks, Track Face and its options and
+VGGT-Ω OPT for FlowHMR with Omega and MAMMA, correction mode/preset/locks, Track Face and its options and
 Resource Mode. MainWindow startup and new single- or multi-camera inputs apply
 these preferences after the built-in resets. An explicit reset restores **Automatic** for the next clip alongside the
 other built-in values. Resource Mode stays local and is passed to workers as

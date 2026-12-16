@@ -193,4 +193,5 @@ def main(folder):
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / job['target']), check_existing=False)
 
 
-main(Path(sys.argv[sys.argv.index('--') + 1]))
+if __name__ == '__main__':
+    main(Path(sys.argv[sys.argv.index('--') + 1]))

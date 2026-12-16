@@ -42,7 +42,7 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
             mannequin = mannequin_profiles[row['ue5_target']] if profile_names[i] == 'ue5_mannequin' else None
             skin = skin_for(row['ue5_target']) if mannequin is not None and row.get('ue5_include_mesh', False) else None
             project=Path(row['project']);kind=row['kind'];target=Path(row['target'])
-            source=selected_export(project,kind)
+            source=Path(row['source']) if row.get('flow_soma') else selected_export(project,kind)
             if source is None or source.resolve()!=Path(row['source']).resolve():
                 raise ValueError('Selected target motion changed. Prepare Preview and export again.')
             if target.suffix.lower()!='.fbx':raise ValueError('Choose an FBX destination')
@@ -88,11 +88,11 @@ def run(request, emit=lambda *a, **k:None, *, align_floor=True):
                     output=work/'compatible.fbx'
                 else:
                     temporary=output=work/'mannequin.fbx'
-            if is_project(project):
+            if row.get('flow_soma') or is_project(project):
                 from .gemx_skeleton_export import write as write_soma
 
                 def progress(done,total):
-                    emit('progress',stage='save_fbx',current=i*total+done,total=len(rows)*total,message='Export SOMA FBX')
+                    emit('progress',stage='save_fbx',current=i*total+done,total=len(rows)*total,message='Export FBX')
 
                 staged.append((output,target,work))
                 native_checks.append(write_soma(temporary,row,source,destinations,'fbx',progress,ue5_target=mannequin,ue5_skin=skin,emit=emit))

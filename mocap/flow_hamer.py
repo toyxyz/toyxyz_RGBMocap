@@ -50,10 +50,14 @@ def load_hands(project,n):
 
 
 def refine(project,output,emit):
-    import torch,numpy as np
+    return apply_hands(output, predict_hands(project,output['rot6d'].shape[1],emit),emit)
+
+
+def predict_hands(project,n,emit):
+    import torch
     from .model_session import current
     from .result_artifacts import file_stat
-    project=Path(project);n=output['rot6d'].shape[1];identity=hand_identity(project)
+    project=Path(project);identity=hand_identity(project)
     receipt=project/'flow_hamer_receipt.json';payload=project/'flow_hamer_hands.npz';cached=False
     try:
         value=json.loads(receipt.read_text(encoding='utf-8'))
@@ -85,6 +89,13 @@ def refine(project,output,emit):
                 child.kill();child.wait();raise
         if hand_identity(project)!=identity:raise RuntimeError('HaMeR inputs changed during inference. Reconstruct 3D again.')
     r,valid=load_hands(project,n)
+    return r,valid,cached
+
+
+def apply_hands(output,hands,emit):
+    import torch,numpy as np
+    r,valid,cached=hands
+    n=output['rot6d'].shape[1]
     result=dict(output);result['rot6d']=output['rot6d'].clone()
     for side,offset in enumerate((22,37)):
         pose=torch.from_numpy(r[:,side,:,:,:2].reshape(n,15,6).astype(np.float32))

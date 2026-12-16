@@ -45,31 +45,24 @@ class Take:
         self.check_selection()
 
 
-def prepare_take(take, bundle, emit, camera_cache, videos, *, index=None, first=0, prepend=False):
-    from .fbx_export import run as export_fbx
-    from .camera_tracks import load, at
+def prepare_camera(cameras, row, project, inputs, start, frames, fps, emit, camera_cache):
+    from .camera_tracks import at
     from .camera_background_worker import refined, current
-    from .storage import sha256
-    from .video import probe
 
-    row, work = take.row, bundle.work
-    name_suffix = '' if index is None else f'-{index:04d}'
-    group = take.scene['root'] if take.scene else None
-    cameras = load(take.project, group)
     animate = row.get('animate_camera', True)
     if row.get('background_refine', False) and animate:
-        cameras = refined(cameras, take.project, lambda: False,
+        cameras = refined(cameras, project, lambda: False,
                           lambda done, total: emit('progress', stage='save_blend', current=done, total=total,
                                                    message='Refining camera rotation'), camera_cache)
     for item in camera_cache.values():
         if not current(item['sources']):
             raise ValueError('Background camera inputs changed during export')
         for path, _ in item['sources']:
-            take.inputs.track(path)
+            inputs.track(path)
     if not current(list(cameras['camera_sources'].items())):
         raise ValueError('Camera sources changed during export')
     for path in cameras['camera_sources']:
-        take.inputs.track(path)
+        inputs.track(path)
 
     camera = cameras['cameras'][0]
     if abs(camera['K'][0, 1]) > 1e-6:
@@ -77,13 +70,28 @@ def prepare_take(take, bundle, emit, camera_cache, videos, *, index=None, first=
     scale = float(row.get('camera_translation_scale', 1.))
     if not np.isfinite(scale) or not 0 <= scale <= 100:
         raise ValueError('Invalid camera movement scale')
-    times = take.start + np.arange(take.frames) / take.fps
+    times = start + np.arange(frames) / fps
     track = [at(camera, time, scale if animate else 0.) for time in times]
     if any(matrix is None for matrix in track):
         raise ValueError('Saved camera does not cover the selected motion')
     track = np.asarray(track)
     if not animate:
         track[:] = track[0]
+    return cameras, camera, track, animate, scale
+
+
+def prepare_take(take, bundle, emit, camera_cache, videos, *, index=None, first=0, prepend=False):
+    from .fbx_export import run as export_fbx
+    from .camera_tracks import load
+    from .storage import sha256
+    from .video import probe
+
+    row, work = take.row, bundle.work
+    name_suffix = '' if index is None else f'-{index:04d}'
+    group = take.scene['root'] if take.scene else None
+    cameras = load(take.project, group)
+    cameras, camera, track, animate, scale = prepare_camera(
+        cameras, row, take.project, take.inputs, take.start, take.frames, take.fps, emit, camera_cache)
 
     video = take.inputs.track(take.project / 'input.mp4')
     media = probe(video)
@@ -184,11 +192,15 @@ def run(request, emit=lambda *a, **k: None):
             raise ValueError('Invalid Blender export request')
         if combined and any(row['target'] != payload['target'] for row in rows):
             raise ValueError('One Blender file requires a single export destination.')
-        if any(is_project(row['project']) for row in rows):
-            if len(rows) != 1:
-                raise ValueError('Export one native SOMA result at a time.')
-            from .gemx_blend import run as native_export
-            return native_export(rows[0], request, emit)
+        if any(row.get('flow_soma') or is_project(row['project']) for row in rows):
+            from .gemx_blend import run, run_many
+            if len(rows) == 1:
+                return run(rows[0], request, emit)
+            if not all(row.get('flow_soma') for row in rows):
+                raise ValueError('Select only FlowHMR SOMA-X takes for native batch export.')
+            if combined:
+                return run_many(rows, request, emit)
+            return sum(run(row, request, emit) for row in rows)
         if combined and len(rows) > 1:
             take_checks = [Take(row) for row in rows]
             bundle = Bundle(payload['target'], request)

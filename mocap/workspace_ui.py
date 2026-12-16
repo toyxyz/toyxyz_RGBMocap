@@ -562,6 +562,7 @@ def build_workspace(w):
     flow_settings.setSpacing(10)
     flow_settings.setAlignment(Qt.AlignTop)
     flow_camera = group('FlowHMR Settings', flow_settings)
+    w.build_flow_body(flow_camera)
     w.fast_sam = QCheckBox('Fast SAM')
     w.fast_sam.setChecked(True)
     w.fast_sam.setToolTip(tooltip_text('Speed up image processing with the same model files. Small differences in motion and automatic contacts are possible. Applies next time you run Reconstruct 3D.'))

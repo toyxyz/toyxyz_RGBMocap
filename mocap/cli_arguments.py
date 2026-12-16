@@ -46,6 +46,7 @@ def option_parsers(commands, models, take_flags):
         item = actions.add_parser(action)
         project_arg(item)
         if action == 'track':
+            item.add_argument('--body-model', choices=('smplh', 'soma_x'))
             item.add_argument('--person', type=int, action='append')
             for option in ('--sensitive-detection', '--jaw-from-lips', '--steady-blinks'):
                 item.add_argument(option, action=BooleanOptionalAction)

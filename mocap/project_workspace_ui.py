@@ -25,6 +25,8 @@ DEFAULT_SETTINGS = {
         'handflow': ('handflow_refine', None),
     }),
     'flow_options': ('FlowHMR', {
+        'body_model': ('flow_body', 'Body Model'),
+        'camera_model': ('flow_camera_model', 'Camera Model'),
         'camera_interval': ('flow_sampling', 'Camera / Sampling'),
         'vggt_opt': ('flow_vggt_opt', None),
         'fast_sam': ('fast_sam', None),
@@ -67,7 +69,7 @@ DEFAULT_SETTINGS = {
 PROJECT_DEFAULT_GROUPS = ('flow_options', 'exmr_options', 'prompthmr_options', 'mamma_options', 'gemx_options', 'correction')
 DEFAULT_RESOURCE_MODE = 'auto'
 GVHMR_DEFAULTS = dict(htd=True, footmr=True, handflow=True)
-FLOW_DEFAULTS = dict(camera_interval=0, vggt_opt=DEFAULT_ENABLED, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
+FLOW_DEFAULTS = dict(body_model='smplh', camera_model='vggt_omega', camera_interval=0, vggt_opt=DEFAULT_ENABLED, fast_sam=True, sam_batch4=True, sam_gpu_crop=True,
                      sam_hand_stride4=True, hamer=False)
 
 
@@ -117,7 +119,8 @@ class DefaultSettingsDialog(QDialog):
 
 class ModelWorkspace:
     def selected_flow_options(self):
-        return dict(camera_interval=self.flow_sampling.currentData(), vggt_opt=self.flow_vggt_opt.isChecked(),
+        return dict(body_model=self.flow_body.currentData(), camera_model=self.flow_camera_model.currentData(),
+                    camera_interval=self.flow_sampling.currentData(), vggt_opt=self.flow_vggt_opt.isChecked(),
                     fast_sam=self.fast_sam.isChecked(),
                     sam_batch4=self.flow_batch4.isChecked(), sam_gpu_crop=self.flow_gpu_crop.isChecked(),
                     sam_hand_stride4=self.flow_hand_stride4.isChecked(),hamer=self.flow_hamer.isChecked())
@@ -146,6 +149,7 @@ class ModelWorkspace:
 
     def restore_workflow_options(self, settings):
         flow = {**FLOW_DEFAULTS, **settings.get('flow_options', {})}
+        self.restore_flow_models(flow)
         self.flow_hamer.setChecked(False)
         self.flow_sampling.setCurrentIndex(max(0, self.flow_sampling.findData(flow['camera_interval'])))
         self.flow_vggt_opt.setChecked(vggt_opt_enabled(flow))
@@ -327,10 +331,13 @@ class ModelWorkspace:
         if root is None:return
         if self.project is not None:
             state=manifest(self.project)
-            state.setdefault('pipeline',{})['result']=self.active_result
-            settings=self.workspace_settings()
-            for key in ('correction','flow_options','exmr_options','prompthmr_options'):state[key]=settings[key]
-            atomic_json(self.project/'project.json',state)
+            if self._selected_tool == 'flowhmr' and self.flow_body.currentData() == 'soma_x':
+                self.remember_flow_models()
+            else:
+                state.setdefault('pipeline',{})['result']=self.active_result
+                settings=self.workspace_settings()
+                for key in ('correction','flow_options','exmr_options','prompthmr_options'):state[key]=settings[key]
+                atomic_json(self.project/'project.json',state)
             saved=workspace.set_active(root,state['pipeline']['model'],self.project,self.workspace_view())
             model=state['pipeline']['model']
         else:

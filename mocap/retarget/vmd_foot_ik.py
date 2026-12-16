@@ -20,7 +20,7 @@ class IkTarget:
     converter: object
 
     def position(self):
-        return self.effector.matrix @ self.bind_basis.translation
+        return self.effector.matrix.translation.copy()
 
     def local_basis(self, pose):
         control = self.control
@@ -35,7 +35,11 @@ class IkTarget:
     def follow_effector(self):
         # Use the rest-axis offset so the controller's child toe goal swings
         # with the FK foot, including on rigs with differently rolled bones.
-        return self.local_basis(self.effector.matrix @ self.bind_basis)
+        frame = self.effector.matrix @ self.bind_basis
+        # The constraint targets the control origin. A bind translation here
+        # displaces the ankle on rigs with an offset foot controller.
+        frame.translation = self.position()
+        return self.local_basis(frame)
 
 
 @dataclass
@@ -312,7 +316,10 @@ def add_foot_ik(path, rest, scale, count):
             knee_keys[:] = knee_keys[:1]
             knee_keys[0].location = (0., 0., 0.)
             knee_keys[0].rotation = (0., 0., 0., 1.)
-            write_targets(motion, leg.toe, [(0., 0., 0.)])
+            if any(sum(v*v for v in offset) > 1.e-10 for offset in toe_track):
+                write_targets(motion, leg.toe, toe_track)
+            else:
+                write_targets(motion, leg.toe, [(0., 0., 0.)])
         use_toe = reference is not None or toe_matches
         results.append(f'{leg.name} {count}/{count}' + (' with toe IK' if use_toe else ''))
         if reference is None and warnings:

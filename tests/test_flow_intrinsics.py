@@ -15,6 +15,15 @@ class FlowIntrinsicsTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        # Cache identity reads file size and timestamps, without loading any weights.
+        from mocap import models
+        directory = patch.object(models, 'MODELS', self.root / 'models')
+        directory.start()
+        self.addCleanup(directory.stop)
+        for key in (*models.STAGE_REQUIREMENTS['flow_features'], 'flow_vggt', 'flow_vggt_commercial'):
+            path = models.BY_KEY[key].path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
         self.state = {
             'frames': 4, 'fps': 30, 'width': 1920, 'height': 1080,
             'flow_options': {'camera_interval': 0},
@@ -95,6 +104,17 @@ class FlowIntrinsicsTests(unittest.TestCase):
         self.state['flow_options']['vggt_opt'] = False
         self.manifest(self.root, self.state)
         self.assertEqual(static, flow_backend.identity(self.root, 'flow_camera'))
+
+    def test_commercial_camera_cache_uses_only_selected_checkpoint(self):
+        (self.root / 'input.mp4').touch()
+        omega = flow_backend.identity(self.root, 'flow_camera')
+        self.state['flow_options']['camera_model'] = 'vggt_commercial'
+        self.manifest(self.root, self.state)
+        commercial = flow_backend.identity(self.root, 'flow_camera')
+        self.assertEqual(set(omega['models']), {'flow_vggt'})
+        self.assertEqual(set(commercial['models']), {'flow_vggt_commercial'})
+        self.assertEqual(commercial['camera_model'], 'vggt_commercial')
+        self.assertNotEqual(omega, commercial)
 
     def test_missing_or_incomplete_moving_camera(self):
         with self.assertRaisesRegex(ValueError, 'Run camera estimation again'):

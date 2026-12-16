@@ -86,6 +86,8 @@ def face_command(args, report):
         if not ids or not set(ids) <= available:
             raise ValueError('Choose a saved person ID from project inspect.')
         flags = ['--project', str(root)]
+        if getattr(args, 'body_model', None):
+            flags += ['--body-model', args.body_model]
         for ident in ids:
             flags += ['--person', str(ident)]
         from .face_data import FACE_OPTIONS, saved_options
@@ -151,8 +153,8 @@ def batch(args, report):
     argument_parser = parser()
     queue = []
     for index, argv in enumerate(jobs, 1):
-        if not isinstance(argv,list) or not argv or argv[0] not in ('reconstruct','correct','export') or not all(isinstance(v,str) for v in argv):
-            raise ValueError(f'Batch job {index} must contain arguments for reconstruct, correct or export.')
+        if not isinstance(argv,list) or not argv or argv[0] not in ('reconstruct','correct','export','prepare-preview') or not all(isinstance(v,str) for v in argv):
+            raise ValueError(f'Batch job {index} must contain arguments for reconstruct, correct, prepare-preview or export.')
         try:
             job = argument_parser.parse_args(argv)
         except SystemExit as error:
@@ -219,17 +221,28 @@ def contacts(args, report):
     _, path, _ = rows[0]
     base = base_result(selected_kind(path, args.result))
     state = manifest(path)
-    if not result_is_current(path, base):
+    from .flow_soma import cli as soma
+    native = soma.native(args)
+    if not native and not result_is_current(path, base):
         raise ValueError('Reconstruct the base motion before editing contacts.')
-    if args.model == 'gemx':
+    edit_path = path
+    if native:
+        info = soma.session.saved(path)
+        if not info:
+            raise ValueError('Reconstruct SOMA-X first.')
+        edit_path, folder, pair = soma.session.resolve(path, info)
+        receipt = soma.session.context(pair)
+    elif args.model == 'gemx':
         from .gemx_correct import context
         receipt = context(path, state)
     else:
         names = dict.fromkeys((RESULTS[base][0], 'hmr4d_results.pt'))
         receipt = dict(frames=state['frames'], fps=state['fps'], sources={name:file_stat(path/name) for name in names})
-    ranges, body, revision, warning = read_contact_edits(path, base, receipt)
+    ranges, body, revision, warning = read_contact_edits(edit_path, base, receipt)
     if args.action == 'list':
-        if args.model == 'gemx':
+        if native:
+            track = soma.session.track(edit_path, pair, soma.session.read(folder/'correction.json'), info['revision'])
+        elif args.model == 'gemx':
             from .gemx_correct import contact_track, selected
             selection = selected(path, ignore_contacts=True, ignore_options=True)
             track = contact_track(path, selection[1], state) if selection else None
@@ -268,7 +281,7 @@ def contacts(args, report):
                 hint = ' For the frames of a correction option, add ' + ' or '.join(
                     f'--track {track.command}' for track in OPTION_TRACKS) + '.'
                 raise ValueError('Use two or four arrays of zero-based [start,end) ranges.' + (hint if one_track else ''))
-    record = save_edit(path, base, ranges, receipt, body=body)
+    record = save_edit(edit_path, base, ranges, receipt, body=body)
     return {'project': str(path), 'revision': record['revision'], 'apply_correction': True}
 
 
@@ -278,6 +291,9 @@ def prepare_preview(args, report):
     from .motion_tools import base_result, result_is_current, selected_export
 
     root, group, rows = select_takes(args)
+    from .flow_soma import cli as soma
+    if soma.native(args):
+        return soma.rebuild(args, root, rows, report)
     jobs = []
     for _, path, _ in rows:
         kind = selected_kind(path, args.result)

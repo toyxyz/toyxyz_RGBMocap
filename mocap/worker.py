@@ -191,6 +191,8 @@ def main() -> int:
             if args.motion_tool=='flowhmr':
                 manifest['flow_options']={**manifest.get('flow_options',{}),'camera_interval':int(os.environ.get('RGB_MOCAP_FLOW_INTERVAL','0')),'fast_sam':os.environ.get('RGB_MOCAP_FLOW_FAST_SAM','1')=='1','sam_batch4':os.environ.get('RGB_MOCAP_FLOW_BATCH4','1')=='1','sam_gpu_crop':os.environ.get('RGB_MOCAP_FLOW_GPU_CROP','1')=='1','sam_hand_stride4':os.environ.get('RGB_MOCAP_FLOW_HAND_STRIDE4','1')=='1'}
                 from .vggt_camera_opt import enabled
+                if 'RGB_MOCAP_FLOW_CAMERA_MODEL' in os.environ:
+                    manifest['flow_options']['camera_model'] = os.environ['RGB_MOCAP_FLOW_CAMERA_MODEL']
                 vggt_opt = os.environ.get('RGB_MOCAP_FLOW_VGGT_OPT')
                 manifest['flow_options']['vggt_opt'] = (enabled(manifest['flow_options']) if vggt_opt is None else vggt_opt == '1')
                 manifest['flow_options']['hamer']=os.environ.get('RGB_MOCAP_FLOW_HAMER','0')=='1'

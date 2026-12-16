@@ -123,7 +123,7 @@ def lips_open(geometry, values, valid, channels, np):
         values[i, mask, jaw] = np.maximum(values[i, mask, jaw], lips)
 
 
-def capture(project, requested, emit, *, options=None):
+def capture(project, requested, emit, *, options=None, body_model=None):
     import numpy as np
 
     from . import face_runtime
@@ -166,7 +166,11 @@ def capture(project, requested, emit, *, options=None):
     import mediapipe as mp
     cv2.setNumThreads(2)
     canonical = read_canonical(folder/'canonical.obj')
-    binding, indices, weights = surface_binding(info, canonical)
+    if body_model is None and info.get('pipeline', {}).get('model') == 'flowhmr':
+        settings = project / 'flow_soma' / 'settings.json'
+        if settings.is_file():
+            body_model = json.loads(settings.read_text(encoding='utf8')).get('body_model')
+    binding, indices, weights = surface_binding(info, canonical, body_model=body_model)
     task = mp.tasks.vision
     options = task.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(folder/'face_landmarker.task'),
@@ -253,10 +257,11 @@ def main(arguments, emit):
     parser.add_argument('--project',type=Path,required=True)
     parser.add_argument('--person',type=int,action='append',default=[])
     parser.add_argument('--face-options',type=json.loads,help='Track Face options as JSON; saved after successful capture.')
+    parser.add_argument('--body-model', choices=('smplh', 'soma_x'))
     args=parser.parse_args(arguments)
     began=monotonic()
     try:
-        count,cached=capture(args.project,set(args.person),emit,options=args.face_options)
+        count,cached=capture(args.project,set(args.person),emit,options=args.face_options,body_model=args.body_model)
         if args.face_options is not None:
             save_options(args.project.resolve(),args.face_options)
     except Exception as error:

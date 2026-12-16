@@ -8,7 +8,7 @@ CHOICES = 'character_export'
 
 
 class CharacterExportDialog(QDialog):
-    def __init__(self,kind,parent=None):
+    def __init__(self,kind,parent=None,*,flow_soma=False):
         super().__init__(parent)
         self.setWindowTitle('Export Character')
         self.setMinimumWidth(max(440,self.fontMetrics().horizontalAdvance('M')*32))
@@ -50,7 +50,9 @@ class CharacterExportDialog(QDialog):
         self.defaults_button = buttons.addButton('Defaults', QDialogButtonBox.ResetRole)
         self.defaults_button.clicked.connect(self.reset_defaults)
         self.initial_choices = control_values(self.remembered_controls())
-        choices = saved(CHOICES)
+        self.flow_soma = flow_soma
+        self.choices_key = 'flow_soma_character_export' if flow_soma else CHOICES
+        choices = saved(self.choices_key)
         self.kept_choices = apply_choices(self.remembered_controls(), choices)
         self._explicit_face_format = isinstance(choices, dict) and choices.get('face_format') in (
             'txt', 'livelink_csv', 'shape_keys', 'pmx_morphs')
@@ -60,7 +62,7 @@ class CharacterExportDialog(QDialog):
         options=self.options()
         if options['export_face'] and options['face_format']=='shape_keys' and not options['include_mesh']:
             QMessageBox.warning(self,'Export Character','Character shape keys need FBX with the character mesh.');return
-        try:remember(self.remembered_controls(),CHOICES,self.kept_choices)
+        try:remember(self.remembered_controls(),self.choices_key,self.kept_choices)
         except (OSError,ValueError) as error:
             log=getattr(self.parent(),'log',None)
             if log is not None:log.append('Cannot save export options: '+str(error))

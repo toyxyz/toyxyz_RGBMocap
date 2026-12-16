@@ -11,7 +11,7 @@ for support and setup on those branches.
 | Model | Input and body | Fingers | Detailed guide |
 | --- | --- | --- | --- |
 | ExMR | One video; SMPL-X | Included | [ExMR](EXMR.md) |
-| FlowHMR | One video; SMPL-H | Included | [FlowHMR](FLOWHMR.md) |
+| FlowHMR | One video, SMPL-H or experimental SOMA-X | Included | [FlowHMR](FLOWHMR.md) · [Commercial motion outputs](FLOWHMR.md#commercial-motion-outputs) |
 | GVHMR | One video; SMPL-X | Optional HandFlow | [GVHMR](GVHMR.md) |
 | MAMMA | Two or more synchronized fixed-camera videos; SMPL-X | Included | [MAMMA](../MAMMA.md) |
 | PromptHMR | One video; fixed or optional moving camera; jointly reconstructed people; SMPL-X | Not generated | [PromptHMR](PROMPTHMR.md) |
@@ -36,7 +36,7 @@ can refine the shared world trajectories after reconstruction.
 For manual MAMMA cameras, see the [calibration format and JSON example](../MAMMA.md#manual-cameras).
 Automatic MAMMA cameras combine VGGT-Omega placement with GeoCalib background
 vertical direction before 3D fitting; both checkpoints appear in its Model Manager.
-FlowHMR moving-camera estimation and automatic MAMMA calibration enable
+FlowHMR with VGGT-Omega and automatic MAMMA calibration enable
 **VGGT-Ω OPT** by default. Both workflows can combine OPT with Low Memory.
 [Camera VRAM comparison](../PERFORMANCE.md#vggt-camera-memory-with-opt)
 GeoCalib reuses the base Flow support overlay rather than MAMMA's separate runtime.

@@ -179,6 +179,9 @@ class SceneDataLoader(QThread):
         from .motion_tools import base_result, require_supported_project
         require_supported_project(root)
         if require_supported_project(root).key=='flowhmr':
+            if kind.startswith('soma_x/'):
+                from .flow_soma.scene import load_scene
+                return load_scene(root,kind.split('/',1)[1],cancelled)
             from .flow_scene import load_scene
             return load_scene(root,kind,cancelled)
         if psutil.virtual_memory().available<256*1024**2:

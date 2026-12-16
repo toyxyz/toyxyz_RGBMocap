@@ -58,6 +58,8 @@ from .project_workspace_ui import ModelWorkspace
 STAGES.update(mamma_prepare='Prepare Multi-view Videos',mamma_masks='MAMMA Person Masks',mamma_landmarks='MAMMA Surface Landmarks',mamma_camera='MAMMA Cameras',mamma_fit='MAMMA 3D Fit',mamma_publish='MAMMA Motion Correction and Preview')
 STAGES.update(prompthmr_prepare='Prepare PromptHMR Video',prompthmr_track='PromptHMR People and Masks',prompthmr_pose='PromptHMR Camera, Keypoints and Motion',prompthmr_world='PromptHMR Shared World and Post-optimization',prompthmr_publish='PromptHMR Motion Correction and Preview')
 from .gemx_ui import GemXWorkspace
+from .flow_soma.ui import FlowBodyWorkspace
+STAGES['flow_soma']='FlowHMR SOMA-X'
 from .first_person.workspace import FirstPersonWorkspace
 STAGES.update(flow_vidihand_camera='Estimate First-Person Camera',vidihand_track='Track Both Hands / ViDiHand2',
               vidihand_refit='Apply First-Person Camera Tilt',
@@ -259,7 +261,10 @@ class ModelsDialog(QDialog):
             widths = (280, 190, 310, 140)
         else:
             self.tool = MOTION_TOOLS[key]
-            self.models = sorted((model for model in MODELS_LIST if model.key in self.catalog[key]),
+            keys = self.catalog[key]
+            if key == 'flowhmr' and self.window.soma_active():
+                keys = set(self.window.soma_required_models())
+            self.models = sorted((model for model in MODELS_LIST if model.key in keys),
                                  key=lambda model: not bool(model.drive_id or model.download_url))
             self.add_workflow_panel(key)
             headers = ['Model', 'Used by', 'Status', 'Action']
@@ -274,6 +279,19 @@ class ModelsDialog(QDialog):
         self.refresh()
 
     def add_workflow_panel(self, key):
+        if key == 'flowhmr' and self.window.soma_active():
+            panel = QWidget()
+            row = QHBoxLayout(panel)
+            row.setContentsMargins(0, 0, 0, 0)
+            self.soma_note = QLabel()
+            self.soma_note.setWordWrap(True)
+            row.addWidget(self.soma_note, 1)
+            self.soma_import = QPushButton('Import SOMA-X Calibration...')
+            self.soma_import.clicked.connect(self.window.import_soma_calibration)
+            self.soma_import.clicked.connect(self.refresh)
+            row.addWidget(self.soma_import)
+            self.workflow_panel.addWidget(panel)
+            return
         if key in ('mamma', 'prompthmr'):
             if key == 'mamma':
                 from .mamma_manager import runtime_panel
@@ -420,11 +438,20 @@ class ModelsDialog(QDialog):
             self.refresh_inventory()
             self._row_state = (self.window.busy, id(self.window.process), self.removal_idle())
             return
+        if self.tool.key == 'flowhmr' and self.window.soma_active():
+            from .flow_soma.assets import calibration_issue, INSTALLED
+            issue = calibration_issue()
+            self.soma_note.setText('FlowHMR / SOMA-X · Files for the selected camera and clip. '
+                                   + (issue or 'Calibration verified.'))
+            self.soma_import.setVisible(bool(issue) and not INSTALLED.exists())
+            self.soma_import.setEnabled(not self.window.busy)
         self.table.setRowCount(len(self.models))
         self.removable = set()
         from .models import BY_KEY
         for i, model in enumerate(self.models):
             name = model.name + (" (Optional: HTD / 2D)" if self.tool.key == "gvhmr" and model.key == "pva" else "")
+            if self.tool.key == 'flowhmr' and self.window.soma_active():
+                name = name.removesuffix(' (Optional)')
             if self.tool.key == "vidihand2" and model.key == "flow_vggt":
                 name += " (Automatic / Moving)"
             available = ready(model)
@@ -555,6 +582,8 @@ class ModelsDialog(QDialog):
         if self.inventory_tab:
             return []
         excluded = {'sam31_people', 'rife49', *MOSE3_KEYS}
+        if self.tool.key == 'flowhmr' and not self.window.soma_active():
+            excluded.update(('gemx_soma_neutral','gemx_soma_rig'))
         if self.tool.key == 'flowhmr' and not self.window.flow_hamer.isChecked():
             excluded.update(MODEL_KEYS)
         return [model for model in self.models if model.key not in excluded
@@ -605,7 +634,7 @@ from .preview_export_ui import PreviewExportWorkspace
 from .object_tracking_ui import ObjectWorkspace
 
 
-class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,ObjectWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
+class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,ObjectWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
     def __init__(self, video: Path | None = None):
         super().__init__()
         self.setWindowTitle("RGB MoCap | Motion Workspace")
@@ -739,6 +768,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             required = set(required_keys(self.prompthmr_options()))
         if tool.key=='vidihand2' and self.first_person_camera.currentData()=='automatic':
             required.update(STAGE_REQUIREMENTS['flow_camera'])
+        if self.soma_active():
+            required = set(self.soma_required_models())
+        elif tool.key == 'flowhmr' and self.flow_sampling.currentData() != -1:
+            required.discard('flow_vggt')
+            required.add('flow_vggt_commercial' if self.flow_camera_model.currentData() == 'vggt_commercial' else 'flow_vggt')
         unavailable = [BY_KEY[key] for key in sorted(required) if not ready(BY_KEY[key])]
         count = len(required) - len(unavailable)
         scope = "managed files" if tool.key == "vidihand2" else "required files"
@@ -818,12 +852,16 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.sync_gemx_controls()
         self.sync_first_person_controls()
         if hasattr(self,'camera_tools'):self.camera_tools.sync()
+        self.sync_flow_models()
 
     def sync_correction_floor_preview(self):
         self.motion_view.correction_floor_applicable=self.correction_mode.currentData()=='flat'
         enabled=self.motion_correction.isChecked() and self.motion_view.correction_floor_applicable
-        pending=bool(self.project is not None and enabled and
-                     not result_is_current(self.project,'corrected_'+base_result(self.active_result)))
+        if self.soma_active():
+            pending = self.soma_pending()
+        else:
+            pending = bool(self.project is not None and enabled and
+                           not result_is_current(self.project,'corrected_'+base_result(self.active_result)))
         self.motion_view.set_correction_floor(self.floor_height.value() if self.project is not None else None,
             automatic=self.auto_floor.isChecked(),pending=pending,enabled=enabled)
 
@@ -907,6 +945,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         return self.current_export() is not None
 
     def current_export(self):
+        if self.soma_active():
+            try:
+                return self.soma_export_reference()[2]
+            except (ValueError, KeyError, TypeError):
+                return None
         info=self.contact_tracks.get(base_result(self.active_result))
         if self.active_result.startswith('corrected_') and (self.contact_saving or (info and info.get('unsaved'))):return None
         # selected_export checks source, correction and target receipts itself.
@@ -921,6 +964,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if hasattr(self,'camera_tools'):self.camera_tools.canvas.update()
 
     def preview_preparation_available(self):
+        if self.soma_active():return False
         if self.model_choice.currentData() in ('gemx','vidihand2'):return False
         if self.project is None or self.busy or self.contact_saving:return False
         if not (self.project/RESULTS[base_result(self.active_result)][0]).is_file():return False
@@ -933,6 +977,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                 and result_is_current(self.project,self.active_result))
 
     def prepare_target_preview(self, *, projects=None):
+        if self.soma_active():return False
         if self.model_choice.currentData()=='gemx':return False
         if self.project is None or self.busy or self.contact_saving:return False
         from .mixamo_data import current
@@ -963,6 +1008,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         """Select the cached preview and sync the HTD option without inference."""
         htd, foot = result_options(kind)
         self.active_result = kind
+        if self.soma_active():
+            self.remember_flow_models()
+            self.refresh_soma()
+            self.update_readiness()
+            return
         self.handflow_refine.blockSignals(True)
         self.handflow_refine.setChecked(has_handflow(kind))
         self.handflow_refine.blockSignals(False)
@@ -1175,6 +1225,16 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.motion_correction.setChecked(result.startswith('corrected_') if has_motion or saved_selection else True)
         self.motion_correction.blockSignals(False)
         self.restore_correction_options(manifest.get('correction',{}))
+        if pipeline.get('model') == 'flowhmr':
+            if self._soma_job:
+                _, request, _ = self._soma_job
+                self.restore_workflow_options(request)
+                self.restore_correction_options(request['options'])
+                blocked = self.motion_correction.blockSignals(True)
+                self.motion_correction.setChecked(request['enabled'])
+                self.motion_correction.blockSignals(blocked)
+            else:
+                self.restore_flow_session(project, camera_options)
         # Options opens with the project when one of its rows takes edits; closed otherwise, the timeline stays short.
         self.slider.options_toggle.setChecked(any(self.option_rows_enabled()))
         self.active_result = self.selected_result()
@@ -1426,7 +1486,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                 return
         if not self.ready_for_interpolation(interpolation):
             return
-        unavailable = [model for stage in stages for model in ([] if self.model_choice.currentData()=='flowhmr' and stage=='flow_camera' and self.flow_sampling.currentData()==-1 else missing('flow_export' if self.model_choice.currentData()=='flowhmr' and stage in ('correct','export') else stage))]
+        unavailable = self.missing_for_stages(stages)
         if 'sam31_people' not in stages and self.model_choice.currentData()=='flowhmr' and self.flow_hamer.isChecked():
             from .flow_hamer import MODEL_KEYS
             from .models import BY_KEY
@@ -1453,6 +1513,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.input_jobs(["track", "pva"])
 
     def run_full(self):
+        if self.flow_limit():
+            self.status.setText(self.flow_limit())
+            return
+        if self.soma_active():return self.run_soma()
         tool = MOTION_TOOLS[self.model_choice.currentData()]
         if tool.key=='mamma':return self.run_mamma()
         if tool.key=='prompthmr':return self.run_prompthmr()
@@ -1476,6 +1540,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.input_jobs(tool.stages(refine, foot,correction,handflow=hand), result=result_kind(refine, foot,correction,handflow=hand))
 
     def save_correction_options(self):
+        if self.soma_active():return self.remember_flow_models()
         if self.project is not None:
             if self.people_root is not None:
                 from .scene_floor import save_config
@@ -1537,6 +1602,10 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if self.sender() is self.floor_height and self.auto_floor.isChecked():return
         self.update_correction_description()
         self.save_correction_options()
+        if self.soma_active():
+            if self._soma:self.show_soma()
+            self.update_readiness()
+            return
         if self.sender() is self.correction_preset:
             self.request_people_scene(force=True)
             if self.preview_data is not None:self.apply_preview()
@@ -1550,6 +1619,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.update_readiness()
 
     def apply_correction(self):
+        if self.soma_active():return self.run_soma(correct=True)
         if self.project is None or self.busy or self.contact_saving:return
         info=self.contact_tracks.get(base_result(self.active_result))
         if info and info.get('unsaved'):
@@ -1588,6 +1658,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.save_foot_contacts(None)
 
     def save_foot_contacts(self,overrides,ranges=None):
+        if getattr(self, '_soma', None) is not None:return self.edit_soma(overrides)
         if self.project is None or self.busy or self.contact_saving:return
         base=base_result(self.active_result);info=self.contact_tracks.get(base)
         if info is None:return
@@ -1647,6 +1718,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
 
     def prepare_mesh(self):
         if self.project is not None and not self.busy:
+            if self.soma_active():
+                self.prepare_soma_preview()
+                return
             self.prepare_target_preview()
 
     def resource_safety_changed(self,value):
@@ -1760,7 +1834,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                     self.set_active_result(metadata.get('result_kind', 'refined'))
                 except (OSError, ValueError, KeyError) as error:
                     self.worker_completion_error(error)
-            self.queue_face_after_reconstruction()
+            if self.current_stage != 'flow_soma':self.queue_face_after_reconstruction()
         if not self.jobs or self.failed or self.cancelled:
             self.task_timer.stop()
             elapsed = (max(0., time.monotonic() - self._batch_started_at)
@@ -1785,6 +1859,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                     for path in paths:self.log.append('Exported: '+path)
                 self.update_readiness()
                 return
+            if self.current_stage=='flow_soma':return self.finish_soma()
+            self._soma_job = None
             if self.current_stage=='save_project':
                 self.finish_project_save()
                 return
@@ -1860,7 +1936,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if stage=='gemx_reconstruct':
             self._batch_request=Path(arguments[arguments.index('--request')+1])
         try:
-            if stage in ("vidihand_track","vidihand_refit"):
+            if stage == 'flow_soma':
+                command = self.soma_command()
+            elif stage in ("vidihand_track","vidihand_refit"):
                 command = self.first_person_command(self.job_project,refit=stage=="vidihand_refit")
             else:
                 command = worker_command(stage, *arguments)
@@ -1878,6 +1956,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         environment.insert("RGB_MOCAP_COMPUTE_MODE", self.compute_mode.currentData())
         environment.insert('RGB_MOCAP_RESOURCE_SAFETY','1' if self._job_resource_safety else '0')
         environment.insert('RGB_MOCAP_FLOW_INTERVAL',str(self.flow_sampling.currentData()))
+        environment.insert('RGB_MOCAP_FLOW_CAMERA_MODEL', self.flow_camera_model.currentData() or '')
         environment.insert('RGB_MOCAP_FLOW_VGGT_OPT','1' if self.flow_vggt_opt.isChecked() else '0')
         environment.insert('RGB_MOCAP_FLOW_FAST_SAM','1' if self.fast_sam.isChecked() else '0')
         environment.insert('RGB_MOCAP_FLOW_BATCH4','1' if self.flow_batch4.isChecked() else '0')
@@ -2032,6 +2111,13 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                 self.read_stdout(final=True)
             finally:
                 self.read_stderr(final=True)
+            if (code == 0 and self.current_stage == 'flow_soma' and self._people_batch
+                    and not self.cancelled and not self.failed):
+                from .flow_soma import session
+                from .people_store import root_for
+                if root_for(self.job_project) != self.people_root.resolve():
+                    raise ValueError('SOMA-X actor group changed during processing')
+                session.publish(self.job_project, self._soma_job[0])
             if code != 0 and not self.cancelled:
                 self.failed = True
                 if "failed" not in self.status.text():
@@ -2120,6 +2206,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.status.setText("Cancelled. Completed stages will be reused next time.")
 
     def refresh_results(self):
+        if self.soma_active():return self.refresh_soma()
         self.update_face_overlay()
         if self.project:
             signature = project_signature(self.project)
@@ -2130,6 +2217,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                 self.apply_preview()
 
     def clear_preview(self):
+        self.close_soma()
         self.end_object_edit(False)
         if self.motion_view.first_person_camera_edit is not None:
             self.cancel_first_person_camera_edit()
@@ -2157,7 +2245,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
 
     @batch_readiness
     def preview_ready(self, generation, result):
-        if generation != self.data_loader.generation:
+        if self.soma_active() or generation != self.data_loader.generation:
             result.close()
             return
         if result.signature != project_signature(result.project):
@@ -2345,6 +2433,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                                   take_choices=lambda: self.take_choices(validate_scene=True))
         if dialog.exec()!=QDialog.Accepted:return
         self._source_export_options=dialog.options()
+        if self.soma_active():
+            self._source_export_options['flow_soma'] = True
         if self._source_export_options['format']=='blend_scene':
             from .blend_export_ui import export_scene
             export_scene(self,dialog.checked_exports);return
@@ -2366,7 +2456,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         name, _ = QFileDialog.getSaveFileName(self, "Export", default, fmt.upper()+" (*."+fmt+")",options=QFileDialog.DontConfirmOverwrite if fmt=='blend' else QFileDialog.Option(0))
         if name:
             if not Path(name).suffix:name+='.'+fmt
-            self.submit_fbx_exports([(project,self.active_result,source,Path(name))])
+            kind = self.selected_result() if self._source_export_options.get('flow_soma') else self.active_result
+            self.submit_fbx_exports([(project,kind,source,Path(name))])
 
     def validate_source_export(self, options):
         scope=options['take_scope']
@@ -2386,7 +2477,23 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
 
     def submit_fbx_exports(self,files):
         if self.busy or not files:return
-        if any(project==self.project for project,_,_,_ in files) and self.current_export() is None:
+        native = getattr(self, '_source_export_options', {}).get('flow_soma')
+        refs = {}
+        if native:
+            from .flow_soma.jobs import export_source
+            try:
+                if not self.soma_active() or self.contact_saving:
+                    raise ValueError('Export selection changed.')
+                for p, k, src, _ in files:
+                    expected, ref = export_source(p, k)
+                    if (expected != src or self.selected_result() != k or
+                            (p == self.project and self.current_export() != src)):
+                        raise ValueError('Export selection changed. Reopen Export.')
+                    refs[p] = ref
+            except (ValueError, OSError, KeyError, TypeError) as error:
+                self.status.setText(str(error))
+                return
+        elif any(project==self.project for project,_,_,_ in files) and self.current_export() is None:
             self.status.setText('Motion changed while choosing the destination. Apply Correction or run Prepare Preview first.')
             return
         import uuid
@@ -2415,7 +2522,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
                             person_id = person['id']
                             break
                 rows.append(export_row(project, kind, source, target, self.export_person_name(project),
-                                       options, people_root=self.people_root, person_id=person_id))
+                                       options, people_root=None if native else self.people_root, person_id=person_id))
+                if native:
+                    rows[-1]['flow_soma'] = refs[project]
         except (OSError,ValueError,KeyError) as error:
             self.status.setText('Cannot export shared scene: '+str(error));return
         destinations = list(dict.fromkeys(target for _, _, _, target in files))

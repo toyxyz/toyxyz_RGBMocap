@@ -1,7 +1,9 @@
 """Bind landmark positions to the locally registered body surface."""
+from functools import lru_cache
+
 import numpy as np
 
-from .face_data import POINTS, POINT_INDEX, STABLE
+from .face_data import CONTOURS, POINTS, POINT_INDEX, STABLE
 
 
 def similarity(source, target):
@@ -23,13 +25,49 @@ def read_canonical(path):
     return result
 
 
-def surface_binding(info, canonical):
+def opening_rim(faces, segment):
+    # Boundary vertices between the inner cavity and the external skin.
+    inside = np.isin(faces, segment)
+    crossing = inside.any(axis=1) & ~inside.all(axis=1)
+    return np.unique(faces[crossing][inside[crossing]])
+
+
+def surface_binding(info, canonical, *, body_model=None):
     from .models import BY_KEY
     model = info.get('pipeline', {}).get('model')
-    if model == 'gemx':
+    if model == 'gemx' or (model == 'flowhmr' and body_model == 'soma_x'):
         name = 'soma'
         with np.load(BY_KEY['gemx_soma_neutral'].path, allow_pickle=False) as z:
             vertices, faces = z['mean']/100., z['triangles']
+            if model == 'flowhmr' and {'segment_eye_bags', 'segment_mouth_bag'} <= set(z.files):
+                rim = opening_rim(faces, z['segment_eye_bags'])
+                eyes = vertices[rim]
+                mouth = vertices[opening_rim(faces, z['segment_mouth_bag'])]
+                if len(eyes) and len(mouth):
+                    # Match eye spacing and eye-to-mouth distance independently.
+                    # Head width includes the ears and overestimates both.
+                    eye = canonical[[33, 133, 362, 263], :2]
+                    src = eye.mean(0)
+                    dst = eyes[:, :2].mean(0)
+                    sx = np.abs(eyes[:, 0]-dst[0]).mean()/np.abs(eye[:, 0]-src[0]).mean()
+                    sy = (dst[1]-mouth[:, 1].mean())/(src[1]-canonical[[13, 14], 1].mean())
+                    coords = (canonical[POINTS, :2]-src)*[sx, sy]+dst
+                    head = vertices[:, 1] >= vertices[:, 1].max()-.155*np.ptp(vertices[:, 1])
+                    indices, weights = ray_anchors(vertices, faces[head[faces].all(axis=1)], coords)
+                    # The open eyelids have no skin across the aperture. A ray
+                    # through the gap would attach to the back of the socket.
+                    for sign, contour in zip((-1, 1), CONTOURS[:2]):
+                        boundary = rim[sign*eyes[:, 0] > 0]
+                        xy = vertices[boundary, :2]
+                        center = (xy.min(0)+xy.max(0))*.5
+                        delta = xy-center
+                        loop = boundary[np.argsort(np.arctan2(delta[:, 1], delta[:, 0]))]
+                        fan = np.column_stack((np.full(len(loop)-2, loop[0]), loop[1:-1], loop[2:]))
+                        ids = [POINT_INDEX[i] for i in contour[:-1]]
+                        local = coords[ids]
+                        local = local - (local.min(0)+local.max(0))*.5 + center
+                        indices[ids], weights[ids] = ray_anchors(vertices, fan, local)
+                    return name, indices, weights
     elif model == 'flowhmr':
         name = 'smplh'
         with np.load(BY_KEY['smplh'].path, allow_pickle=False) as z:
@@ -111,13 +149,24 @@ def expression_offsets(raw, reference, canonical):
     return np.asarray(output,dtype=np.float32)
 
 
+@lru_cache(maxsize=2)
+def flow_binding(body_model):
+    from .face_runtime import cached_canonical
+    return surface_binding({'pipeline': {'model': 'flowhmr'}}, read_canonical(cached_canonical()),
+                           body_model=body_model)
+
+
 class FaceSurface:
     def __init__(self, archive, asset, native):
-        self.bary = archive.weights
-        self.used, self.lookup = np.unique(archive.indices, return_inverse=True)
-        self.lookup = self.lookup.reshape(archive.indices.shape)
         n = int(asset['vertex_count'])
-        expected = {'smplx':10475,'smplh':6890,'soma':18056}.get(archive.binding_type)
+        binding, indices, self.bary = archive.binding_type, archive.indices, archive.weights
+        # A FlowHMR face capture is shared by both body choices. Only the
+        # triangle indices and barycentric weights depend on the displayed mesh.
+        if native and (binding, n) in (('smplh', 18056), ('soma', 6890)):
+            binding, indices, self.bary = flow_binding('soma_x' if n == 18056 else 'smplh')
+        self.used, self.lookup = np.unique(indices, return_inverse=True)
+        self.lookup = self.lookup.reshape(indices.shape)
+        expected = {'smplx':10475,'smplh':6890,'soma':18056}.get(binding)
         if n != expected or self.used.min()<0 or self.used.max()>=n:
             raise ValueError('Face overlay topology does not match this surface.')
         self.native = native

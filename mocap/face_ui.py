@@ -20,6 +20,8 @@ class FaceWorkspace:
         if root is None:
             return None
         arguments = ['--project',str(root)]
+        if self.model_choice.currentData() == 'flowhmr':
+            arguments += ['--body-model', self.flow_body.currentData()]
         if self.people_state is not None:
             selected = self.checked_people()
             if not selected:

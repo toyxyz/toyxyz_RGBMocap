@@ -2,9 +2,40 @@
 
 [Original project](https://github.com/flowhmr/flowhmr) · [All model guides](README.md)
 
-FlowHMR reconstructs SMPL-H body and finger motion from one video. In this
+FlowHMR reconstructs body and finger motion from one video using SMPL-H
+(default) or SOMA-X (experimental). In this
 project's subjective tests it was slower than ExMR but gave the best overall
 motion quality. This is not a universal accuracy ranking.
+
+## Commercial motion outputs
+
+Use the [recommended settings](../../README.md#flowhmr-motion-for-commercial-projects)
+for motion data you intend to use in a commercial game or animation.
+[FlowHMR's output permission](https://huggingface.co/fafsaf1/flowhmr-0.46B#license)
+applies to motion generated under the applicable terms. The pretrained weights
+are restricted to non-commercial educational, research and nonprofit purposes.
+Confirm permission separately for commercial inference or a paid capture service.
+
+- Select **SOMA-X (Experimental)** to reconstruct a 77-bone rig without loading
+  SMPL-H body files. The [NVIDIA SOMA-X assets](https://huggingface.co/nvidia/SOMA-X)
+  use Apache 2.0. Leave **HaMeR Finger Refinement** off to use FlowHMR's own
+  fingers and avoid the separate [MANO terms](https://mano.is.tue.mpg.de/license.html).
+- For moving or uncertain footage, set **Camera / Sampling** to **Moving / Unknown - Auto**
+  and **Camera Model** to **VGGT-1B-Commercial**. Request access on
+  [Hugging Face](https://huggingface.co/facebook/VGGT-1B-Commercial). After approval,
+  download `model.safetensors` and use **Import...** on the **Scene Camera /
+  VGGT-1B-Commercial (Optional)** row in **Model Manager**. The
+  [Meta license](https://huggingface.co/facebook/VGGT-1B-Commercial/blob/main/LICENSE)
+  includes use restrictions, including a prohibition on military applications.
+- For a fixed camera without zoom, select **Static Camera**. No VGGT file is
+  required. Camera sampling does not freeze the actor's movement.
+- Run **Reconstruct 3D** with these settings. For a previously processed clip,
+  use **File > Save Project As...** first if you want to preserve the previous
+  take. Switching camera models alone leaves preview and export on saved motion.
+
+Check rights to the recording, performance, target rig and any included meshes.
+Other components, including SAM 3D Body and DINOv3, retain their own terms.
+See [third-party notices](../../THIRD_PARTY_NOTICES.md).
 
 ## Prepare files
 
@@ -17,11 +48,23 @@ C++/CUDA native-build prerequisites. Key assets are:
 | Supported FlowHMR latest checkpoint and configuration | `flowhmr/flowhmr_latest.ckpt`, `flowhmr/config.yml` |
 | Official checkpoint metadata (public automatic download) | `flowhmr/config.json` |
 | SAM 3D Body model, configuration and MHR | `flowhmr/sam/model.ckpt`, `flowhmr/sam/model_config.yaml`, `flowhmr/sam/assets/mhr_model.pt` |
-| AMASS SMPL-H neutral body, 16 shape components | `body_models/smplh/neutral/model.npz` |
-| VGGT-Omega 512, for camera estimation | `flowhmr/vggt_omega_1b_512.pt` |
+| SMPL-H only · AMASS neutral body, 16 shape components | `body_models/smplh/neutral/model.npz` |
+| SOMA-X only · SOMA-X Neutral Shape and SOMA-X Template Rig | `gemx/SOMA_neutral.npz`, `gemx/SOMA_template_rig.usda` |
+| Moving camera with VGGT-1B-Commercial | `flowhmr/vggt-commercial/model.safetensors` |
+| Moving camera with VGGT-Omega 512 | `flowhmr/vggt_omega_1b_512.pt` |
 | Optional MoSE3 object tracking checkpoint and configuration | `mose3/model.safetensors`, `mose3/config.json` |
 
-Model Manager also lists shared tracking dependencies. On the MANO/SMPL-H
+Select the body and camera before opening Model Manager. SOMA-X shares two
+assets with GEM-X and runs in the FlowHMR installation. It needs no GEM-X setup.
+Model Manager also lists shared tracking dependencies.
+
+The five conversion calibration files ship in `mocap/flow_soma/calibration/`.
+The app checks their hashes. A previously imported set in
+`models/flow_soma/calibration/` takes precedence. If verification fails, check
+that all five files belong to the same version. Preserve the existing files
+before attempting a repair. The two NVIDIA assets above are separate downloads.
+
+For **SMPL-H** only, on the MANO/SMPL-H
 provider's site, follow the manager's instructions for the **Extended SMPL+H**
 model. A SMPL-X file cannot replace it. Gated models require the provider's
 registration/access steps; use **Manual Download... > Import...** for the exact
@@ -41,14 +84,16 @@ for the SAM 3.1 prerequisite and setup steps.
 **Track Object and its FBX export are experimental and may be removed in a
 future release.** Tracking accuracy is limited, and results can be unstable.
 Objects that appear small or move quickly in the video are particularly difficult to track.
-Run **Track Object** after saving a FlowHMR reconstruction. Moving footage needs a
-reconstruction with **VGGT-Ω OPT**. You can export the tracked primitive mesh and
+Run **Track Object** after saving a FlowHMR reconstruction. For SMPL-H, moving footage needs a
+reconstruction with **VGGT-Ω OPT**. SOMA-X uses its own saved camera. You can export the tracked primitive mesh and
 its baked motion from the object's context menu.
 
 ## Controls
 
 | Control | Default for new work | Meaning |
 | --- | --- | --- |
+| **Body Model** | SMPL-H | Choose SOMA-X (Experimental) to use the 77-bone rig. Each body keeps its own motion and contact edits. |
+| **Camera Model** | VGGT-Omega | Select VGGT-1B-Commercial for the alternative moving-camera checkpoint. Static Camera disables this selector. |
 | **Fast SAM** | On | Speed up feature extraction using the same supported weights. Small numerical differences can affect motion or automatic contact timings. |
 | **Fast SAM Acceleration > Adaptive Batching** | On | Automatic selects 1, 2, 4, 8 or 16 frames from current GPU allocation headroom, free RAM and image size. Short tests of 4 to 16 frames reduced warm feature time by 16–23%; allocated VRAM rose from 3.84 to 5.43 GiB. Off and Low Memory use one frame. Small numerical differences are possible. |
 | **Fast SAM Acceleration > GPU Hand Crops** | On | Prepare hand crops on the GPU. Tests on top of 4-frame batching measured about 8–11% less feature time, with unchanged allocated VRAM at that batch size. Image interpolation differs from CPU crops, so the resulting motion can differ slightly. |
@@ -57,7 +102,7 @@ its baked motion from the object's context menu.
 | **Camera / Sampling** | Moving / Unknown - Auto | Automatically choose camera-estimation sampling when the camera moves or its behavior is uncertain. |
 | **Camera / Sampling > Static Camera** | Optional | Skip camera estimation for a fixed camera without zooming. This path does not require the VGGT weight. |
 | **Camera / Sampling > Every ... Frames** | Optional | Analyze the camera every 1, 2, 5, 10 or 30 frames. Denser camera sampling uses more memory. It does not reduce motion frame count. |
-| **VGGT-Ω OPT** | On | Reduce peak GPU memory during camera estimation with BF16 weights and PyTorch SDPA. Turn it off to use standard VGGT-Omega. Static Camera skips this stage. |
+| **VGGT-Ω OPT** | On for VGGT-Omega | Reduce peak GPU memory during camera estimation with BF16 weights and PyTorch SDPA. Turn it off to use standard VGGT-Omega. Static Camera skips this stage. |
 | **Resource Mode** | Automatic | Use the fast GPU path when memory is sufficient; otherwise offload SAM/VGGT transformer blocks to CPU. Low Memory forces offloading. This can be slower and use more RAM. |
 
 VGGT-Ω OPT keeps the same checkpoint, camera sampling and input resolution.
@@ -69,7 +114,7 @@ while keeping the chosen VGGT inference mode.
 [Camera-stage VRAM with OPT on and off](../PERFORMANCE.md#vggt-camera-memory-with-opt)
 
 Moving-camera SAM features and scene placement share one calibration built from
-the median of valid VGGT-Omega intrinsics at the original video resolution. The
+the median of valid intrinsics from the selected VGGT model at the original video resolution. The
 motion model uses relative camera rotations. The viewport and Blender camera
 can show an estimated translation path, whose monocular scale is approximate.
 Static Camera keeps the focal estimate from the image dimensions.
@@ -180,7 +225,7 @@ used another 2.13 GiB of allocated VRAM. These are one-PC observations.
 3. Prepare the required files and choose the camera option, then **Reconstruct 3D**.
 4. Review contact correction, edit timings and **Apply Correction** if needed.
    Original motion is retained; applying contact changes does not rerun FlowHMR.
-5. Use **File > Export...** (FBX, BVH or Blender) for the displayed applied motion, or
+5. Use **File > Export...** for the displayed applied motion, or
    [retarget an imported character](../USER_GUIDE.md#character-retargeting).
 
 The working clip defaults to 30 fps. [Original FPS](../USER_GUIDE.md#motion-fps)
@@ -189,8 +234,8 @@ at every working frame. **Auto** may estimate fewer frames and interpolate.
 The app supports up to **5,000 frames per take** (about 166.7 seconds at 30 fps
 or 41.7 seconds at 120 fps). Available memory may require a shorter take.
 Results are kept under the project's `flowhmr/`
-folder. **Save Project As** copies saved work; switching models keeps their
-results separate.
+folder. SOMA-X saves its generations under `flowhmr/flow_soma/`. **Save Project As**
+copies saved work. Both bodies use the same **File > Export...** command.
 
 FlowHMR estimates root travel from the sequence of body observations, including
 with **Static Camera**. See [treadmill and walking-pad motion](../USER_GUIDE.md#treadmill-and-walking-pad-motion)

@@ -129,5 +129,5 @@ def load_variant(result, n, kind, folder, geometry, adjacency, motion_summary, F
     bone_asset = geometry(rig['rest'][:, :3, 3], rig['parents'], rig['ends'], key,
                           count=JOINT_COUNT, rest_axes=rig['rest'][:, :3, :3])
     from .bone_stream import StreamRig
-    result.target_assets[kind] = {'bones': bone_asset, 'raw_asset': asset,
+    result.target_assets[kind] = {'bones': bone_asset, 'raw_asset': asset, 'parents': rig['parents'],
                                   'stream_rig': StreamRig.soma(rig)}
