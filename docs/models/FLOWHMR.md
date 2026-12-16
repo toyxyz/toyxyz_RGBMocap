@@ -229,7 +229,10 @@ used another 2.13 GiB of allocated VRAM. These are one-PC observations.
    [retarget an imported character](../USER_GUIDE.md#character-retargeting).
 
 The working clip defaults to 30 fps. [Original FPS](../USER_GUIDE.md#motion-fps)
-uses constant source rates up to 120 fps. **Every Frame** estimates the camera
+uses constant source rates up to 120 fps. FlowHMR was trained on 30 fps clips and predicts
+root movement per frame, so Original FPS keeps its 30 fps decoding: at another rate, root
+travel would scale by 30/rate and planted feet would slide. Original FPS results saved before
+this fix are reconstructed again. **Every Frame** estimates the camera
 at every working frame. **Auto** may estimate fewer frames and interpolate.
 The app supports up to **5,000 frames per take** (about 166.7 seconds at 30 fps
 or 41.7 seconds at 120 fps). Available memory may require a shorter take.
