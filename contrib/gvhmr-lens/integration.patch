@@ -1,0 +1,212 @@
+--- a/app.py
++++ b/app.py
+@@ -20,6 +20,7 @@
+     parser.add_argument("--smoke-camera-distance", type=float)
+     parser.add_argument('--smoke-render-mode',choices=['raw','box','mixamo'],default='box',help=argparse.SUPPRESS)
+     parser.add_argument('--smoke-bone-overlay',choices=['on','off'])
++    parser.add_argument('--pitch-preview',action='store_true')
+     args = parser.parse_args()
+     # Give Windows a stable app identity so the taskbar uses the app icon.
+     if sys.platform == "win32":
+@@ -30,7 +31,7 @@
+             pass
+     elif sys.platform == "darwin":
+         from mocap.macos_app import set_app_name
+-        set_app_name("RGB MoCap")
++        set_app_name("RGB MoCap Lens")
+     from PySide6.QtWidgets import QApplication
+     from PySide6.QtGui import QIcon, QSurfaceFormat
+     from PySide6.QtCore import QTimer
+@@ -55,6 +56,12 @@
+     if args.project:
+         window.load_project(args.project)
+     window.show()
++    if args.pitch_preview and args.project:
++        def trial():
++            from mocap.pitch_ui import show_pitch
++            from mocap.lens_ui import confirm
++            if confirm(window,demo=True,force=True):show_pitch(window,True)
++        QTimer.singleShot(1000,trial)
+     if args.smoke_camera_distance is not None:
+         window.motion_view.auto_fit = False
+         window.motion_view.distance = max(0.4, min(80, args.smoke_camera_distance))
+--- a/mocap/workspace_ui.py
++++ b/mocap/workspace_ui.py
+@@ -612,6 +612,15 @@
+     w.run_button.setObjectName("primary")
+     w.mesh_button = button("Prepare Preview", w.prepare_mesh, action_buttons)
+     w.mesh_button.setToolTip(tooltip_text('Prepare the 3D mesh and skeleton from the selected motion result. Available after reconstruction; does not run AI inference again.'))
++    def setup_lens(*_):
++        from .lens_ui import confirm
++        confirm(w,force=True)
++    w.lens_button=button('01   镜头确认…',setup_lens,action_buttons)
++    def open_pitch(*_):
++        from .pitch_ui import show_pitch
++        show_pitch(w)
++    w.pitch_button=button('02   视角与体态…',open_pitch,action_buttons)
++    w.pitch_button.setToolTip('初始重建的独立预览与 BVH 导出。不会修改工程。')
+     w.cancel_button = button("Cancel Job", w.cancel_job, action_buttons)
+     w.cancel_button.setToolTip('Stop the current processing queue. Completed results are kept.')
+     w.cancel_button.setEnabled(False)
+@@ -657,6 +666,10 @@
+ 
+     file_menu = w.menuBar().addMenu("File")
+     w.open_actions = [file_menu.addAction("Open Video...", w.choose_video), file_menu.addAction("Open Project...", w.choose_project)]
++    w.lens_action=file_menu.addAction('01   镜头确认…',setup_lens)
++    w.lens_action.setShortcut('Ctrl+Shift+L')
++    w.pitch_action=file_menu.addAction('02   视角与体态…',open_pitch)
++    w.pitch_action.setShortcut('Ctrl+Shift+J')
+     w.import_character_action=file_menu.addAction('Import Character...',w.choose_character)
+     w.import_character_action.setToolTip('Import a Mixamo FBX, VRM or PMX humanoid. Right-click its People row to retarget a source person.')
+     w.save_project_action = file_menu.addAction('Save Project As...', w.save_project_as)
+--- a/mocap/gui.py
++++ b/mocap/gui.py
+@@ -613,7 +613,7 @@
+ class MainWindow(PreviewExportWorkspace,PearWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
+     def __init__(self, video: Path | None = None):
+         super().__init__()
+-        self.setWindowTitle("RGB MoCap | Motion Workspace")
++        self.setWindowTitle("RGB MoCap Lens | Motion Workspace")
+         self.setMinimumSize(1100, 700)
+         available = self.screen().availableGeometry()
+         self.resize(min(ui_px(1440), max(self.minimumWidth(), available.width() - 16)),
+@@ -975,9 +975,11 @@
+             self.reset_people()
+             self.motion_view.auto_fit = True
+             self.video_path, self.project, self.info = path, None, None
++            self.lens_config=None
++            self.lens_pending=True
+             self._rife_source_fps = 0
+             self.rife_interpolation.setChecked(False)
+-            self.setWindowTitle('RGB MoCap | Motion Workspace')
++            self.setWindowTitle('RGB MoCap Lens | Motion Workspace')
+             self.restore_workflow_options({})
+             self.camera_tools.restore_background({})
+             self.handflow_refine.blockSignals(True)
+@@ -1022,6 +1024,10 @@
+                 self.source_end=self.source_offset+info['duration']
+                 self.restore_workspace_view(getattr(self,'_workspace_pending_view',{}))
+         self.update_readiness()
++        if getattr(self,'lens_pending',False) and self.model_choice.currentData()=='gvhmr' and not self.project:
++            self.lens_pending=False
++            from .lens_ui import confirm
++            QTimer.singleShot(0,lambda:confirm(self) if self.video_readable and not self.busy else None)
+ 
+     def video_failed(self, message):
+         self.video_readable = False
+@@ -1082,7 +1088,7 @@
+         self.workspace_project_loaded(project,manifest)
+         from .project_storage import storage_root
+         saved_root=storage_root(project,manifest)
+-        self.setWindowTitle('RGB MoCap | '+(saved_root.name if saved_root else 'Motion Workspace'))
++        self.setWindowTitle('RGB MoCap Lens | '+(saved_root.name if saved_root else 'Motion Workspace'))
+         pipeline = manifest.get("pipeline", {})
+         pending_result = (self.selected_result() if keep_current_options and
+                           pipeline.get('model', 'gvhmr') == self._selected_tool else None)
+@@ -1333,6 +1339,9 @@
+         if self.info is None or not self.video_readable:
+             self.status.setText("Wait for the video preview to finish opening.")
+             return
++        if self.model_choice.currentData()=='gvhmr' and any(k in stages for k in ('pva','gvhmr','track')):
++            from .lens_ui import confirm
++            if not confirm(self):return
+         discovery = any(stage in ('people', 'sam31_people') for stage in stages)
+         if not discovery and self._single_actor and not self._single_actor['checked']:
+             self.status.setText('Check Person 1 in the People list to reconstruct it.')
+@@ -1563,6 +1572,8 @@
+         if self.busy:
+             return
+         jobs=list(jobs)
++        from .lens_ui import active
++        self.job_lens=active(self)
+         from .resource_safety import message
+         self._job_resource_safety=self.resource_safety.isChecked()
+         self.log.append(message(self._job_resource_safety))
+@@ -1767,6 +1778,8 @@
+         self.process.setWorkingDirectory(str(ROOT))
+         environment = QProcessEnvironment.systemEnvironment()
+         environment.insert("PYTHONIOENCODING", "utf-8")
++        if getattr(self,'job_lens',None):
++            environment.insert('RGB_MOCAP_LENS_V1',json.dumps(self.job_lens))
+         environment.insert("PYTHONUNBUFFERED", "1")
+         environment.insert("RGB_MOCAP_COMPUTE_MODE", self.compute_mode.currentData())
+         environment.insert('RGB_MOCAP_RESOURCE_SAFETY','1' if self._job_resource_safety else '0')
+--- a/mocap/project_workspace_ui.py
++++ b/mocap/project_workspace_ui.py
+@@ -389,7 +389,7 @@
+             workspace.set_active(root,model,target if (target/'project.json').is_file() else None,view)
+             self._workspace_pending_view=view
+             self.restore_workspace_view(view)
+-            self.setWindowTitle('RGB MoCap | '+root.name)
++            self.setWindowTitle('RGB MoCap Lens | '+root.name)
+             self.update_readiness()
+             return True
+         except (OSError,ValueError,KeyError) as error:
+--- a/mocap/worker.py
++++ b/mocap/worker.py
+@@ -117,6 +117,12 @@
+     if stage=='export' and selected.startswith('corrected_'):
+         from .foot_contacts import contact_revision
+         identity['contact_edits']={base_result(kind):contact_revision(project,base_result(kind)) for kind in result_sources(selected) if kind.startswith('corrected_')}
++    if stage in ('track','gvhmr'):
++        from .lens_geometry import settings
++        lens=settings()
++        if lens:
++            identity['lens']=lens if stage=='gvhmr' else {k:lens[k] for k in ('f','cx','cy','w','h')}
++            identity['lens_code']=code_hash(Path(__file__).with_name('lens_geometry.py'))
+     for name in inputs[stage]:
+         path = project / name
+         if path.exists():
+@@ -309,7 +315,7 @@
+         record = manifest.get("stages", {}).get(args.stage, {})
+         expected = project / outputs[args.stage]
+         signature = fingerprint(args.stage, project, args.result)
+-        companions = {"pva": ["keypoints.npz"], "features": ["gvhmr_keypoints.pt","gvhmr_preprocess.json"], "export": ["initial_joints.npz", "initial_motion.bvh", "export.json", "initial_mesh.json"]}
++        companions = {"track":["camera.pt"],"pva": ["keypoints.npz"], "features": ["gvhmr_keypoints.pt","gvhmr_preprocess.json"], "export": ["initial_joints.npz", "initial_motion.bvh", "export.json", "initial_mesh.json"]}
+         if args.stage == "export":
+             companions["export"] = ["export.json", *[f"{kind}_{suffix}" for kind in result_sources(resolve_motion_result(project, args.result))
+                 for suffix in ("joints.npz", "motion.bvh", "mesh.json")]]
+--- a/mocap/engines.py
++++ b/mocap/engines.py
+@@ -112,6 +112,8 @@
+         box_array[:, component] = np.interp(np.arange(total), visible, box_array[visible, component])
+     focal = float(np.hypot(width, height))
+     K = np.array([[focal, 0, width / 2], [0, focal, height / 2], [0, 0, 1]], dtype=np.float32)
++    from .lens_geometry import matrix, settings
++    if settings():K=matrix(width,height,settings())
+     output = project / "tracking.npz"
+     np.savez_compressed(output, boxes=box_array, observed=np.asarray(observed), K=K)
+     torch.save({"K": torch.from_numpy(K)}, project / "camera.pt")
+@@ -292,7 +294,8 @@
+     result=predict(model,data,project,emit)
+     from hmr4d.utils.net_utils import detach_to_cpu
+     target = project / "hmr4d_results.pt"
+-    save_tensor(detach_to_cpu(result), target)
++    from .lens_geometry import apply_lens,settings
++    save_tensor(apply_lens(detach_to_cpu(result),settings()), target)
+     return target
+ 
+ 
+--- a/mocap/person_tracking.py
++++ b/mocap/person_tracking.py
+@@ -364,6 +364,9 @@
+             boxes = np.column_stack([np.interp(times,rows[:,0],rows[:,j]) for j in range(1,5)]).astype(np.float32)
+             observed = np.isin(np.rint(times).astype(int),rows[:,0].astype(int))
+             with np.load(safe_child(root,person['preview'])/'tracking.npz') as data:K=data['K']
++            from .lens_geometry import matrix,settings
++            if motion_tool=='gvhmr' and settings():
++                K=matrix(shared_manifest['width'],shared_manifest['height'],settings())
+             tracking = target/'tracking.npz'
+             valid=False
+             if tracking.exists():
+@@ -376,7 +379,9 @@
+                 np.savez_compressed(temporary,boxes=boxes,observed=observed,K=K)
+                 os.replace(temporary,tracking)
+             camera = target/'camera.pt'
+-            if not camera.exists():torch.save({'K':torch.from_numpy(K)},camera)
++            if not valid or not camera.exists():
++                from .engines import save_tensor
++                save_tensor({'K':torch.from_numpy(K)},camera)
+             path = target/'project.json'
+             child = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+             child = {**child, **shared_manifest, 'stages': child.get('stages',{})}
