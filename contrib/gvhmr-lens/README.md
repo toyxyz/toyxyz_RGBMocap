@@ -1,5 +1,7 @@
 # Fixed-camera GVHMR lens and posture prototype
 
+For the historical prototype's operating instructions, see the [English user guide](USER_GUIDE.en.md) or the [中文使用教程](USER_GUIDE.zh-CN.md). These guides assume an already integrated local prototype.
+
 Thank you for RGB MoCap. We use monocular capture to create animations for free camera movement in Blender. In a fixed-camera dance test, the reconstructed character looked close to the source view but appeared to lean backwards when inspected from the side. This motivated an experiment with explicit camera calibration before reconstruction and a separate posture preview.
 
 This directory preserves the experimental source from our local Mac 1.0.0 standalone build for discussion. It is isolated from the application and intentionally does not change any production behavior on the current branch. The original integration patch is included for reviewing how the prototype was connected to the older application. It does not apply cleanly to current upstream.
