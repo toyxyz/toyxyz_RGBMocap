@@ -102,6 +102,10 @@ def camera(project,emit):
     import torch
     root=scene_root(project);state=json.loads((root/'project.json').read_text(encoding='utf-8'))
     config=saved(root,state);context=dict(input=file_stat(root/'input.mp4'),frames=state['frames'],static=config['static_camera'],version=3,odometry=sha256(UPSTREAM/'ExMR/exmr/preprocessing/visual_odometry.py'),reader=sha256(Path(__file__).with_name('exmr_camera.py')))
+    from .manual_lens import calibrated
+    manual = calibrated(state)
+    if manual is not None:
+        context['manual_lens'] = state['manual_lens']
     receipt=root/'exmr_camera.json';path=root/'exmr_camera.npy'
     valid=False
     try:valid=json.loads(receipt.read_text(encoding='utf-8'))['identity']==context and json.loads(receipt.read_text(encoding='utf-8'))['output']==file_stat(path)
@@ -114,7 +118,7 @@ def camera(project,emit):
         else:
             emit('progress',current=0,total=0,message='ExMR: estimate one scene camera rotation (SimpleVO)')
             from .exmr_camera import rotations as estimate_rotations
-            rotations=np.asarray(estimate_rotations(root/'input.mp4',state['frames']),np.float32)
+            rotations=np.asarray(estimate_rotations(root/'input.mp4',state['frames'],manual=state.get('manual_lens')),np.float32)
         if rotations.shape!=(state['frames'],3,3) or not np.isfinite(rotations).all():raise ValueError('ExMR camera has incomplete frames')
         temporary=root/'exmr_camera.partial.npy';np.save(temporary,rotations);os.replace(temporary,path)
         atomic_json(receipt,dict(identity=context,output=file_stat(path)))

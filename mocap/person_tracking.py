@@ -331,6 +331,12 @@ def prepare_person(project, ident, first, end, result, options, emit):
     manifest = json.loads((root/'project.json').read_text(encoding='utf-8'))
     from .motion_tools import require_supported_project
     motion_tool=require_supported_project(root).key
+    from .manual_lens import configure, calibrated
+    previous = manifest.get('manual_lens')
+    configure(manifest, motion_tool)
+    if previous != manifest.get('manual_lens'):
+        atomic_json(root/'project.json', manifest)
+    manual = calibrated(manifest)
     first,end = max(0,int(first)),min(manifest['frames'],int(end))
     db = sqlite3.connect(safe_child(root,state['observations']).as_uri()+'?mode=ro',uri=True)
     try:
@@ -363,6 +369,8 @@ def prepare_person(project, ident, first, end, result, options, emit):
             boxes = np.column_stack([np.interp(times,rows[:,0],rows[:,j]) for j in range(1,5)]).astype(np.float32)
             observed = np.isin(np.rint(times).astype(int),rows[:,0].astype(int))
             with np.load(safe_child(root,person['preview'])/'tracking.npz') as data:K=data['K']
+            if manual is not None:
+                K = manual
             tracking = target/'tracking.npz'
             valid=False
             if tracking.exists():
@@ -375,7 +383,9 @@ def prepare_person(project, ident, first, end, result, options, emit):
                 np.savez_compressed(temporary,boxes=boxes,observed=observed,K=K)
                 os.replace(temporary,tracking)
             camera = target/'camera.pt'
-            if not camera.exists():torch.save({'K':torch.from_numpy(K)},camera)
+            if not valid or not camera.exists():
+                from .engines import save_tensor
+                save_tensor({'K':torch.from_numpy(K)}, camera)
             path = target/'project.json'
             child = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
             child = {**child, **shared_manifest, 'stages': child.get('stages',{})}
@@ -384,6 +394,9 @@ def prepare_person(project, ident, first, end, result, options, emit):
             child.update(people_root=os.path.relpath(root,target),person_id=ident,person_preview=False,
                 person_frames=[begin,finish],person_fingerprint=state['fingerprint'],
                 person_media_version=1,pipeline={'model':motion_tool,'result':result},correction=options)
+            child.pop('manual_lens', None)
+            if manual is not None:
+                child['manual_lens'] = manifest['manual_lens']
             if motion_tool=='exmr':child['exmr_options']=manifest.get('exmr_options',{})
             atomic_json(path,child)
             relative = target.relative_to(root).as_posix()

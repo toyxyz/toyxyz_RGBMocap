@@ -118,7 +118,13 @@ class CameraTools:
         self.edit_project=None
         self.edit_alignment=None
         self.edit_controls={}
-        self.canvas=CameraCanvas(self);stack.addWidget(w.motion_view);stack.addWidget(self.canvas)
+        self.lens_buttons = []
+        w.manual_lens = w.lens_size = None
+        self.canvas = CameraCanvas(self)
+        # The hidden preview must not force a 440 px left pane in split mode.
+        self.canvas.setMinimumWidth(150)
+        stack.addWidget(w.motion_view)
+        stack.addWidget(self.canvas)
         self.scale=QDoubleSpinBox();self.scale.setRange(0,100);self.scale.setDecimals(3);self.scale.setValue(1)
         self.scale.setPrefix('Motion x ');self.scale.setSpecialValueText('Rotation only');self.scale.setMaximumWidth(150)
         self.scale.setToolTip('Estimated camera movement: 1 uses the stored estimate, 0 fixes the camera center. Adjust the approximate distance scale. Camera gizmos only; video overlays and motion are unchanged.')
@@ -130,7 +136,8 @@ class CameraTools:
         button=QPushButton('Adjust Camera')
         button.setToolTip('Align the saved camera and body with the world floor. Applies to every person in a shared scene.')
         button.clicked.connect(self.start_edit)
-        layout.addWidget(button)
+        from .lens_ui import add_lens
+        add_lens(self, layout, button)
         controls=QWidget()
         row=QHBoxLayout(controls)
         row.setContentsMargins(0,0,0,0)
@@ -342,6 +349,9 @@ class CameraTools:
         generation=soma['info']['generation'] if soma else None
         if self.edit_project is not None and self.data and self.data.get('generation')!=generation:
             self.clear_edit()
+        for lens in self.lens_buttons:
+            lens.setEnabled(w.lens_size is not None and not w.busy and self.edit_project is None)
+            lens.setChecked(w.manual_lens is not None)
         can_edit=self.can_edit()
         if self.edit_project is not None and (not can_edit or self.edit_project!=self.edit_target() or self.preview()):
             self.clear_edit()

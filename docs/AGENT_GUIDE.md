@@ -11,6 +11,12 @@ order and saved state in sync in `mocap/workflow_jobs.py` and
 PromptHMR. Keep Qt viewport rendering in the preview helper. Do not introduce
 GUI dependencies into model workers or change their numerical defaults.
 
+## Lens input and split viewport
+
+- Follow [known lens parameters](USER_GUIDE.md#use-known-lens-parameters) for GVHMR, FlowHMR and ExMR. Check the clip dimensions and the selected take before changing calibration. Keep Auto when calibration is unknown. Use Reconstruct 3D after changes.
+- The GUI snapshots `RGB_MOCAP_MANUAL_LENS` for workers. An explicit JSON `null` selects Auto. A missing variable preserves saved settings. `mocap/manual_lens.py` validates the resolution and produces the camera matrix. Check `tracking.npz`, `camera.pt` and the FlowHMR `flow_placement.json` intrinsics when diagnosing a mismatch. Reconstruct all affected takes of a shared camera.
+- [Split view](USER_GUIDE.md#split-the-3d-viewport) shares playback and motion data. Each pane owns its camera controls and OpenGL renderers. Keep export and camera editing on the primary view. Test switching projects, playing retargeted characters and closing a split view with an active GL context. Run `tests/test_manual_lens.py` with offscreen Qt for input and layout checks.
+
 ## Shared camera adjustment
 
 **Adjust Camera** for ExMR, GVHMR and FlowHMR saves one optional placement at

@@ -459,6 +459,7 @@ class ModelWorkspace:
         self._rife_source_fps = float(state.get('source', {}).get('fps') or 0)
         self.rife_interpolation.setChecked(False)
         self.video_path=workspace.media_path(self.workspace_root,state)
+        self.manual_lens = self.lens_size = None
         self.video_readable=False
         if self.model_choice.currentData()=='mamma' and state.get('mamma_inputs'):
             view=state.get('models',{}).get('mamma',{}).get('view',state.get('view',{}))
@@ -471,6 +472,8 @@ class ModelWorkspace:
         self._workspace_video_reference=bool(reference and (reference/'project.json').is_file() and (reference/'input.mp4').is_file())
         if self._workspace_video_reference:
             data=manifest(reference);fps=data['fps']
+            self.lens_size = (data['width'], data['height'])
+            self.manual_lens = data.get('manual_lens')
             self.info={'fps':fps,'frames':data['frames'],'duration':data['frames']/fps}
             self.source_offset,self.source_end=data['start'],data['end']
             self.slider.set_media(fps);self.slider.setRange(0,data['frames']-1);self.slider.reset_trim()

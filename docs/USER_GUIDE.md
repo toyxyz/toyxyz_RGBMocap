@@ -1804,6 +1804,38 @@ off, FlowHMR retains its saved VGGT tracking and ExMR its saved SimpleVO
 tracking without this additional operation. Failures keep the original camera
 and display a notice.
 
+### Split the 3D viewport
+
+Click the split rectangle in the **3D Viewport** header. Both panes show
+the same frame. Use the menu above each pane to choose a direction. Drag
+with the left mouse button to orbit, drag with the middle or right button
+to pan, and use the wheel to zoom. Drag the divider to change the widths.
+
+Double-click a pane to frame that view, or use **Frame All** for both.
+**Camera Preview** is available on the left. Click the split button again
+to keep just the left view. Splitting the view does not change the motion,
+retargeting, or exported camera. Preview export uses the primary view.
+
+### Use known lens parameters
+
+Leave manual input off unless you know the calibration for the displayed
+video. With **GVHMR**, **FlowHMR** or **ExMR** selected, open the video and
+click the lens icon to the right of **Adjust Camera**.
+
+1. Check **Use manual lens parameters**. Enter **Focal length (f)** in pixels.
+   A lens marking in millimeters cannot be entered directly.
+2. Check **Principal point X (cx)** and **Principal point Y (cy)**. The origin
+   is the top-left corner. For a centered 1080 × 1920 frame, use 540 and 960.
+   Enter numbers only. The **px** labels appear outside the input fields.
+3. Click **OK**, then **Reconstruct 3D**. Use **Reset to Auto**, **OK** and
+   **Reconstruct 3D** to restore the usual automatic settings.
+
+Use calibration for the displayed crop, rotation and resolution. The values
+assume square pixels and one focal length for the entire clip. Camera movement
+is supported. Avoid this override for zooms or changing digital crops. In a
+shared scene, reconstruct all affected people with the same calibration.
+**Apply Correction** and **Prepare Preview** alone do not apply a new lens.
+
 ### Adjust the camera and motion together
 
 For a reconstructed **ExMR**, **GVHMR** or **FlowHMR** take or shared scene, choose **Adjust Camera**

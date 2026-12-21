@@ -66,6 +66,7 @@ def main():
             # The prepared clip already contains just one actor. Never inherit
             # a different body or camera choice from a parent of the scratch dir.
             state.pop('_shared_camera', None)
+            state['manual_lens'] = flow.get('manual_lens')
             if actor:
                 from mocap.flow_soma.shared import prepare
                 from flow_soma_static import moving_camera

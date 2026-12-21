@@ -155,6 +155,8 @@ class FlowBodyWorkspace:
         saved = self._soma['info']['flow_options']
         selected = self.selected_flow_options()
         interval = selected['camera_interval']
+        if saved.get('manual_lens') != self.manual_lens:
+            return True
         if interval != saved.get('camera_interval', -1):
             return True
         if interval == -1:
@@ -221,6 +223,7 @@ class FlowBodyWorkspace:
                     self.restore_correction_options(prefs.get('correction', self.soma_options()))
                     enabled = prefs.get('enabled', self.motion_correction.isChecked())
                 else:
+                    self.manual_lens = state.get('manual_lens')
                     from ..flow_camera import saved_camera_options
                     from ..flow_sam import saved_options
                     from ..vggt_camera_opt import enabled as vggt_opt_enabled
@@ -321,6 +324,7 @@ class FlowBodyWorkspace:
                         item.close()
                     raise
                 self.close_soma()
+                self.manual_lens = info.get('flow_options', {}).get('manual_lens')
                 self._soma = dict(info=info, project=self.project, source=source, root=root,
                                   pair=pair, report=report, takes=takes)
                 self.contact_tracks = {'initial': track}
@@ -398,6 +402,8 @@ class FlowBodyWorkspace:
         options = self.soma_options()
         request = dict(options=options, flow_options=self.selected_flow_options(),
                        enabled=self.motion_correction.isChecked())
+        if not correct and self.manual_lens is not None:
+            request['flow_options']['manual_lens'] = self.manual_lens
         if correct and self.people_root is not None:
             return self.rebuild_soma_group(options, placement)
         if correct:

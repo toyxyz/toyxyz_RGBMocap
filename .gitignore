@@ -39,6 +39,7 @@ __pycache__/
 /artifacts/
 /experiments/
 /tests/*
+!/tests/test_manual_lens.py
 !/tests/test_blend_surface.py
 !/tests/test_object_tracks.py
 !/tests/test_stay_in_place.py

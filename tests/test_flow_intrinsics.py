@@ -43,6 +43,20 @@ class FlowIntrinsicsTests(unittest.TestCase):
         k[:, 1, 2] = 538
         np.savez(path / 'flow_camera.npz', K=k, **metadata)
 
+    def test_manual_lens_changes_feature_cache_until_reset(self):
+        self.save_camera(self.root, [900.] * 4)
+        automatic = flow_backend.identity(self.root, 'flow_features')
+        self.state['manual_lens'] = dict(width=1920, height=1080, f=1200, cx=921, cy=550)
+        self.manifest(self.root, self.state)
+        manual = flow_backend.identity(self.root, 'flow_features')
+        self.assertNotEqual(manual, automatic)
+        self.state['manual_lens']['cx'] += 5
+        self.manifest(self.root, self.state)
+        self.assertNotEqual(flow_backend.identity(self.root, 'flow_features'), manual)
+        del self.state['manual_lens']
+        self.manifest(self.root, self.state)
+        self.assertEqual(flow_backend.identity(self.root, 'flow_features'), automatic)
+
     def test_full_scene_median_and_feature_cache_are_shared_across_takes(self):
         self.save_camera(self.root, [900., 1200., -1., 1500.],
                          k_space='original_frame', image_size_hw=[1080, 1920])

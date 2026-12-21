@@ -134,8 +134,12 @@ def fresh_features(project, target):
         shutil.copyfile(project / name, target / name)
     k = camera = None
     if state['flow_options']['camera_interval'] == -1:
-        np.savez(target / 'flow_camera.npz',
-                 **static_camera(state['frames'], state['width'], state['height']))
+        from mocap.manual_lens import calibrated
+        k = calibrated(state)
+        values = static_camera(state['frames'], state['width'], state['height'])
+        if k is not None:
+            values['K'][:] = k
+        np.savez(target / 'flow_camera.npz', **values)
     else:
         if '_shared_camera' in state:
             camera = state['_shared_camera']
@@ -177,7 +181,7 @@ def fresh_features(project, target):
     receipt = dict(identity=dict(stage='flow_features', frames=state['frames'], fps=float(saved_rate(state)),
                    inputs={k: file_stat(target / k) for k in ('input.mp4', 'tracking.npz')}),
                    outputs={k: file_stat(target / k) for k in ('flow_tokens.pt', 'flow_placement.json')})
-    if camera:
+    if k is not None:
         receipt['identity']['camera_intrinsics'] = k.tolist()
     (target / 'flow_features_receipt.json').write_text(json.dumps(receipt), encoding='utf8')
     return {k: item.expected_sha256 for k, item in sam.items()}, camera
@@ -215,9 +219,12 @@ def load_take(project, camera=None, *, fresh=False):
         if receipt['identity']['inputs'].get(name) != list(file_stat(project / name)):
             raise ValueError('Saved feature inputs changed: ' + name)
     from mocap.flow_camera import static_camera
-    k = (camera['intrinsics'] if camera else static_camera(1, state['width'], state['height'])['K'][0])
+    from mocap.manual_lens import calibrated
+    manual = calibrated(state)
+    expected = camera['intrinsics'] if camera else (manual.tolist() if manual is not None else None)
+    k = expected if expected is not None else static_camera(1, state['width'], state['height'])['K'][0]
     placement = read('flow_placement.json')
-    if (receipt['identity'].get('camera_intrinsics') != (camera['intrinsics'] if camera else None)
+    if (receipt['identity'].get('camera_intrinsics') != expected
             or receipt['identity'].get('code', {}).get('hamer_boxes')
             or not np.allclose(placement['intrinsics'], k, rtol=1e-6)):
         raise ValueError('Incompatible saved SAM camera or hand settings. Use --fresh-sam.')

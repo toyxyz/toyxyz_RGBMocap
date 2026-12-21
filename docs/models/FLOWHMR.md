@@ -113,11 +113,16 @@ It works in both Automatic and Low Memory. Low Memory adds CPU block offload
 while keeping the chosen VGGT inference mode.
 [Camera-stage VRAM with OPT on and off](../PERFORMANCE.md#vggt-camera-memory-with-opt)
 
-Moving-camera SAM features and scene placement share one calibration built from
+By default, moving-camera SAM features and scene placement share a calibration built from
 the median of valid intrinsics from the selected VGGT model at the original video resolution. The
 motion model uses relative camera rotations. The viewport and Blender camera
 can show an estimated translation path, whose monocular scale is approximate.
-Static Camera keeps the focal estimate from the image dimensions.
+Static Camera defaults to a focal estimate from the image dimensions.
+
+For either mode, [known lens parameters](../USER_GUIDE.md#use-known-lens-parameters)
+override the intrinsics used for SAM features and scene placement. Moving
+mode still needs VGGT to estimate the camera path. Reconstruct again when
+switching between manual and automatic calibration.
 
 After reconstruction, **Adjust Camera** below **Camera / Sampling** moves and
 rotates the saved camera and all reconstructed people together against the world

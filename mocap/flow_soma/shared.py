@@ -27,6 +27,7 @@ def prepare(project, state, flow, key, work, estimate):
         if sha256(scratch/'input.mp4') != identity['video']:
             raise ValueError('Group video changed during camera estimation.')
         scene['flow_options'] = flow
+        scene['manual_lens'] = flow.get('manual_lens')
         atomic_json(scratch/'project.json', scene)
         _, details = estimate(scratch, scene)
         shared.mkdir(parents=True, exist_ok=False)

@@ -48,6 +48,10 @@ def camera_data(source, pair, info, start, *, group=None):
     if static:
         data = static_camera(n, width, height)
         raw, k = data['camera_RT_yup'], data['K'][0]
+        from ..manual_lens import matrix
+        manual = matrix(info.get('flow_options', {}).get('manual_lens'), width, height)
+        if manual is not None:
+            k = manual
     else:
         path = source / 'flow_camera.npz'
         if full:

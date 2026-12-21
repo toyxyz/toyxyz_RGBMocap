@@ -109,6 +109,10 @@ def track(project: Path, emit) -> Path:
         box_array[:, component] = np.interp(np.arange(total), visible, box_array[visible, component])
     focal = float(np.hypot(width, height))
     K = np.array([[focal, 0, width / 2], [0, focal, height / 2], [0, 0, 1]], dtype=np.float32)
+    from .manual_lens import calibrated
+    manual = calibrated(json.loads((project/'project.json').read_text(encoding='utf-8')))
+    if manual is not None:
+        K = manual
     output = project / "tracking.npz"
     np.savez_compressed(output, boxes=box_array, observed=np.asarray(observed), K=K)
     torch.save({"K": torch.from_numpy(K)}, project / "camera.pt")

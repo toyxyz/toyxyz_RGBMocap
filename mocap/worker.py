@@ -123,6 +123,10 @@ def fingerprint(stage, project, result="auto", _worker_hash=None, _legacy_routin
     if stage=='export' and selected.startswith('corrected_'):
         from .foot_contacts import contact_revision
         identity['contact_edits']={base_result(kind):contact_revision(project,base_result(kind)) for kind in result_sources(selected) if kind.startswith('corrected_')}
+    if stage == 'track' and (project/'project.json').is_file():
+        lens = json.loads((project/'project.json').read_text(encoding='utf-8')).get('manual_lens')
+        if lens is not None:
+            identity['manual_lens'] = lens
     for name in inputs[stage]:
         path = project / name
         if path.exists():
@@ -188,6 +192,8 @@ def main() -> int:
                               motion_tool=args.motion_tool or 'gvhmr', project=args.project,
                               rife=args.rife_interpolation, emit=emit, fps_mode=args.fps_mode)
             manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
+            from .manual_lens import configure
+            configure(manifest, args.motion_tool or 'gvhmr')
             if args.motion_tool=='flowhmr':
                 manifest['flow_options']={**manifest.get('flow_options',{}),'camera_interval':int(os.environ.get('RGB_MOCAP_FLOW_INTERVAL','0')),'fast_sam':os.environ.get('RGB_MOCAP_FLOW_FAST_SAM','1')=='1','sam_batch4':os.environ.get('RGB_MOCAP_FLOW_BATCH4','1')=='1','sam_gpu_crop':os.environ.get('RGB_MOCAP_FLOW_GPU_CROP','1')=='1','sam_hand_stride4':os.environ.get('RGB_MOCAP_FLOW_HAND_STRIDE4','1')=='1'}
                 from .vggt_camera_opt import enabled
@@ -324,7 +330,7 @@ def main() -> int:
         record = manifest.get("stages", {}).get(args.stage, {})
         expected = project / outputs[args.stage]
         signature = fingerprint(args.stage, project, args.result)
-        companions = {"pva": ["keypoints.npz"], "features": ["gvhmr_keypoints.pt","gvhmr_preprocess.json"], "export": ["initial_joints.npz", "initial_motion.bvh", "export.json", "initial_mesh.json"]}
+        companions = {"track": ["camera.pt"], "pva": ["keypoints.npz"], "features": ["gvhmr_keypoints.pt","gvhmr_preprocess.json"], "export": ["initial_joints.npz", "initial_motion.bvh", "export.json", "initial_mesh.json"]}
         if args.stage == "export":
             companions["export"] = ["export.json", *[f"{kind}_{suffix}" for kind in result_sources(resolve_motion_result(project, args.result))
                 for suffix in ("joints.npz", "motion.bvh", "mesh.json")]]
