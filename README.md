@@ -14,6 +14,13 @@ The tracker struggles with objects that appear small or move quickly in the vide
 
 ## Sample videos
 
+### Sequence 02 — One dance, three views
+
+https://github.com/user-attachments/assets/04829661-7f1b-4ece-a71a-54d44273fe8d
+
+Compare **RGB MoCap** (left), **Higgsfield Isekai** (center) and **Magi-2** (right).
+Watch when the dancer covers their eyes, reaches out and leans to the side.
+
 ### Motion capture
 
 https://github.com/user-attachments/assets/b948dd8c-43b9-493a-9d7f-2fae0317695e
