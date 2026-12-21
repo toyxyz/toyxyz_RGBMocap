@@ -311,7 +311,6 @@ def run(args, check, seen):
         models.update(SURFACE_ASSETS)
     out.mkdir(parents=True, exist_ok=False)
     pipeline = None
-    last_fps = None
     for i, project in enumerate(args.project):
         seen.clear()
         files = ('project.json', 'flow_camera.npz', 'flow_placement.json', 'flow_tokens.pt',
@@ -328,17 +327,16 @@ def run(args, check, seen):
                 state, fps, cameras, anchors, tokens = load_take(Path(tmp_features), camera, fresh=True)
                 if state['flow_options'].get('hamer'):
                     from mocap.flow_hamer import predict_hands
-                    pipeline = last_fps = None
+                    pipeline = None
                     hands = predict_hands(Path(tmp_features), len(tokens), hand_progress)
                 if camera:
                     camera_bytes = (Path(tmp_features)/'flow_camera.npz').read_bytes()
         else:
             inputs = {name: digest(project / name) for name in files}
             state, fps, cameras, anchors, tokens = load_take(project)
-        if fps != last_fps:
-            pipeline = None
-            pipeline, weights = build(FLOW, folder, fps, 'cuda')
-            last_fps = fps
+        # One decoder across clip rates. Keep the actual rate for the take and exports.
+        if pipeline is None:
+            pipeline, weights = build(FLOW, folder, 'cuda')
         raw, pose, fit = generate(pipeline, tokens, cameras, anchors, state, args.seed, hands)
         check()
         if any(digest(project / key) != value for key, value in inputs.items()):

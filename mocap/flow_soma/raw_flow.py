@@ -10,11 +10,13 @@ from .sampling import RawSampling
 
 
 class RawFlow(torch.nn.Module, RawSampling):
-    def __init__(self, config, statistics, fps):
+    def __init__(self, config, statistics):
         super().__init__()
         args = config['train_pipeline_args']
         self.motion_style = args['motion_style']
-        self.fps = fps
+        # Match FlowHMR's SMPL-H decoder. Root velocity is scaled by the
+        # training rate even when each input frame has a different duration.
+        self.fps = float(args['fps'])
         self.latent_dim = self.LATENT_DIM
         self.pred_type = args['pred_type']
         self._noise_scheduler_cfg = args['noise_scheduler_cfg']
@@ -29,11 +31,11 @@ class RawFlow(torch.nn.Module, RawSampling):
         return self._decode_latent_to_motion(latent, fps=fps)
 
 
-def build(root, model_dir, fps, device):
+def build(root, model_dir, device):
     root = Path(root)
     with (model_dir/'config.yml').open(encoding='utf-8') as file:
         config = yaml.safe_load(file)
-    pipeline = RawFlow(config, root/'assets/motion_stats.json', fps)
+    pipeline = RawFlow(config, root/'assets/motion_stats.json')
     original = torch.load(model_dir/'flowhmr_latest.ckpt', map_location='cpu', weights_only=True, mmap=True)
     source = original.get('model_state_dict', original.get('state_dict', original))
     expected = pipeline.state_dict()

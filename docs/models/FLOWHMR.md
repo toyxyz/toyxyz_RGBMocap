@@ -229,7 +229,16 @@ used another 2.13 GiB of allocated VRAM. These are one-PC observations.
    [retarget an imported character](../USER_GUIDE.md#character-retargeting).
 
 The working clip defaults to 30 fps. [Original FPS](../USER_GUIDE.md#motion-fps)
-uses constant source rates up to 120 fps. **Every Frame** estimates the camera
+uses constant source rates up to 120 fps. Both SMPL-H and SOMA-X use the
+model's 30 fps training rate to decode horizontal root movement. Original
+FPS preserves the input frame count and timing for playback, correction and
+export. This reduces foot sliding even when Motion Correction is off.
+
+For an older Original FPS result, run **Reconstruct 3D** again to apply
+the fix. Opening a saved project keeps the existing motion. The default
+30 fps inference cache remains compatible.
+
+**Every Frame** estimates the camera
 at every working frame. **Auto** may estimate fewer frames and interpolate.
 The app supports up to **5,000 frames per take** (about 166.7 seconds at 30 fps
 or 41.7 seconds at 120 fps). Available memory may require a shorter take.
