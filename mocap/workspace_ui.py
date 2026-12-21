@@ -208,10 +208,8 @@ def build_workspace(w):
         frame = 2 * video_panel.frameWidth()
         preview_width = max(w.video_view.minimumWidth(), footer_width)
         width = w.people_panel.minimumWidth() + movie.layout().spacing() + preview_width + frame
-        video_panel.setMinimumWidth(width)
+        video_panel.setMinimumWidth(max(width, video_header.minimumSize().width() + frame))
 
-    w.movie_footer.minimum_width_changed.connect(fit_movie_width)
-    fit_movie_width(w.movie_footer.minimumWidth())
     w.fps_label = QLabel("No clip loaded")
     w.fps_label.setObjectName("muted")
     w.fps_label.setMinimumWidth(0)
@@ -267,6 +265,16 @@ def build_workspace(w):
     video_header.addWidget(w.video_pixelate)
     video_header.addWidget(w.video_block_size)
     video_header.addWidget(w.video_hidden)
+    from .local_choices import saved
+    w.preview_audio_enabled = QCheckBox("Audio")
+    w.preview_audio_enabled.setChecked(saved('preview_audio') is not False)
+    w.preview_audio_enabled.setToolTip(tooltip_text(
+        "Play source audio during preview. Turn off to bypass audio playback if changing speed causes problems. "
+        "Export Preview keeps the source audio."))
+    w.preview_audio_enabled.toggled.connect(w.preview_audio_changed)
+    video_header.addWidget(w.preview_audio_enabled)
+    w.movie_footer.minimum_width_changed.connect(fit_movie_width)
+    fit_movie_width(w.movie_footer.minimumWidth())
     from PySide6.QtWidgets import QStackedWidget
     camera_stack=QStackedWidget()
     motion_panel, motion_header = editor("3D Viewport", camera_stack)
@@ -378,6 +386,7 @@ def build_workspace(w):
         "[ / ]: set the start / inclusive end at the current frame.\n"
         "Alt+[ / Alt+]: reset the start / end to the original clip edge.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
+        "Use Audio in the Movie Clip header to toggle preview sound.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
         "For the selected person, only enabled Motion Correction tracks are shown.\n"
         "Expand Options to edit the frame ranges of enabled correction options.\n"

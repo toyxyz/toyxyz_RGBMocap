@@ -3,7 +3,7 @@ from pathlib import Path
 from subprocess import SubprocessError
 import time
 
-from PySide6.QtCore import QObject, QUrl
+from PySide6.QtCore import QObject, QUrl, Signal
 
 
 def source_for_preview(window):
@@ -46,6 +46,8 @@ def source_for_preview(window):
 
 
 class PreviewAudio(QObject):
+    unavailable = Signal(str)
+
     def __init__(self, parent):
         super().__init__(parent)
         from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -64,7 +66,6 @@ class PreviewAudio(QObject):
         if source != self.player.source():
             self.player.setSource(source)
         self.timeline_start = timeline_start
-        self.active = True
         self.reanchor(seconds, speed)
 
     def pause(self):
@@ -73,9 +74,20 @@ class PreviewAudio(QObject):
             self.player.pause()
 
     def close(self):
+        self.pause()
         self.player.setSource(QUrl())
 
     def reanchor(self, seconds, speed):
+        from PySide6.QtMultimedia import QAudioFormat
+        # Qt's FFmpeg backend resamples at non-1x rates. An empty output
+        # layout can cause a native assertion before Python gets an error.
+        device = self.output.device()
+        if device.isNull() or (speed != 1. and
+                               device.channelConfiguration() == QAudioFormat.ChannelConfig.ChannelConfigUnknown):
+            self.pause()
+            self.unavailable.emit('Preview audio paused: no output device or unknown channel layout at this speed.')
+            return
+        self.active = True
         self.player.setPlaybackRate(speed)
         self.sync(seconds, looping=True)
 
