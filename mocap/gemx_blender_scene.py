@@ -19,8 +19,9 @@ def add_take(root, job, scene, reference, total):
     offset = job['offset']
     bpy.ops.object.select_all(action='DESELECT')
     with np.load(io_path(folder / 'rig.npz'), allow_pickle=False) as data:
-        names, parents, rest, poses, first, faces = (data[key] for key in
-            ('names', 'parents', 'rest', 'pose', 'first', 'faces'))
+        names, parents, rest, poses = (data[key] for key in ('names', 'parents', 'rest', 'pose'))
+        if job['include_body_mesh']:
+            first, faces = data['first'], data['faces']
     n, fps = job['frames'], job['fps']
     convert = np.array(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
     rest_world = convert @ rest
@@ -62,18 +63,10 @@ def add_take(root, job, scene, reference, total):
             key_values(rig, bone.path_from_id(path), values)
     bpy.ops.object.mode_set(mode='OBJECT')
 
-    mesh = bpy.data.meshes.new('SOMA MID')
-    mesh.from_pydata(first.tolist(), [], faces.tolist())
-    mesh.update()
-    surface = bpy.data.objects.new('SOMA · Baked Surface', mesh)
-    scene.collection.objects.link(surface)
-    for polygon in mesh.polygons:
-        polygon.use_smooth = True
-    cache = surface.modifiers.new('Exact SOMA animation', 'MESH_CACHE')
-    cache.cache_format = 'PC2'
-    cache.filepath = '//' + prefix + 'surface.pc2'
-    cache.play_mode, cache.time_mode, cache.frame_start = 'SCENE', 'FRAME', 1 + offset
-    cache.forward_axis, cache.up_axis, cache.deform_mode = 'POS_Y', 'POS_Z', 'OVERWRITE'
+    surface = None
+    if job['include_body_mesh']:
+        from mocap.blend_export_scene import add_surface
+        surface = add_surface(scene, 'SOMA', first, faces, prefix + 'surface.pc2', 1 + offset)
     points = posed[:, :, :3, 3]
     center = Vector((points.min(axis=(0, 1)) + points.max(axis=(0, 1))) / 2)
     distance = max(2., float(np.ptp(points, axis=(0, 1)).max()) * 2.)
@@ -86,7 +79,8 @@ def add_take(root, job, scene, reference, total):
 
     if prefix:
         rig.name = job['name'] + ' · Native77'
-        surface.name = job['name'] + ' · Surface'
+        if surface is not None:
+            surface.name = job['name'] + ' · Surface'
     if offset:
         from mocap.retarget.blender_bake import curves
         for curve in curves(rig.animation_data.action):
@@ -94,7 +88,9 @@ def add_take(root, job, scene, reference, total):
                 point.co.x += offset
             curve.update()
     if offset or n != total:
-        for obj in (surface, rig):
+        for obj in (rig, surface):
+            if obj is None:
+                continue
             for frame, hidden in ((offset, True), (offset+1, False), (offset+n+1, True)):
                 obj.hide_render = obj.hide_viewport = hidden
                 for prop in ('hide_render', 'hide_viewport'):

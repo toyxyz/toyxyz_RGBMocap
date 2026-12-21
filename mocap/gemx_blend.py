@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-import struct
 
 import numpy as np
 
@@ -44,28 +43,28 @@ def prepare(row, work, emit):
         frames = manifest(project)['frames']
         rig = load_rig(project)
     video = project / 'input.mp4'
-    disk_check(Path(row['target']).parent.parent, video.stat().st_size + frames * VERTEX_COUNT * 12)
+    include = row.get('include_body_mesh', True)
+    disk_check(work, video.stat().st_size + (frames * VERTEX_COUNT * 12 if include else 0))
     copy_video(video, work / 'video.mp4', emit, STAGE)
-    surface = np.load(folder / MESH, mmap_mode='r', allow_pickle=False)
     native = np.load(folder / POSE, mmap_mode='r', allow_pickle=False)
     try:
-        if surface.shape != (frames, VERTEX_COUNT, 3) or native.shape != (frames, JOINT_COUNT, 4, 4):
+        if native.shape != (frames, JOINT_COUNT, 4, 4):
             raise ValueError('Invalid SOMA animation dimensions.')
-        first = surface[0][:, [0, 2, 1]].copy()
-        first[:, 1] *= -1
-        np.savez(work / 'rig.npz', **rig, first=first, pose=native)
-        with (work / 'surface.pc2').open('xb') as output:
-            output.write(struct.pack('<12siiffi', b'POINTCACHE2\0', 1, VERTEX_COUNT, 0., 1., frames))
-            for start in range(0, frames, 32):
-                block = surface[start:start + 32][:, :, [0, 2, 1]].copy()
-                block[:, :, 1] *= -1
-                output.write(np.ascontiguousarray(block, dtype='<f4').tobytes())
-                emit('progress', stage=STAGE, current=min(frames, start+32), total=frames,
-                     message='Baking the exact SOMA surface')
+        if include:
+            from .blend_surface import write_surface
+            surface = np.load(folder / MESH, mmap_mode='r', allow_pickle=False)
+            try:
+                if len(surface) != frames:
+                    raise ValueError('Invalid SOMA surface length.')
+                rig['first'] = write_surface(work / 'surface.pc2', surface, VERTEX_COUNT, emit)
+            finally:
+                surface._mmap.close()
+        else:
+            rig.pop('faces')
+        np.savez(work / 'rig.npz', **rig, pose=native)
     finally:
-        surface._mmap.close()
         native._mmap.close()
-    job = dict(start=float(state['start']), name=row.get('rig_name', 'Person'), frames=frames, fps=fps, width=state['width'], height=state['height'])
+    job = dict(include_body_mesh=include, start=float(state['start']), name=row.get('rig_name', 'Person'), frames=frames, fps=fps, width=state['width'], height=state['height'])
     if flow:
         from .blend_export import prepare_camera
         from .flow_soma import session
@@ -130,9 +129,10 @@ def run_many(rows, request, emit):
         for name in ('blend-job.json', 'blender.log'):
             (work/name).unlink()
         (work/'README.txt').write_text(
-            'Keep this .blend and its surface.pc2 and video.mp4 files together. '
-            'SOMA Motion contains editable rigs and independent surface caches. '
-            'Input Video contains the synchronized clips.', encoding='utf-8')
+            'Keep the entire folder together. SOMA Motion contains editable rigs. '
+            'Input Video contains the synchronized clips.'
+            + (' Keep all surface.pc2 files. Bone edits do not deform the baked surfaces.'
+               if any(t['include_body_mesh'] for t in takes) else ''), encoding='utf-8')
         for verify in checks:
             verify()
         bundle.publish()

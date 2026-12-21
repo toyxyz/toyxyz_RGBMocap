@@ -1618,6 +1618,15 @@ For SMPL-based motion, choose **Blender project + video (.blend)** under
   video as playback moves between intervals. Identical clips share one
   exported video file. Keep the video files beside the `.blend`.
 
+**Include Body Mesh** adds an animated body for each selected take, using the
+same result and applied corrections as the preview. It defaults off for SMPL-H
+and SMPL-X and on for FlowHMR SOMA-X and GEM-X. Uncheck it to save disk space.
+MAMMA whole-scene exports always include meshes.
+
+Blender reads the animation from relative `.pc2` files. Move the entire folder
+with its subfolders. Editing the reference skeleton leaves the baked mesh
+unchanged. If you add a leading T-pose, the mesh appears when motion starts.
+
 Each layout creates new folders and adds a number if a folder already exists.
 Apply pending corrections or prepare a stale preview before exporting.
 
@@ -1648,8 +1657,8 @@ T-pose for the rest pose and optional leading frame. BVH uses the
 **Generic / Blender** profile and the native rest pose for its optional leading frame.
 
 The native bundle opens in the **SOMA Motion** scene with an editable 77-bone
-reference rig and a separate baked mesh. **Input Video** is a synchronized
-video scene. Keep the `.blend`, `surface.pc2` and `video.mp4` together. The
+reference rig and an optional baked mesh. **Input Video** is a synchronized
+video scene. Keep any exported `surface.pc2` beside its `video.mp4`. The
 selected applied correction is included, and the rig's animation is keyed on
 bones. Edits to the rig leave the baked surface as exported.
 

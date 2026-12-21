@@ -24,6 +24,7 @@ class Take:
                 raise ValueError('Invalid committed animation path')
             self.inputs.track(self.project / info[key])
         self.inputs.track(self.source)
+        self.rig_info = info
         self.frames = int(info['frames'])
         self.fps = float(info['fps'])
         self.start = float(self.state['start'])
@@ -121,6 +122,9 @@ def prepare_take(take, bundle, emit, camera_cache, videos, *, index=None, first=
                width=media['width'], height=media['height'], world_to_camera=track[0].tolist(),
                K=camera['K'].tolist(), prepend_tpose=prepend, camera_track=camera_track,
                camera_mode=cameras['note'])
+    if row.get('include_body_mesh', False):
+        from .blend_surface import prepare_smpl
+        job['body'] = prepare_smpl(take, work, name_suffix, emit)
     if index is not None:
         # The same take interval can appear under several people. Reuse its camera.
         job['camera_key'] = hashlib.sha256(track.tobytes()).hexdigest()
@@ -129,6 +133,8 @@ def prepare_take(take, bundle, emit, camera_cache, videos, *, index=None, first=
                   camera_warning=cameras.get('warning', ''), animate_camera=bool(animate),
                   camera_movement_scale=scale, background_refinement=cameras.get('background_report'),
                   camera_translation='Approximate display estimate, not measured metric camera motion')
+    if 'body' in job:
+        report['body_mesh'] = dict(model=job['body']['model'], cache=job['body']['cache'])
     return job, report
 
 
@@ -141,12 +147,17 @@ def build_bundle(bundle, job, report, emit):
     video_help = ('Keep the video files next to the .blend file when moving this folder.\n'
                   'All selected takes use the same timeline. Camera markers switch the reference video.\n'
                   if 'takes' in job else 'Keep video.mp4 beside the .blend file when moving this folder.\n')
+    if any('body' in take for take in job.get('takes', [job])):
+        video_help += ('Keep all .pc2 files beside the .blend. Body meshes are baked independently of the rigs.\n'
+                       'Meshes start on the first motion frame, after any reference pose.\n')
     (work / 'README.txt').write_text(
         f'Open {bundle.target.name} in Blender 4.5 or newer.\n' + video_help
         + 'Numpad 0: camera view. Space: playback. The video is a viewport background.\n'
         'The source armatures are editable. Camera motion can include reconstruction error.\n'
         'See camera_report.json for the exported camera settings.\n', encoding='utf-8')
     for take in job.get('takes', [job]):
+        if 'body' in take:
+            (work / take['body']['basis']).unlink()
         (work / take['fbx']).unlink()
         if take['camera_track']:
             (work / take['camera_track']).unlink()

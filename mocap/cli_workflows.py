@@ -611,6 +611,10 @@ def export(args, report):
                    bvh_profile=args.bvh_profile or 'generic', animate_camera=not args.no_camera_animation,
                    fbx_compatibility=args.fbx_compatibility,
                    prepend_tpose=args.prepend_tpose, place_at_origin=args.place_at_origin, symmetric_rest=args.symmetric_rest)
+    if getattr(args, 'body_mesh', None) is not None:
+        if fmt != 'blend' or args.whole_scene:
+            raise ValueError('Body mesh options require --format blend without --whole-scene.')
+        options['include_body_mesh'] = args.body_mesh
     if fmt == 'blend' and options['animate_camera']:
         options['background_refine'] = camera_refinement_enabled(root, args.model, args.refine_camera_rotation)
     if ue5:

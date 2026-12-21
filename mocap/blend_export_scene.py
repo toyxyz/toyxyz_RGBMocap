@@ -49,6 +49,40 @@ def import_rig(folder, scene, take, combined, fps_base):
     return rig
 
 
+def add_surface(scene, label, first, faces, path, start):
+    mesh = bpy.data.meshes.new(label)
+    mesh.from_pydata(first.tolist(), [], faces.tolist())
+    mesh.update()
+    surface = bpy.data.objects.new(label + ' · Baked Surface', mesh)
+    scene.collection.objects.link(surface)
+    for polygon in mesh.polygons:
+        polygon.use_smooth = True
+    cache = surface.modifiers.new('Exact ' + label + ' animation', 'MESH_CACHE')
+    cache.cache_format = 'PC2'
+    cache.filepath = '//' + path
+    cache.play_mode, cache.time_mode, cache.frame_start = 'SCENE', 'FRAME', start
+    cache.forward_axis, cache.up_axis, cache.deform_mode = 'POS_Y', 'POS_Z', 'OVERWRITE'
+    return surface
+
+
+def import_surface(folder, scene, take, combined):
+    import numpy as np
+
+    body = take['body']
+    start = take['first'] + int(take['prepend_tpose'])
+    label = body['model']
+    if combined:
+        label = take['name'] + ' · ' + label
+    with np.load(folder / body['basis'], allow_pickle=False) as data:
+        surface = add_surface(scene, label, data['first'], data['faces'], body['cache'], start)
+    # A leading reference pose has no matching recorded source surface.
+    if combined or start:
+        for frame, hidden in ((-1, True), (start, False), (start + take['frames'], True)):
+            surface.hide_viewport = surface.hide_render = hidden
+            for prop in ('hide_viewport', 'hide_render'):
+                surface.keyframe_insert(data_path=prop, frame=frame)
+
+
 def add_camera(folder, scene, take, name, combined):
     camera = bpy.data.cameras.new(name)
     obj = bpy.data.objects.new(name, camera)
@@ -164,6 +198,8 @@ def main(folder):
     for index, take in enumerate(takes, 1):
         progress(index, len(takes), 'Importing source animation')
         rigs.append(import_rig(folder, scene, take, combined, fps_base))
+        if 'body' in take:
+            import_surface(folder, scene, take, combined)
 
     start = int(takes[0]['prepend_tpose'])
     scene.frame_start = 0

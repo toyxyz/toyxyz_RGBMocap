@@ -92,6 +92,10 @@ class SourceExportDialog(QDialog):
         self.place_at_origin.setToolTip("Center each person's first exported frame on world X/Z. Height and travel are preserved. People are centered independently; their relative placement changes.")
         self.symmetric_rest=QCheckBox('Symmetrical rest pose');layout.addWidget(self.symmetric_rest)
         self.symmetric_rest.setToolTip('Use mirrored left/right rest bones with averaged paired lengths and a straight vertical spine. Animation rotations and timing are retained; changed proportions can move hands and feet. Exported files only.')
+        self.body_mesh = QCheckBox('Include Body Mesh')
+        self.body_mesh.setChecked(self.model in ('flow_soma', 'gemx'))
+        self.body_mesh.setToolTip('Bake the selected body into a separate PC2 file. Keep it beside the Blender project. Editing bones will not deform this mesh.')
+        layout.addWidget(self.body_mesh)
         self.animate_camera=QCheckBox('Export saved camera tracking');self.animate_camera.setChecked(True);layout.addWidget(self.animate_camera)
         self.background_refine=QCheckBox('Refine Camera Rotation');layout.addWidget(self.background_refine)
         from .camera_ui import BACKGROUND_HELP
@@ -120,7 +124,7 @@ class SourceExportDialog(QDialog):
         self.initial_choices = control_values(self.resettable_controls())
         self.initial_camera_scale = self.translation_scale.value()
         self.kept_choices=restore(self.remembered_controls(),CHOICES)
-        for signal in (self.format.currentIndexChanged,self.fbx_profile.currentIndexChanged,self.fbx_rest_pose.currentIndexChanged,self.blend_layout.currentIndexChanged,self.whole_scene.toggled,self.animate_camera.toggled):signal.connect(self.update_format)
+        for signal in (self.format.currentIndexChanged,self.fbx_profile.currentIndexChanged,self.fbx_rest_pose.currentIndexChanged,self.blend_layout.currentIndexChanged,self.whole_scene.toggled,self.body_mesh.toggled,self.animate_camera.toggled):signal.connect(self.update_format)
         self.update_format()
     def update_format(self):
         fmt=self.format.currentData();blend=fmt=='blend';whole=blend and self.model=='mamma' and self.whole_scene.isChecked()
@@ -147,7 +151,9 @@ class SourceExportDialog(QDialog):
         self.tpose.setVisible(not whole and not mannequin)
         for control in (self.place_at_origin, self.symmetric_rest):
             control.setVisible(not blend and not mannequin)
+        self.body_mesh.setVisible(blend and not whole)
         self.animate_camera.setVisible(blend and not whole)
+        self.setFixedHeight(580 if blend and not whole else 520)
         camera=blend and not whole and self.model in ('flowhmr','exmr','flow_soma')
         self.background_refine.setVisible(camera);self.background_refine.setEnabled(self.animate_camera.isChecked())
         self.scale_label.setVisible(camera);self.translation_scale.setVisible(camera);self.translation_scale.setEnabled(self.animate_camera.isChecked())
@@ -155,6 +161,8 @@ class SourceExportDialog(QDialog):
             self.note.setText('Exports animation for SK_Mannequin. Include the mesh to import into a project without that skeleton.')
             self.layout().activate()
             return
+        mesh_note = (' Keep the PC2 files with the project. Bone edits do not change the baked mesh.'
+                     if blend and not whole and self.body_mesh.isChecked() else '')
         if self.model == 'flow_soma' and blend:
             self.tpose.hide()
         if self.model == 'gemx':
@@ -162,19 +170,17 @@ class SourceExportDialog(QDialog):
             if blend:
                 self.tpose.hide()
                 self.animate_camera.hide()
-            self.note.setText('Exports the native SOMA skeleton, exact animated surface and synchronized video in a new Blender bundle folder. Keep the files together.' if blend else
+            self.note.setText('Exports the native SOMA skeleton and synchronized video.' + mesh_note if blend else
                               'Exports the selected SOMA Native77 skeleton and motion at the motion frame rate. The optional first frame uses the selected FBX rest pose.' if fmt == 'fbx' else
                               'Exports the selected SOMA Native77 skeleton and motion at 30 fps. BVH uses metres and Y up.')
             self.layout().activate()
             return
         text=('Creates a new folder containing the .blend, videos and mesh caches. Keep the folder together. Bodies are baked PC2 surfaces; skeletons are separate editable references. No T-pose is inserted.' if whole else
               'Puts the selected people and takes in one .blend on a shared timeline. Keep the synchronized videos beside it.' if blend and self.blend_layout.currentData() == 'combined' else
-              'Creates a new folder containing the .blend and synchronized video. Keep both together. The video is a camera-view background, not a render background. Saved camera movement is approximate.' if blend else
+              'Keep the .blend and synchronized video together. The video appears in camera view only. Saved camera movement is approximate.' if blend else
               'Exports the selected source skeleton with the chosen FBX rest pose. The matching first animation frame is optional.' if fmt == 'fbx' else
               'Exports the selected source skeleton. BVH uses metres and Y up. The T-pose is an optional first animation frame.')
-        if self.model == 'flow_soma' and blend:
-            text += ' Keep the mesh caches with the Blender project.'
-        self.note.setText(text)
+        self.note.setText(text + mesh_note)
         self.layout().activate()
     def choose_takes(self):
         if self.take_choices is None:
@@ -218,7 +224,7 @@ class SourceExportDialog(QDialog):
 
     def resettable_controls(self):
         return dict(self.remembered_controls(), blend_layout=self.blend_layout,
-                    whole_scene=self.whole_scene, animate_camera=self.animate_camera,
+                    whole_scene=self.whole_scene, body_mesh=self.body_mesh, animate_camera=self.animate_camera,
                     background_refine=self.background_refine)
 
     def remembered_controls(self):
@@ -236,7 +242,7 @@ class SourceExportDialog(QDialog):
         if scope=='selected':
             selection['selected_takes']=self.selected_take_paths or ()
         if self.model=='gemx' and fmt=='blend':
-            return dict(format='blend',animate_camera=False,blend_layout=self.blend_layout.currentData(),
+            return dict(format='blend',include_body_mesh=self.body_mesh.isChecked(),animate_camera=False,blend_layout=self.blend_layout.currentData(),
                         **selection)
         value=dict(format='blend_scene' if whole else fmt,bvh_profile=self.profile.currentData() if fmt=='bvh' else 'generic',prepend_tpose=self.tpose.isChecked() and not whole,**selection)
         if fmt == 'fbx':
@@ -249,6 +255,8 @@ class SourceExportDialog(QDialog):
             value['fbx_compatibility'] = self.fbx_compatibility.isChecked()
             value['fbx_rest_pose'] = self.fbx_rest_pose.currentData()
         value.update(place_at_origin=self.place_at_origin.isChecked() and fmt in ('fbx','bvh'),symmetric_rest=self.model!='gemx' and self.symmetric_rest.isChecked() and fmt in ('fbx','bvh'))
+        if fmt == 'blend' and not whole:
+            value['include_body_mesh'] = self.body_mesh.isChecked()
         if fmt=='blend' and self.model=='flow_soma':value['prepend_tpose']=False
         if fmt=='blend':value.update(blend_layout=self.blend_layout.currentData(),animate_camera=self.animate_camera.isChecked(),background_refine=self.background_refine.isChecked() and self.animate_camera.isChecked() and self.model in ('flowhmr','exmr','flow_soma'),camera_translation_scale=self.translation_scale.value())
         return value

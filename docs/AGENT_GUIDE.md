@@ -1053,6 +1053,15 @@ builder offsets each armature action, keys take visibility and binds background
 cameras to timeline markers. Reuse identical video files and keep paths relative
 to the bundle. When enabled, the leading T-pose occupies one shared frame.
 
+For ordinary Blender exports, propagate `include_body_mesh` through
+`workflow_jobs.export_row`. An absent key keeps SMPL meshes off and native
+SOMA meshes on. `blend_surface.py` streams the selected SMPL-H vertices,
+evaluated SMPL-X preview or native SOMA vertices to relative PC2 caches.
+Apply shared placement once before converting to Z-up. The editable rig and
+baked surface are independent. Start the mesh on the first motion sample
+(SMPL frame 0 plus offset and any lead-in, native SOMA frame 1 plus offset).
+Check both visibility and evaluated coordinates after reopening the bundle.
+
 `blend_multicam_export.py` adapts PR #18's full-scene pipeline: current checked
 MAMMA people/takes, full selected SMPL-X LBS surfaces streamed one frame at a
 time into PC2, source skeleton FBX, saved fixed calibration and working videos.

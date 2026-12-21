@@ -97,6 +97,11 @@ def parser():
     exp.add_argument('--whole-scene', action='store_true', help='MAMMA native Blender scene.')
     exp.add_argument('--face', choices=('txt','livelink_csv'))
     exp.add_argument('--raw-face', action='store_true')
+    body = exp.add_mutually_exclusive_group()
+    body.add_argument('--body-mesh', dest='body_mesh', action='store_true', default=None,
+                      help='Include the selected body as a baked PC2 surface in a Blender bundle.')
+    body.add_argument('--no-body-mesh', dest='body_mesh', action='store_false',
+                      help='Export a Blender bundle without a body mesh.')
     exp.add_argument('--no-camera-animation', action='store_true')
     camera_refinement_flag(exp, 'Override background refinement for the animated Blender camera (FlowHMR / ExMR).')
     outputs = exp.add_mutually_exclusive_group(required=True)

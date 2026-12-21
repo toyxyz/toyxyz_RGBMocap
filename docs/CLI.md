@@ -103,6 +103,10 @@ preview or export. Omitting the body flag selects SMPL-H.
   `--output` names one output and `--output-dir` generates filenames for
   individual takes. `--format blend --output D:\out\walk.blend` creates a
   new `D:\out\walk\` bundle containing `walk.blend` and its companion files.
+  Use `--body-mesh` to include a baked body or `--no-body-mesh` to omit it.
+  SMPL-H and SMPL-X default to off. FlowHMR SOMA-X and GEM-X default to on.
+  Keep the `.pc2` files in the bundle. Neither flag applies to `--whole-scene`,
+  which always includes the bodies.
   Use `--combined` for a shared timeline or `--whole-scene` for a native MAMMA
   scene. Both require `--output`. `--overwrite` is for existing FBX and BVH
   files. A Blender bundle always needs a new directory. Use `--dry-run` to

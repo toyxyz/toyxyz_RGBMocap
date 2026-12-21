@@ -84,6 +84,8 @@ def export_row(project, kind, source, target, name, options, *, people_root=None
                export_face=options.get('export_face', False), face_format=options.get('face_format', 'txt'),
                smooth_face=options.get('smooth_face', False), bvh_profile=options.get('bvh_profile', 'generic'))
     fmt = options.get('format', 'fbx')
+    if fmt == 'blend' and 'include_body_mesh' in options:
+        row['include_body_mesh'] = options['include_body_mesh']
     if fmt == 'fbx':
         if options.get('fbx_compatibility', False):
             row['fbx_compatibility'] = True
