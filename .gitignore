@@ -40,9 +40,12 @@ __pycache__/
 /experiments/
 /tests/*
 !/tests/test_object_tracks.py
+!/tests/test_shot_camera.py
+!/tests/test_camera_preview.py
 !/tests/test_stay_in_place.py
 !/tests/test_launcher_build.py
 /config/local.json
+/config/camera_guides/
 *.pt
 *.pth
 *.ckpt

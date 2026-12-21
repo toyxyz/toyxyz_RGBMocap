@@ -4,7 +4,29 @@ import json,zipfile
 import numpy as np
 
 
-def reference(project):
+def camera_track(project,world,incam,pelvis):
+    """Original ExMR camera in take coordinates, before display adjustments."""
+    from scipy.spatial.transform import Rotation
+    import torch
+
+    def rotations(params):
+        return Rotation.from_rotvec(params['global_orient'].numpy()).as_matrix()
+
+    rotation = rotations(incam) @ rotations(world).transpose(0,2,1)
+    local = incam['transl'].numpy() + pelvis
+    root = world['transl'].numpy() + pelvis
+    translation = local - np.einsum('tij,tj->ti',rotation,root)
+    uncertain = np.zeros(len(root))
+    path = project/'exmr_keypoints.pt'
+    if path.is_file():
+        k = torch.load(path,weights_only=True,map_location='cpu')
+        if k.ndim==3 and k.shape[0]==len(root) and k.shape[2]>=3:
+            uncertain = (k[:,:17,2].numpy()>.45).sum(axis=1)<8
+    # Fixed-width records avoid text conversion for long takes.
+    return np.column_stack((rotation.reshape(-1,9),translation,uncertain)).astype('<f8')
+
+
+def reference(project,*,track=False):
     from .result_artifacts import artifacts_current,file_stat
     from .scene_camera import paired_camera,validate_transform
     from .camera_alignment import read as read_alignment
@@ -24,7 +46,19 @@ def reference(project):
         if not project.is_relative_to(cam_root):raise ValueError('Invalid ExMR camera root.')
         import os
         names.extend(os.path.relpath(cam_root/name,project) for name in ('exmr_camera.json','exmr_camera.npy'))
+    if track:
+        if model!='exmr' or not 0<state['frames']<=200000:
+            raise ValueError('Unsupported camera take or length.')
+        names.append('project.json')
+        if (project/'exmr_keypoints.pt').is_file():
+            names.append('exmr_keypoints.pt')
     sources={name:file_stat(project/name) for name in names}
+
+    def check_sources():
+        if (not artifacts_current(project,'initial') or read_alignment(project)!=alignment
+                or any(file_stat(project/name)!=stamp for name,stamp in sources.items())):
+            raise ValueError('Original camera inputs changed while loading.')
+
     import psutil
     if psutil.virtual_memory().available<512*1024**2:raise MemoryError('Free at least 512 MiB RAM to read the saved camera.')
     import torch
@@ -46,6 +80,12 @@ def reference(project):
         root=(root-transform[:3,3])@transform[:3,:3]
     pelvis=root-world['transl'][0].numpy()
     if pelvis.shape!=(3,) or not np.isfinite(pelvis).all():raise ValueError('Invalid original pelvis pivot.')
+    if track:
+        if len(world['transl'])!=state['frames']:
+            raise ValueError('Original camera timing changed.')
+        result=camera_track(project,world,incam,pelvis)
+        check_sources()
+        return result
     rotation=lambda params:Rotation.from_rotvec(params['global_orient'][0].numpy()).as_matrix()
     matrix=paired_camera(rotation(world),rotation(incam),world['transl'][0].numpy(),incam['transl'][0].numpy(),pelvis)
     centers=None
@@ -66,9 +106,7 @@ def reference(project):
                 if not np.isfinite(centers).all():raise ValueError('Invalid estimated camera path.')
             finally:rotations._mmap.close()
     with np.load(project/'tracking.npz',allow_pickle=False) as data:k=data['K'].tolist()
-    if (not artifacts_current(project,'initial') or read_alignment(project)!=alignment
-            or any(file_stat(project/name)!=stamp for name,stamp in sources.items())):
-        raise ValueError('Original camera inputs changed while loading.')
+    check_sources()
     return dict(schema=2,world_to_camera=validate_transform(matrix).tolist(),K=k,sources=sources,
         centers=None if centers is None else centers.tolist(),start=state['start'],fps=state['fps'])
 
@@ -78,7 +116,11 @@ def main():
     from .compute_policy import configure_worker_cpu
     configure_worker_cpu('camera_reference')
     try:
-        print(json.dumps(reference(Path(sys.argv[sys.argv.index('--project')+1]))),flush=True)
+        project=Path(sys.argv[sys.argv.index('--project')+1])
+        if '--track' in sys.argv:
+            sys.stdout.buffer.write(reference(project,track=True).tobytes())
+        else:
+            print(json.dumps(reference(project)),flush=True)
         return 0
     except Exception as error:
         print('Saved original camera could not be read: '+str(error),file=sys.stderr,flush=True)

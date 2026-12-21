@@ -70,16 +70,12 @@ def geometry(camera,matrix,depth=.35,*,time=None):
     edges=np.array([(0,i) for i in range(1,5)]+[(1,2),(2,3),(3,4),(4,1),(5,6),(6,7),(7,5)])
     return world[edges],world[0]
 
-def paired_reference(project,cancelled,cache):
-    """Keep tensor deserialization outside the editor, including its loader thread."""
+def reference_output(project,cancelled,*options):
+    """Run both reference and full-take queries under the managed CPU worker."""
     import os,subprocess,time
     from .paths import worker_command
-    from .result_artifacts import file_stat,artifacts_current
-    if not artifacts_current(project,'initial'):raise ValueError('Original motion preview is stale. Use Prepare Preview.')
-    prior=cache.get(str(project)) if cache is not None else None
-    if prior and prior.get('schema')==2 and all(file_stat(project/name)==stamp for name,stamp in prior['sources'].items()):return prior
     environment=dict(os.environ,CUDA_VISIBLE_DEVICES='',OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1',MKL_NUM_THREADS='1')
-    process=subprocess.Popen(worker_command('camera_reference','--project',str(project)),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+    process=subprocess.Popen(worker_command('camera_reference','--project',str(project),*options),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
         env=environment,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     deadline=time.monotonic()+60
     try:
@@ -90,20 +86,30 @@ def paired_reference(project,cancelled,cache):
             except subprocess.TimeoutExpired:pass
         if process.returncode:raise ValueError('Saved original camera is unavailable. Use Prepare Preview; check the original motion and body data.')
         if len(output)>MAX_BYTES:raise ValueError('Saved camera metadata exceeds the preview limit.')
-        value=json.loads(output.decode('utf-8'))
-        if value.get('centers') is not None:
-            value['centers']=np.asarray(value['centers'],float)
-            if value['centers'].ndim!=2 or value['centers'].shape[1]!=3 or value['centers'].nbytes>MAX_BYTES or not np.isfinite(value['centers']).all():
-                raise ValueError('Invalid estimated camera centers.')
-        if cache is not None:
-            if len(cache)>=8:cache.pop(next(iter(cache)))
-            cache[str(project)]=value
-        return value
+        return output
     finally:
         if process.poll() is None:
             process.terminate()
             try:process.communicate(timeout=2)
             except subprocess.TimeoutExpired:process.kill();process.communicate()
+
+
+def paired_reference(project,cancelled,cache):
+    """Keep tensor deserialization outside the editor, including its loader thread."""
+    from .result_artifacts import file_stat,artifacts_current
+    if not artifacts_current(project,'initial'):raise ValueError('Original motion preview is stale. Use Prepare Preview.')
+    prior=cache.get(str(project)) if cache is not None else None
+    if prior and prior.get('schema')==2 and all(file_stat(project/name)==stamp for name,stamp in prior['sources'].items()):return prior
+    output=reference_output(project,cancelled)
+    value=json.loads(output.decode('utf-8'))
+    if value.get('centers') is not None:
+        value['centers']=np.asarray(value['centers'],float)
+        if value['centers'].ndim!=2 or value['centers'].shape[1]!=3 or value['centers'].nbytes>MAX_BYTES or not np.isfinite(value['centers']).all():
+            raise ValueError('Invalid estimated camera centers.')
+    if cache is not None:
+        if len(cache)>=8:cache.pop(next(iter(cache)))
+        cache[str(project)]=value
+    return value
 
 
 def load(project,group=None,cancelled=lambda:False,reference_cache=None):

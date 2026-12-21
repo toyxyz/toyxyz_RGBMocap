@@ -731,7 +731,7 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
 
     @read_only_checks
     def update_readiness(self):
-        self.export_preview_action.setEnabled(self.preview_export_available())
+        self.refresh_preview_export_action()
         face_controls_enabled = not self.busy and not self.contact_saving
         self.track_face.setEnabled(face_controls_enabled)
         self.face_options_panel.setEnabled(face_controls_enabled)

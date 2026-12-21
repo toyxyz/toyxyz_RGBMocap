@@ -17,9 +17,9 @@ class CameraLoader(QThread):
     activity=Signal(int,str)
     def __init__(self,parent):
         super().__init__(parent);self.condition=Condition();self.generation=0;self.pending=None;self.stopping=False;self.references={};self.backgrounds={}
-    def request(self,project,group,background=False,prepared=None):
+    def request(self,project,group,background=False,prepared=None,track=False):
         with self.condition:
-            self.generation+=1;self.pending=(self.generation,project,group,background,prepared);self.condition.notify();return self.generation
+            self.generation+=1;self.pending=(self.generation,project,group,background,prepared,track);self.condition.notify();return self.generation
     def cancel(self):
         with self.condition:self.generation+=1;self.pending=None
     def close(self):
@@ -30,10 +30,11 @@ class CameraLoader(QThread):
             with self.condition:
                 while self.pending is None and not self.stopping:self.condition.wait()
                 if self.stopping:return
-                token,project,group,background,prepared=self.pending;self.pending=None
+                token,project,group,background,prepared,track=self.pending;self.pending=None
             cancelled=lambda:self.stopping or token!=self.generation
             try:
                 result=prepared if prepared is not None else load(project,group,cancelled,self.references)
+                original = result['cameras'][0] if track and result else None
                 if background and result is not None and result['model'] in ('exmr','flowhmr') and not cancelled():
                     from .camera_background_worker import refined
                     self.ready.emit(token,dict(result,background_pending=True));started=time.monotonic()
@@ -50,6 +51,13 @@ class CameraLoader(QThread):
                 if background and result is not None and not cancelled():
                     from .camera_background_worker import current
                     if not current(list(result.get('camera_sources',{}).items())):raise ValueError('Saved camera changed during background refinement. Reload the camera preview.')
+                if track and result is not None and not cancelled():
+                    from .shot_camera import prepare
+                    try:
+                        result=dict(result,shot=prepare(result,project,group,cancelled,original))
+                    except (OSError,ValueError,RuntimeError,KeyError) as error:
+                        # Keep a valid source overlay even when follow is unavailable.
+                        result=dict(result,shot_error=str(error))
                 if not cancelled():self.ready.emit(token,result)
             except FileNotFoundError:
                 if not cancelled():self.failed.emit(token,'Saved camera data is incomplete. Prepare the motion preview before displaying cameras.')
@@ -171,7 +179,7 @@ class CameraTools:
         self.edit_project=self.edit_target()
         if self.data is None:
             self.key=None
-        if self.preview():
+        if self.preview() or self.tracking():
             w.view_choice.setCurrentText('Perspective')
         self.sync()
 
@@ -328,12 +336,39 @@ class CameraTools:
         if token!=self.token:return
         self.message=message;self.w.motion_view.camera_message=message
         self.canvas.update();self.w.video_view.update();self.w.motion_view.update()
+    def tracking(self):return self.w.view_choice.currentText()=='Track Camera'
     def preview(self):return self.w.view_choice.currentText()=='Camera Preview'
     def set_view(self,name):
         self.stack.setCurrentIndex(int(name=='Camera Preview'))
-        if name!='Camera Preview':self.w.motion_view.set_view(name)
+        w=self.w
+        was_tracking=w.motion_view.tracking
+        tracking=self.tracking()
+        w.motion_view.tracking=tracking
+        w.track_camera.setChecked(tracking)
+        w.follow_actor.setEnabled(not tracking)
+        w.viewport_checks['show_cameras'].setEnabled(not tracking)
+        w.name_labels.setEnabled(not tracking)
+        w.frame_view.setEnabled(not tracking)
+        if tracking:
+            w.motion_view.unsetCursor()
+            w.motion_view.drag_point=None
+            w.end_object_edit(False)
+        elif name!='Camera Preview':
+            if not was_tracking or w.motion_view.view_name!=name:
+                w.motion_view.set_view(name)
+            else:
+                w.motion_view.update()
         else:self.canvas.mirror()
         self.sync()
+    def bind_shot(self,shot):
+        w=self.w
+        w.motion_view.shot=shot
+        w.shot_controls.bind(shot)
+        w.refresh_preview_export_action()
+        if shot and shot.guide_error:
+            w.log.append(shot.guide_error)
+            w.status.setText(shot.guide_error)
+
     def sync(self):
         w=self.w;view=w.motion_view
         soma=w._soma if w.soma_active() else None
@@ -343,21 +378,36 @@ class CameraTools:
         if self.edit_project is not None and self.data and self.data.get('generation')!=generation:
             self.clear_edit()
         can_edit=self.can_edit()
-        if self.edit_project is not None and (not can_edit or self.edit_project!=self.edit_target() or self.preview()):
+        if self.edit_project is not None and (not can_edit or self.edit_project!=self.edit_target() or self.preview() or self.tracking()):
             self.clear_edit()
         for button,controls in self.edit_controls.values():
             button.setEnabled(can_edit and self.edit_project is None)
             controls.setVisible(self.edit_project is not None and view.camera_edit is not None)
+        supported = w.model_choice.currentData() in MODELS and not w.soma_active()
+        w.track_camera.setVisible(supported)
+        w.camera_preview.setVisible(supported)
+        allow_inset = supported and not (self.tracking() or self.preview() or self.edit_project is not None)
+        w.camera_preview.setEnabled(allow_inset)
+        view.show_inset = allow_inset and w.camera_preview.isChecked()
+        view.inset_hit = None
+        need_shot = self.tracking() or view.show_inset
+        w.shot_controls.setVisible(need_shot)
+        w.shot_controls.refresh()
+        view.update()
+        w.view_choice.model().item(w.view_choice.findText('Track Camera')).setEnabled(supported)
+        if self.tracking() and not supported:
+            w.view_choice.setCurrentText(view.view_name)
+            return
         native_soma=w.model_choice.currentData()=='gemx' or (w.soma_active() and not soma)
         w.mano_overlay.setVisible(w.model_choice.currentData()=='vidihand2' and not self.preview())
-        self.scale.setVisible(bool(self.data and view.show_cameras and not self.preview() and any(c['displacement'] is not None for c in self.data['cameras'])))
+        self.scale.setVisible(bool(self.data and view.show_cameras and not self.tracking() and not self.preview() and any(c['displacement'] is not None for c in self.data['cameras'])))
         item=w.view_choice.model().item(w.view_choice.findText('Camera Preview'))
         if item is not None:item.setEnabled(not native_soma)
         w.viewport_checks['show_cameras'].setVisible(not native_soma or w.soma_active())
         if native_soma and self.preview():
             w.view_choice.setCurrentText(view.view_name)
         left=w.video_view.show_observations and w.project is not None and w.preview_data is not None
-        wanted=(view.show_cameras or self.preview() or left or self.edit_project is not None) and not native_soma
+        wanted=(need_shot or view.show_cameras or self.preview() or left or self.edit_project is not None) and not native_soma
         if soma:
             wanted=wanted or w.video_view.show_observations
         background=self.edit_project is None and self.background_options().get(w.model_choice.currentData(),False)
@@ -366,13 +416,14 @@ class CameraTools:
                 and (self.edit_project is not None or project not in w.scene_data.by_project)):
             from .people_store import safe_child
             project=safe_child(w.people_root,w.scene_data.reference['anchor'])
-        key=(str(project),str(w.people_root),id(w.preview_data),id(w.scene_data),bool(w.busy),wanted,background,w.soma_active(),generation)
+        key=(str(project),str(w.people_root),id(w.preview_data),id(w.scene_data),bool(w.busy),wanted,background,w.soma_active(),generation,need_shot)
         if key==self.key:
             if self.edit_project is not None and view.camera_edit is None and self.data is not None:
                 self.begin_loaded_edit()
             self.canvas.mirror();return
         self.key=key;self.loader.cancel();self.token=self.loader.generation;self.data=None;self.scale.hide()
         view.camera_records=[];view.camera_message='';self.canvas.frame=None;self.canvas.pair=None
+        self.bind_shot(None)
         self.message=''
         if wanted and soma and not w.busy:
             from .flow_soma.placement import camera_data
@@ -389,12 +440,17 @@ class CameraTools:
         if wanted:
             self.message='Camera data is paused during processing.' if w.busy else 'Loading saved cameras...'
             if project is None:self.message='Open a reconstructed project to show saved cameras.'
-            elif not w.busy:self.token=self.loader.request(project,w.people_root,background)
+            elif not w.busy:
+                if need_shot:self.message='Tracking the video camera...'
+                self.token=self.loader.request(project,w.people_root,background,track=need_shot)
             view.camera_message=self.message
         self.canvas.update();w.video_view.update();view.update()
     def loaded(self,token,data):
         if token!=self.token:return
         self.data=data;self.message='Refining camera background rotation...' if data.get('background_pending') else data.get('warning','');self.w.motion_view.camera_message=self.message
+        if 'shot' in data or 'shot_error' in data:
+            self.w.motion_view.camera_message=data.get('shot_error','')
+            self.bind_shot(data.get('shot'))
         report=data.get('background_report')
         if report is not None:
             summary=report.get('skipped') or report.get('failed') or f"{report.get('accepted',0)}/{len(report.get('samples',[]))} samples accepted; "+('cached; no new processing' if report.get('cache_hit') else f"{report.get('elapsed_seconds',0):.2f}s; CPU")
@@ -405,7 +461,7 @@ class CameraTools:
             if log_key!=self.background_log_key:
                 self.background_log_key=log_key;self.w.log.append('Camera background refinement ('+data['model']+'): '+summary)
         self.scale.blockSignals(True);self.scale.setValue(self.scale_values.get(data['model'],1));self.scale.blockSignals(False)
-        self.scale.setVisible(self.w.motion_view.show_cameras and not self.preview() and any(c['displacement'] is not None for c in data['cameras']))
+        self.scale.setVisible(self.w.motion_view.show_cameras and not self.tracking() and not self.preview() and any(c['displacement'] is not None for c in data['cameras']))
         self.w.viewport_checks['show_cameras'].setToolTip('Show saved cameras. Display only. '+data['note'])
         self.canvas.setToolTip(data['note']);self.scale_changed()
         if self.edit_project is not None and self.w.motion_view.camera_edit is None:
@@ -420,6 +476,8 @@ class CameraTools:
     def failed(self,token,message):
         if token!=self.token:return
         self.data=None;self.message=message;self.w.motion_view.camera_message=message
+        if self.tracking() or self.w.motion_view.show_inset:
+            self.bind_shot(None)
         if self.edit_project is not None:
             self.clear_edit()
             for button,controls in self.edit_controls.values():

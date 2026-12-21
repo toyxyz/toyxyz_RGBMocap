@@ -1569,6 +1569,17 @@ FBX in your animation software.
 
 ### Preview video
 
+Choose **File > Export 3D MP4...** with **Camera Preview** checked or
+**Track Camera** active to render just the selected mannequin through the
+tracked camera on a plain gray background. This omits the original image,
+grid, floor, skeleton, contact markers, other actors, objects and interface.
+The output uses the source dimensions rounded to even pixels up to 3840 x 2160,
+the overlap of the timeline trim and selected take, and available source audio.
+
+With both camera controls off, the same command saves the ordinary 3D view.
+Enable **Floor Grid**, **Correction Floor** or **Lock** to include overlays
+in that view. Navigation controls and frame counters are omitted.
+
 Use **File > Export Preview...** to choose an MP4 save location. The timeline's
 trimmed range is saved with the currently selected input camera on the left and
 the actual 3D viewport on the right. The exported video uses unobscured source
@@ -1721,6 +1732,70 @@ processing and materials come from the Unreal project.
 For a missing or invalid bundled reference or mesh error, close RGB MoCap and
 run the normal [installation verification or repair](#installation-verification-and-repair).
 For Unreal streaming setup, see [Unreal Live Link](UNREAL_LIVE_LINK.md).
+
+## Track Camera in the 3D viewport
+
+Check **Camera Preview** under the 3D viewport header to see a live corner view
+of the visible 3D meshes through the tracked camera. Orbit the main view or
+scrub the timeline while the inset follows the video. Click the inset to
+enlarge it. Click **Track Camera** again to return to the previous view.
+The checkbox is separate from the **Camera Preview** view selector entry,
+which shows the source video and skeleton. The inset stays out of MP4 exports.
+
+Open a reconstructed take and click **Track Camera** above the scene, or
+choose it in the view selector. Play or scrub to see the mesh framed like the
+source. Click again to return to the orbit view. **Camera** by itself displays
+the camera wireframe in the orbit view.
+
+For ExMR, this view estimates camera motion from the original paired world
+and camera poses. It works with existing static-camera takes. The estimate can
+include actor tracking errors, especially on cuts and cropped subjects.
+**Low confidence** indicates sparse reliable body landmarks. For new moving
+footage choose **Moving Camera / SimpleVO** before reconstruction. Standard
+FlowHMR and GVHMR use their saved camera data, which may be fixed. The
+tracked view leaves motion, correction, camera calibration and exports of
+skeletons unchanged.
+
+Use the controls below the 3D viewport with the inset or enlarged camera.
+
+- **Camera smooth** starts at 65%. Release to apply. Increase it to smooth
+  longer camera movements. Zero uses the raw camera estimate. Only the
+  virtual camera is stabilized. Joint animation and video pixels are untouched.
+- **Follow > Video / Keys** keeps the estimated view and saved camera keys.
+  Choose **Head**, **Chest**, **Hips**, a hand or a foot to follow it for the
+  whole take. Each new selection starts in **Pan only**. This mode moves the
+  camera sideways and vertically, keeping the scale of the stabilized video
+  camera. Any changes in depth already present in the shot remain.
+- **X** and **Y** place the target in the frame, measured from the left and
+  top. They start at the target's position when you select it. For dancing,
+  try **Head** with **X 50%** and **Y 22%** to leave room for the body.
+  **Center** places the target in the middle, also without zooming.
+- **Follow ease** smooths the camera's response to the point independently.
+  Zero follows the point exactly. Higher values allow some movement in frame.
+  Select **Zoom** explicitly for a custom vertical span in centimeters.
+  Larger values zoom out. Existing camera keys retain their original spans.
+- **Pick** pauses playback. Click the mannequin in the 3D view or inset to
+  follow the closest point on a body segment. Right-click to cancel. Choose
+  **Custom** to return to the last picked point. **Video / Keys** restores
+  the original framing and keys. These preferences are saved with the keys
+  and used for the clean MP4.
+
+To animate framing in **Track Camera**, select **Video / Keys**.
+For a close-up, pause on a frame, choose a body part, set the vertical span
+in centimeters and click **Set key**. A smaller span zooms in. Add another
+key to hold or change focus. To animate from the original framing and back,
+add **Auto** keys just before and after the close-up. Outside the keyed
+range the automatic view is used. **Jump to key** seeks to an edit.
+**Delete key** removes the current key. Keys persist locally under
+`config/camera_guides/` for the matching source, person, model and take timing.
+
+The video skeleton uses the saved source camera even when you reframe the
+3D view. If a guide is unreadable, RGB MoCap keeps the camera available and
+disables editing to protect the file. The status message identifies the file.
+Back it up before repairing it or moving it out of the guides folder.
+
+For a clean mannequin render, use **File > Export 3D MP4...**.
+**File > Export Preview...** pairs the viewport with the original video.
 
 ## Saved cameras and Camera Preview
 

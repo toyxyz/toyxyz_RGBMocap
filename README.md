@@ -203,6 +203,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Stream selected people's bones to Blender during playback or scrubbing, then bake their full recorded motion into Blender Actions. [Download the Blender add-on ZIP](blender_addon/rgbmocap_bone_stream.zip?raw=1) · [Installation and controls](docs/USER_GUIDE.md#stream-bones-to-blender)
 - Stream motion to UE5 Manny, Quinn or MetaHuman through Unreal Live Link. RGB MoCap Connect can bake a paused take straight to an Unreal Animation Sequence and save a synchronized expression sequence for a Face-enabled MetaHuman. [Prebuilt Windows bundles](docs/UNREAL_LIVE_LINK.md#prebuilt-downloads) · [Bake and Sequencer setup](docs/UNREAL_LIVE_LINK.md#bake-a-connected-take)
 - Preview and correct GEM-X's native SOMA motion, retarget to humanoid characters, and export the Native77 skeleton as FBX or BVH. The Blender bundle includes the evaluated surface and input video.
+- [Preview a tracked camera and export the mannequin as MP4](#tracked-camera-and-3d-mp4). Follow a body point without changing the lens or moving closer.
 - Save side-by-side input video and the current 3D viewport as MP4 with **File > Export Preview...** (offline models).
 - **Pixelate / Hide video** obscures on-screen previews and source thumbnails. Tracking, reconstruction and **Export Preview** use unobscured video. [Preview controls](docs/USER_GUIDE.md#people-preview-and-navigation)
 - Inspect source-video/bone alignment in Camera Preview and display saved cameras in 3D, with optional background rotation refinement for FlowHMR/ExMR.
@@ -235,6 +236,30 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 
 In Blender 5.0 or later, use the [Toyxyz Blender Retargeter](https://github.com/toyxyz/toyxyz-blender-retargeter)
 add-on to transfer exported RGB MoCap animation to another humanoid rig.
+
+## Tracked camera and 3D MP4
+
+Open a reconstructed ExMR, GVHMR or standard FlowHMR take. Check **Camera
+Preview** above the 3D viewport to keep the camera in a corner while you orbit
+the scene. Click the inset to enlarge it. Click **Track Camera** to return.
+
+| Camera Preview | Track Camera |
+| --- | --- |
+| ![Orbit view with a live camera inset](docs/images/tracked-camera-inset.png) | ![Enlarged tracked view with head tracking and Pan only](docs/images/tracked-camera-view.png) |
+
+Select **Follow > Head** or use **Pick** on the mannequin. **Pan only** keeps
+the selected point near its initial screen position. Adjust **X** and **Y** to
+reframe. **Camera smooth** stabilizes the virtual camera and **Follow ease**
+controls how closely it follows the point. Motion data stays unchanged.
+
+| To save | Choose |
+| --- | --- |
+| The selected mannequin on gray, without grids or overlays | **File > Export 3D MP4...** with the inset or tracked view active |
+| The current 3D view with visible overlays | **File > Export 3D MP4...** with both off |
+| Original video beside the viewport | **File > Export Preview...** |
+
+MP4 files include source audio when available. Camera motion is estimated and
+may drift. See [framing keys and supported cameras](docs/USER_GUIDE.md#track-camera-in-the-3d-viewport).
 
 ## FlowHMR motion for commercial projects
 
