@@ -2,6 +2,7 @@ import bpy,sys,json,time,numpy as np
 from pathlib import Path
 from mathutils import Matrix
 from .file_paths import io_path, save_blend
+from .mapping import fbx_roles
 A=np.array([[1.,0,0],[0,0,-1],[0,1,0]])
 def curves(action):
     return action.fcurves if hasattr(action, 'fcurves') else next((b for l in action.layers for s in l.strips for b in s.channelbags)).fcurves
@@ -61,6 +62,7 @@ def bake(kind, label, method):
     source_rest = source_asset['rest']
     extra = {}
     base = np.load(io_path(OUT / (label + '-' + kind + '-rotation.npz')))
+    roles = fbx_roles(indices) if kind in {'mixamo', 'warrok', 'ch14'} else None
     for (j, name) in enumerate(source_names[22:], 22):
         side = 'left' if name.startswith('Left') else 'right'
         hand = 20 if side == 'left' else 21
@@ -68,8 +70,8 @@ def bake(kind, label, method):
         finger = suffix[:-1]
         phalanx = int(suffix[-1])
         target = None
-        if kind in {'mixamo', 'warrok', 'ch14'}:
-            target = next((b.name for b in bones if b.name.split(':')[-1]==name), None)
+        if roles is not None:
+            target = roles.get(name)
         elif kind == 'vrm':
             semantic = side + ('Little' if finger == 'Pinky' else finger) + ['Proximal', 'Intermediate', 'Distal'][phalanx - 1]
             target = rig['semantic'].get(semantic)

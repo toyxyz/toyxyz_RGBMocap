@@ -8,7 +8,7 @@ from mathutils import Matrix
 import numpy as np
 
 from mocap.gemx_result import FPS, MESH, POSE, load_rig
-from mocap.gemx_retarget import BODY, finger_mapping
+from mocap.gemx_retarget import BODY, finger_mapping, rest_swings
 from .blender_bake import A, align, curves, key_values, rotation
 from .file_paths import io_path, save_blend
 from .mapping import body_trajectory_root
@@ -78,6 +78,9 @@ def bake(out, kind, project, motion=None, *, flow_fps=None):
         for name, key in mapping.items():
             if key in offsets:
                 shafts[name] = axes_map @ offsets[key] @ axes_map.T
+    else:
+        source = {key: source_rest[j, :3, 3] for key, j in source_indices.items()}
+        shafts = rest_swings(mapping, heads, source, axes_map, align)
     # Rig yaw belongs to the bind pose. Camera placement is in app world
     # space and must be applied outside that yaw, including for tilted cameras.
     placed_axes = axes_map

@@ -3145,3 +3145,34 @@ executed both the surface and 77-bone shaders at three frames. See the
   that overlap the selected inputs. A mixed GEM-X and ExMR BVH batch rejected
   an overwrite of a different row's source. ExMR's 52-bone FBX and BVH exports
   passed with the T-pose, origin and symmetrical rest options enabled.
+
+### Unreal Mannequin FBX characters
+
+- The 152-frame GEM-X take retargeted through `cli_boot.py character` onto two
+  Unreal-named FBX rigs: a 52-bone A-pose worker with two spine bones and
+  fingers, and a 23-bone character with three spine bones and no fingers.
+- Before the rest-direction alignment, the A-pose worker kept constant segment
+  errors against the Native77 joints: 67 degrees at the upper arm, 61 at the
+  forearm, 10 at the thigh and 14 at the foot. After it, arm, leg and foot
+  segments stayed within 0.2 degrees on both rigs in every frame. The
+  pelvis-to-chest and neck-to-head segments stayed within 6.3 to 9.5 and 11.3
+  degrees, because the native torso and neck have more joints than these rigs.
+- Renders of frames 1, 60, 101, 131 and 152 matched the video poses, with the
+  soles on the floor and the scythe in the right hand.
+
+Integration checks with Blender 4.5 and the bundled UE5 meshes:
+
+- Wrote Manny and Quinn FBX files with meshes, imported them as characters,
+  baked eight sampled GEM-X frames onto Manny and eight FlowHMR SOMA-X
+  frames onto Quinn, then exported both animated characters with meshes.
+  Each import had 88 bones and each bake keyed 52. A separate 91-frame
+  FlowHMR SMPL-H take on Manny produced finite preview transforms and an
+  animated FBX. These checks did not include Unreal Editor playback.
+- Compared 24 sampled corrected FlowHMR SOMA-X frames before and after
+  integration on existing Mixamo and PMX characters. All preview transform
+  matrices were identical on both characters.
+- Tested an arm rotated 55 degrees at bind on synthetic Mixamo and Unreal
+  rigs with two and five spine bones. Across 24 sampled GEM-X frames, mean
+  distal thumb and index direction errors fell from 55 to 0 degrees at
+  two-decimal precision. Without fingers, mean hand direction error fell
+  from 61.55 to 6.68 degrees, matching the unrotated reference.

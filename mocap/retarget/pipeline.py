@@ -25,6 +25,9 @@ def restore_take_space(data, source):
 
 def _run(folder,kind):
  OUT=Path(folder);label='motion'
+ with np.load(OUT/f'{kind}-canonical.npz') as target:
+  if len(set(target['names'].tolist()))<22:
+   raise ValueError('This character has only two spine bones. Use GEM-X or FlowHMR with SOMA-X for retargeting.')
  os.environ['PERFORMANCE_FAST']='1';os.environ['STOP_STAGNATION']='1'
  m.OUT=m.PREVIOUS=OUT;m.LABEL=label
  foot_calibration.AUDIT=OUT;foot_calibration.SOURCES.clear()
