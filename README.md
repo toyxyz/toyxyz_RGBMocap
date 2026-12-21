@@ -198,6 +198,8 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Preview and correct GEM-X's native SOMA motion, retarget to humanoid characters, and export the Native77 skeleton as FBX or BVH. The Blender bundle includes the evaluated surface and input video.
 - Save side-by-side input video and the current 3D viewport as MP4 with **File > Export Preview...** (offline models).
 - **Pixelate / Hide video** applies only to the on-screen preview and source thumbnails. Tracking and 3D reconstruction use unobscured video frames. [Preview controls](docs/USER_GUIDE.md#people-preview-and-navigation)
+- Use [two independent 3D views](docs/USER_GUIDE.md#split-the-3d-viewport) to check one motion from different angles on the same timeline.
+- For GVHMR, FlowHMR and ExMR, enter [known lens parameters](docs/USER_GUIDE.md#use-known-lens-parameters) before reconstruction or leave automatic calibration enabled.
 - Inspect source-video/bone alignment in Camera Preview and display saved cameras in 3D, with optional background rotation refinement for FlowHMR/ExMR.
 - Capture hands and camera-driven head motion from first-person video with ViDiHand2. Preview MANO hands, optionally fit arms with IK, and export the first-person skeleton as FBX. [ViDiHand2 guide](docs/FIRST_PERSON_ARMS.md)
 - Save projects with separate results for each AI model.

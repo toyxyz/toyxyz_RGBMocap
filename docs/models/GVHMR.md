@@ -48,6 +48,10 @@ the selected base result. If a requested variant is missing or stale, reconstruc
 it; the app reports it as unavailable rather than substituting another variant.
 Existing projects retain their saved selections.
 
+For a calibrated clip, use the [lens icon beside Adjust Camera](../USER_GUIDE.md#use-known-lens-parameters)
+before **Reconstruct 3D**. GVHMR uses this matrix for the camera input and
+refinement. Auto uses the frame dimensions and a centered principal point.
+
 After reconstruction, **Adjust Camera** under **Camera** lets you adjust the
 camera and motion placement for a take or a **Find person** scene. In a shared
 scene, one adjustment applies to all reconstructed people. See the

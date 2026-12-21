@@ -161,6 +161,8 @@ own account, as on other platforms.
   device other than CUDA; it now returns the parameter's device. ExMR's
   rotation smoothing projects onto SO(3) in 64-bit floats, so on MPS that
   step runs on the CPU.
+- **Manual lens input.** GVHMR, ExMR and FlowHMR accept [known pixel intrinsics](USER_GUIDE.md#use-known-lens-parameters).
+  In ExMR Moving Camera mode, manual input skips the automatic lens measurement below.
 - **ExMR camera lens (macOS only).** ExMR's camera estimate (SimpleVO) assumes
   a 24 mm full-frame lens. On a Mac it first measures the lens from how the
   background moves between frames: the focal length that makes that motion a

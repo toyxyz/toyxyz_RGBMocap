@@ -15,6 +15,15 @@ class FlowIntrinsicsTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        # Cache identity reads file size and timestamps, without loading any weights.
+        from mocap import models
+        directory = patch.object(models, 'MODELS', self.root / 'models')
+        directory.start()
+        self.addCleanup(directory.stop)
+        for key in (*models.STAGE_REQUIREMENTS['flow_features'], 'flow_vggt'):
+            path = models.BY_KEY[key].path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
         self.state = {
             'frames': 4, 'fps': 30, 'width': 1920, 'height': 1080,
             'flow_options': {'camera_interval': 0},
@@ -33,6 +42,20 @@ class FlowIntrinsicsTests(unittest.TestCase):
         k[:, 0, 2] = 962
         k[:, 1, 2] = 538
         np.savez(path / 'flow_camera.npz', K=k, **metadata)
+
+    def test_manual_lens_changes_feature_cache_until_reset(self):
+        self.save_camera(self.root, [900.] * 4)
+        automatic = flow_backend.identity(self.root, 'flow_features')
+        self.state['manual_lens'] = dict(width=1920, height=1080, f=1200, cx=921, cy=550)
+        self.manifest(self.root, self.state)
+        manual = flow_backend.identity(self.root, 'flow_features')
+        self.assertNotEqual(manual, automatic)
+        self.state['manual_lens']['cx'] += 5
+        self.manifest(self.root, self.state)
+        self.assertNotEqual(flow_backend.identity(self.root, 'flow_features'), manual)
+        del self.state['manual_lens']
+        self.manifest(self.root, self.state)
+        self.assertEqual(flow_backend.identity(self.root, 'flow_features'), automatic)
 
     def test_full_scene_median_and_feature_cache_are_shared_across_takes(self):
         self.save_camera(self.root, [900., 1200., -1., 1500.],

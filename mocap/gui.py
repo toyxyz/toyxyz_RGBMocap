@@ -717,7 +717,6 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.task_timer.setInterval(500)
         self.task_timer.timeout.connect(self.update_task_progress)
         # Initialize the same model-specific visibility used on selector changes.
-        # Otherwise the empty GVHMR stack reserves the FlowHMR page height.
         self.select_model()
         self._reset_starting_settings = False
         self.apply_default_settings()
@@ -887,7 +886,6 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             if self.model_pages.widget(index).property("motion_tool") == tool.key:
                 self.model_pages.setCurrentIndex(index)
                 break
-        self.model_pages.setVisible(tool.key != 'gvhmr')
         self.htd_refine.setVisible(bool(tool.refinement))
         self.refine_description.setVisible(bool(tool.refinement))
         self.footmr_refine.setVisible(tool.key == "gvhmr")
@@ -1019,6 +1017,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
             self.motion_view.auto_fit = True
             self.clear_first_person_calibration()
             self.video_path, self.project, self.info = path, None, None
+            self.manual_lens = self.lens_size = None
             self._restore_arm_lengths_for=None
             self.restore_arm_lengths()
             self._rife_source_fps = 0
@@ -1053,6 +1052,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.slider.set_media(self.info["fps"] if self.info else info["fps"])
         if self.project is None and not self._workspace_video_reference:
             self.info = info
+            self.lens_size = (info['width'], info['height'])
             self._rife_source_fps = info['fps']
             self.slider.setRange(0, max(0, info["frames"] - 1))
             self.source_offset, self.source_end = 0.0, info["duration"]
@@ -1193,6 +1193,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.restore_correction_options(manifest.get('correction',{}))
         self.active_result = self.selected_result()
         self.video_path = source_video(project, manifest)
+        self.lens_size = (manifest['width'], manifest['height'])
+        self.manual_lens = manifest.get('manual_lens')
         self.video_readable = False
         fps = manifest.get("fps", 30)
         self.info = {"fps": fps, "frames": manifest["frames"], "duration": manifest["frames"] / fps}
@@ -1385,6 +1387,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.close_face_playback()
         self._stream_timer.stop()
         self.close_stream()
+        if hasattr(self, 'viewports'):
+            self.viewports.release()
         if hasattr(self,'camera_tools'):self.camera_tools.close()
         self.shutdown_mamma()
         self.stop_playback()
@@ -1666,6 +1670,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         if self.busy:
             return
         jobs=list(jobs)
+        from .manual_lens import MODELS
+        self.job_lens = self.manual_lens if self.model_choice.currentData() in MODELS else None
         from .resource_safety import message
         self._job_resource_safety=self.resource_safety.isChecked()
         self.log.append(message(self._job_resource_safety))
@@ -1871,6 +1877,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,GemXWorkspace,Promp
         self.process.setWorkingDirectory(str(ROOT))
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert("PYTHONIOENCODING", "utf-8")
+        from .manual_lens import ENV
+        environment.insert(ENV, json.dumps(self.job_lens))
         environment.insert("PYTHONUNBUFFERED", "1")
         environment.insert("RGB_MOCAP_COMPUTE_MODE", self.compute_mode.currentData())
         environment.insert('RGB_MOCAP_RESOURCE_SAFETY','1' if self._job_resource_safety else '0')

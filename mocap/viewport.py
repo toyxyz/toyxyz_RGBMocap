@@ -131,6 +131,12 @@ class MotionView(ViewportBase):
         self.grid_minor = np.asarray(minor)
         self.grid_major = np.asarray(major)
 
+    def update(self, *args):
+        super().update(*args)
+        companion = getattr(self, 'companion', None)
+        if companion is not None:
+            companion.update()
+
     def set_joints(self, path: Path | None):
         signature = (str(path), path.stat().st_mtime_ns, path.stat().st_size) if path and path.exists() else None
         if signature == self.signature:
@@ -223,6 +229,12 @@ class MotionView(ViewportBase):
 
     def release_scene_renderers(self):
         self.release_target_renderers()
+        companion = getattr(self, 'companion', None)
+        if companion is not None:
+            companion.clear_scene_meshes()
+        self.clear_scene_meshes()
+
+    def clear_scene_meshes(self):
         if self.scene_renderers and OPENGL_VIEW and self.isValid():
             self.makeCurrent()
             for renderer in self.scene_renderers.values():renderer.close()
@@ -230,6 +242,9 @@ class MotionView(ViewportBase):
         self.scene_renderers={}
 
     def release_target_renderers(self):
+        companion = getattr(self, 'companion', None)
+        if companion is not None:
+            companion.release_target_renderers()
         if (self.target_renderers or self.bone_renderers) and OPENGL_VIEW and self.isValid():
             self.makeCurrent()
             for renderer in [*reversed(list(self.target_renderers.values())),*self.bone_renderers.values()]:renderer.close()

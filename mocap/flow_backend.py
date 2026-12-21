@@ -127,6 +127,10 @@ def _moving_camera_intrinsics(root, scene):
     )
     if not valid.any():
         raise ValueError('VGGT camera has no valid original-frame intrinsics. ' + message)
+    from .manual_lens import calibrated
+    manual = calibrated(scene)
+    if manual is not None:
+        return manual
     return np.median(matrices[valid], axis=0).astype(np.float32)
 
 
@@ -210,6 +214,11 @@ def identity(project,stage):
         signature['vggt_opt'] = requested and available()
         if signature['vggt_opt']:
             code['vggt_camera_opt.py'] = sha256(ROOT/'mocap/vggt_camera_opt.py')
+    if stage in ('flow_camera', 'flow_features', 'flowhmr'):
+        from .manual_lens import calibrated
+        manual = calibrated(root_state)
+        if manual is not None:
+            signature['camera_intrinsics'] = manual.tolist()
     if stage == 'flow_features' and selected != -1:
         if any(state[axis] != root_state[axis] for axis in ('width', 'height')):
             raise ValueError('FlowHMR take and shared camera have different resolutions. Rebuild the take.')
@@ -266,7 +275,12 @@ def camera(project,emit,force=False):
         from .flow_camera import static_camera
         emit('progress',current=n,total=n,message='Use explicit locked static camera; VGGT skipped')
         target=project/'flow_camera.partial.npz'
-        np.savez(target,**static_camera(n,state['width'],state['height']))
+        from .manual_lens import calibrated
+        values = static_camera(n, state['width'], state['height'])
+        manual = calibrated(state)
+        if manual is not None:
+            values['K'][:] = manual
+        np.savez(target, **values)
         os.replace(target,project/'flow_camera.npz')
         return project/'flow_camera.npz'
     emit('progress',current=0,total=0,message=f'Estimate one scene camera ({interval}-frame sampling)')
@@ -323,7 +337,7 @@ def _features(project, emit, low_memory, camera_intrinsics):
                       [0, focal, state['height']/2], [0, 0, 1]], np.float32)
     else:
         k = np.asarray(camera_intrinsics, dtype=np.float32)
-        emit('info', message='Using shared VGGT-Omega intrinsics for FlowHMR SAM features and placement.')
+        emit('info', message='Using the selected camera intrinsics for FlowHMR SAM features and placement.')
     fast=saved_fast_sam(project,state)
     options=acceleration_options(project,state)
     from .model_session import acquire, model_key
@@ -491,6 +505,8 @@ def run_stage(project,stage,result,emit,force=False):
     if absent:raise ValueError('Open FlowHMR Model Manager and prepare: '+', '.join(m.name for m in absent))
     state=json.loads((project/'project.json').read_text(encoding='utf-8'))
     signature=identity(project,stage)
+    if stage == 'flowhmr' and selected == -1 and 'camera_intrinsics' in signature:
+        _require_feature_intrinsics(project, signature['camera_intrinsics'])
     if stage == 'flowhmr' and selected != -1:
         _require_feature_intrinsics(project, _moving_camera_intrinsics(root, root_state))
     receipt_path=project/(stage+'_receipt.json');pending=project/(stage+'_pending.json')

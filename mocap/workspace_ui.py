@@ -247,7 +247,9 @@ def build_workspace(w):
     video_header.addWidget(w.video_hidden)
     from PySide6.QtWidgets import QStackedWidget
     camera_stack=QStackedWidget()
-    motion_panel, motion_header = editor("3D Viewport", camera_stack)
+    from .split_view import Viewports
+    w.viewports = Viewports(camera_stack, w.motion_view)
+    motion_panel, motion_header = editor("3D Viewport", w.viewports)
     w.viewport_fps_label = QLabel()
     w.viewport_fps_label.setObjectName("muted")
     w.viewport_fps_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -284,7 +286,9 @@ def build_workspace(w):
         w.view_choice.blockSignals(False)
     w.motion_view.view_changed.connect(view_changed)
     motion_header.addWidget(w.view_choice)
-    frame_view = button("Frame All", lambda:w.camera_tools.canvas.reset_view() if w.camera_tools.preview() else w.motion_view.frame_all(), motion_header)
+    w.viewports.add_controls(motion_header, w.view_choice,
+                             (w.bone_overlay, w.mano_overlay, w.face_overlay))
+    frame_view = button("Frame All", lambda:w.viewports.frame_all(w.camera_tools), motion_header)
     frame_view.setToolTip('Fit all visible people in the 3D view.')
     w.viewport_footer = QWidget()
     w.viewport_footer.setObjectName("editorHeader")

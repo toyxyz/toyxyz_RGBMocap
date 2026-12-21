@@ -36,7 +36,8 @@ class SimpleVO:
             or sampled integer indices when the caller supplies frame_count.
     """
 
-    def __init__(self, scale=0.5, step=8, f_mm=24, progress=True, frame_reader=None):
+    def __init__(self, scale=0.5, step=8, f_mm=24, progress=True, frame_reader=None, calibration=None):
+        self.calibration = calibration
         self.scale, self.step, self.f_mm, self.progress = scale, step, f_mm, progress
         self.sift = cv2.SIFT_create()
         # RGB MoCap: optional explicit pixel reader preserves the validated
@@ -77,11 +78,16 @@ class SimpleVO:
         ]
         H, W = frames[0].shape[:2]
 
-        # pinhole camera with the principal point at the center
+        # Respect calibration at the actual odometry resolution.
         focal_length = (W**2 + H**2) ** 0.5 / (24**2 + 36**2) ** 0.5 * self.f_mm
+        params = [focal_length, W / 2, H / 2]
+        if self.calibration is not None:
+            lens = self.calibration
+            sx, sy = W / lens['width'], H / lens['height']
+            params = [lens['f'] * sx, lens['cx'] * sx, lens['cy'] * sy]
         camera = pycolmap.Camera(
             camera_id=0, model="SIMPLE_PINHOLE", width=W, height=H,
-            params=[focal_length, W / 2, H / 2],
+            params=params,
         )  # fmt: skip
         options = pycolmap.TwoViewGeometryOptions(
             min_num_inliers=10,
