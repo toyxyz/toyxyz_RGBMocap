@@ -1387,16 +1387,38 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             self.set_playback_indicator(True)
             self.start_preview_audio()
 
+    def preview_audio_changed(self, enabled):
+        from .resource_safety import update
+        if not enabled:
+            self.release_preview_audio()
+        elif self.timer.isActive() and self.info:
+            self.start_preview_audio()
+        try:
+            update({'preview_audio': enabled})
+        except (OSError, ValueError) as error:
+            self.log.append('Could not save preview audio preference: ' + str(error))
+
+    def release_preview_audio(self):
+        if self.preview_audio is not None:
+            self.preview_audio.close()
+            self.preview_audio.deleteLater()
+            self.preview_audio = None
+
     def start_preview_audio(self):
+        if not self.preview_audio_enabled.isChecked():
+            return
         from .preview_audio import PreviewAudio, source_for_preview
         try:
             path, start = source_for_preview(self)
             if path is None:
+                self.release_preview_audio()
                 return
             if self.preview_audio is None:
                 self.preview_audio = PreviewAudio(self)
-            self.preview_audio.start(path, start, self.play_anchor / self.info['fps'], self.play_speed.currentData())
+                self.preview_audio.unavailable.connect(self.log.append)
+            self.preview_audio.start(path, start, self.slider.value() / self.info['fps'], self.play_speed.currentData())
         except (ImportError, OSError, RuntimeError, ValueError, KeyError) as error:
+            self.release_preview_audio()
             self.log.append('Preview audio unavailable: ' + str(error))
 
     def next_frame(self):
@@ -1436,8 +1458,7 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         if hasattr(self,'camera_tools'):self.camera_tools.close()
         self.shutdown_mamma()
         self.stop_playback()
-        if self.preview_audio is not None:
-            self.preview_audio.close()
+        self.release_preview_audio()
         if hasattr(self,'character_loader'):
             self.character_loader.close();self.character_assets.clear()
         self.scene_loader.stop()

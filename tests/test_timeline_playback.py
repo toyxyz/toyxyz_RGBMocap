@@ -4,6 +4,7 @@ import os
 from fractions import Fraction
 from pathlib import Path
 import unittest
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -41,6 +42,104 @@ class TimelinePlaybackTests(unittest.TestCase):
         rate = w.info['fps'] * w.play_speed.currentData()
         w.play_clock.nsecsElapsed.return_value = math.ceil(steps * 1e9 / rate)
         w.next_frame()
+
+    def test_audio_fits_movie_header_at_minimum_width(self):
+        w = self.window
+        w.resize(1280, 800)
+        w.show()
+        APP.processEvents()
+        header = w.video_hidden.parentWidget()
+        self.assertIs(w.preview_audio_enabled.parentWidget(), header)
+        panel = header.parentWidget()
+        panel.parentWidget().setSizes([1, 1300])
+        APP.processEvents()
+        self.assertGreater(w.preview_audio_enabled.x(), w.video_hidden.geometry().right())
+        for control in (w.video_overlay, w.video_pixelate, w.video_block_size, w.video_hidden, w.preview_audio_enabled):
+            self.assertTrue(control.isVisible())
+            self.assertGreaterEqual(control.width(), control.minimumSizeHint().width())
+            self.assertTrue(header.rect().contains(control.geometry()))
+
+    def test_audio_off_bypasses_player_and_persists_across_windows(self):
+        with (TemporaryDirectory() as folder, patch('mocap.paths.HOME', Path(folder)),
+                patch('mocap.preview_audio.source_for_preview') as source,
+                patch('mocap.preview_audio.PreviewAudio') as audio):
+            from mocap.resource_safety import update, read_settings, path
+            update({'resource_safety': False})
+            w = MainWindow()
+            try:
+                self.assertTrue(w.preview_audio_enabled.isChecked())
+                w.preview_audio_enabled.click()
+            finally:
+                w.close()
+            self.assertFalse(read_settings(path())['resource_safety'])
+            w = MainWindow()
+            try:
+                self.assertFalse(w.preview_audio_enabled.isChecked())
+                w.video_path = Path('test-preview.mp4')
+                w.video_readable = True
+                w.info = {'fps': 30., 'duration': 1.}
+                w.slider.setRange(0, 29)
+                w.slider.set_clip(0, 30)
+                w.toggle_play()
+                for i in range(w.play_speed.count()):
+                    w.play_speed.setCurrentIndex(i)
+                    w.next_frame()
+                self.assertTrue(w.timer.isActive())
+                audio.assert_not_called()
+                source.assert_not_called()
+                w.stop_playback()
+                w.preview_audio_enabled.click()
+                self.assertTrue(read_settings(path())['preview_audio'])
+                audio.assert_not_called()
+            finally:
+                w.close()
+
+    def test_audio_toggle_while_playing_resumes_at_current_frame(self):
+        w = self.window
+        del w.start_preview_audio
+        w.preview_audio = None
+        path = Path('test-preview.mp4')
+        with (patch('mocap.resource_safety.update'),
+                patch('mocap.preview_audio.source_for_preview', return_value=(path, .2)),
+                patch('mocap.preview_audio.PreviewAudio') as audio):
+            w.preview_audio_enabled.setChecked(True)
+            w.play_button.click()
+            player = audio.return_value
+            w.preview_audio_enabled.click()
+            player.close.assert_called_once()
+            self.assertIsNone(w.preview_audio)
+            w.play_speed.setCurrentIndex(w.play_speed.findData(2.))
+            self.tick(3)
+            player.reanchor.assert_not_called()
+            player.sync.assert_not_called()
+            self.assertEqual(w.slider.value(), 6)
+            w.preview_audio_enabled.click()
+            player.start.assert_called_with(path, .2, 6 / 30, 2.)
+            self.assertTrue(w.timer.isActive())
+            self.tick(6)
+            player.sync.assert_called_once_with(3 / 30, looping=True)
+
+    def test_unknown_audio_layout_skips_rate_change_until_normal_speed(self):
+        from PySide6.QtMultimedia import QAudioFormat
+        from mocap.preview_audio import PreviewAudio
+        audio = Mock()
+        device = audio.output.device.return_value
+        device.isNull.return_value = False
+        device.channelConfiguration.return_value = QAudioFormat.ChannelConfig.ChannelConfigUnknown
+        audio.pause.side_effect = lambda: PreviewAudio.pause(audio)
+        audio.active = audio.pending = True
+        for speed in (.25, .5, 1.5, 2.):
+            PreviewAudio.reanchor(audio, .4, speed)
+            self.assertFalse(audio.active or audio.pending)
+        device.isNull.return_value = True
+        PreviewAudio.reanchor(audio, .4, 1.)
+        device.isNull.return_value = False
+        audio.player.setPlaybackRate.assert_not_called()
+        audio.sync.assert_not_called()
+        PreviewAudio.reanchor(audio, .5, 1.)
+        self.assertTrue(audio.active)
+        audio.player.setPlaybackRate.assert_called_once_with(1.)
+        audio.sync.assert_called_once_with(.5, looping=True)
 
     def test_brackets_set_and_reset_individual_trim_edges(self):
         w = self.window

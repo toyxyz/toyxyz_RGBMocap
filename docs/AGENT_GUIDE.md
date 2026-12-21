@@ -701,6 +701,14 @@ report, compare the original and corrected trajectories and record the selected
 camera mode. Use independently measured belt speed to assess speed accuracy.
 See [the sample previews and measurements](USER_GUIDE.md#treadmill-and-walking-pad-motion).
 
+### Movie Clip preview audio
+
+The **Audio** checkbox beside **Hide video** in the Movie Clip header defaults on and saves `preview_audio`
+in `config/local.json`. Off releases the Qt player and bypasses playback audio
+at all speeds. Unknown output channel layouts suspend audio away from 1x to
+avoid a native FFmpeg resampler failure (#162). Keep this preference out of
+projects and export. `preview_export_ui.py` uses `source_for_preview` independently.
+
 ### Preview-video export
 
 **Pixelate / Hide video** applies only when drawing workspace previews and
