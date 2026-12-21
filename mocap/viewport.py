@@ -24,6 +24,9 @@ ViewportBase = QOpenGLWidget if OPENGL_VIEW else QWidget
 
 class MotionView(ViewportBase):
     view_changed = Signal(str)
+    enlarge_camera = Signal()
+    focus_picked = Signal(object)
+    picking_focus = False
     GRID_HALF_EXTENT = 10.0
     GRID_SPACING = 0.25
 
@@ -55,6 +58,9 @@ class MotionView(ViewportBase):
         self.first_person_camera_edit = None
         self.rotations = None
         self.mesh_frames = self.mesh_asset = self.mesh_renderer = None
+        self.camera_body_renderer = None
+        self.camera_style = None
+        self.camera_body_error = ''
         self.mesh_binding=None
         self.mesh_error = None
         self.mesh_presented_index = None
@@ -85,6 +91,12 @@ class MotionView(ViewportBase):
         self._camera_update_timer.timeout.connect(self.update)
         self.auto_fit = True
         self.view_name = "Perspective"
+        self.show_hud = True
+        self.tracking = False
+        self.shot = None
+        self.show_inset = False
+        self.inset_hit = None
+        self._inset_surfaces = None
         self.show_grid = True
         self.show_correction_floor = False
         self.correction_floor = None
@@ -236,6 +248,11 @@ class MotionView(ViewportBase):
             self.doneCurrent()
         self.target_renderers={};self.bone_renderers={};self.bone_error=None
 
+    def draw_surface(self,renderer,*args,**kwargs):
+        renderer.draw(*self._paint_camera,self.width(),self.height(),*args,**kwargs)
+        if self._inset_surfaces is not None and not self.camera_style:
+            self._inset_surfaces.append((renderer,args,kwargs))
+
     def draw_target(self,slot,asset,frame,key,color,transform=None,clear_depth=True):
         from .rig_gl import RigRenderer
         topology=asset.get('topology_key',asset['key'])
@@ -246,7 +263,13 @@ class MotionView(ViewportBase):
             shared=next((r for r in self.target_renderers.values() if r.shared is None and r.topology_key==topology),None) if asset.get('mode')=='raw' else None
             self.target_renderers[slot]=RigRenderer(shared)
         renderer=self.target_renderers[slot];renderer.load(asset);renderer.deform(frame,key)
-        renderer.draw(*self._paint_camera,self.width(),self.height(),color,transform=transform,clear_depth=clear_depth)
+        self.draw_surface(renderer,color,transform=transform,clear_depth=clear_depth)
+
+    def body_index(self):
+        """The timeline can present the same motion sample more than once."""
+        if self.tracking and self.shot is not None:
+            return self.shot.index(self.scene_time)
+        return self.index
 
     def draw_bones(self,painter,actors=None):
         if not self.show_bones:return
@@ -261,7 +284,8 @@ class MotionView(ViewportBase):
                 entries.append(((take.ident,str(take.project)),take.target_asset['bones'],take.arrays['rig'][frame],frame,self.scene_draw_transform(take)))
         elif self.joints is not None:
             if self.target_asset is not None and 'bones' in self.target_asset and self.target_frames is not None:
-                entries.append(('single',self.target_asset['bones'],self.target_frames[self.index],self.index,
+                frame = min(self.body_index(),len(self.target_frames)-1)
+                entries.append(('single',self.target_asset['bones'],self.target_frames[frame],frame,
                                 None if self.camera_edit is None else self.camera_edit.transform))
             else:missing=True
         if OPENGL_VIEW and entries:
@@ -499,6 +523,10 @@ class MotionView(ViewportBase):
         self.view_changed.emit(name)
 
     def camera(self):
+        if self.tracking and self.shot is not None:
+            tracked = self.shot.project_view(self)
+            if tracked is not None:
+                return tracked
         target = self.target()
         offset = self.distance * np.array([math.sin(self.yaw) * math.cos(self.pitch),
                                           math.sin(self.pitch), math.cos(self.yaw) * math.cos(self.pitch)])
@@ -519,6 +547,19 @@ class MotionView(ViewportBase):
         return xy, view[..., 2], focal
 
     def mousePressEvent(self, event):
+        if self.picking_focus:
+            self.drag_point = None
+            self.focus_picked.emit(event.position() if event.button()==Qt.LeftButton else None)
+            event.accept()
+            return
+        if self.show_inset and self.inset_hit is not None and event.button()==Qt.LeftButton and self.inset_hit.contains(event.position().toPoint()):
+            self.drag_point = None
+            event.accept()
+            self.enlarge_camera.emit()
+            return
+        if self.tracking:
+            event.accept()
+            return
         edit = self.camera_edit or self.first_person_camera_edit or self.object_edit
         if edit is not None and event.button() == Qt.LeftButton and edit.begin(self, event.position()):
             self.drag_point = None
@@ -568,6 +609,9 @@ class MotionView(ViewportBase):
             self._camera_update_timer.start(max(1, math.ceil(remaining * 1000)))
 
     def mouseMoveEvent(self, event):
+        if self.picking_focus or self.tracking:
+            event.accept()
+            return
         edit = self.camera_edit or self.first_person_camera_edit or self.object_edit
         if edit is not None:
             if edit.drag is not None and event.buttons() & Qt.LeftButton:
@@ -578,6 +622,9 @@ class MotionView(ViewportBase):
                 self.setCursor(Qt.PointingHandCursor)
                 return
         if self.drag_point is None:
+            if self.show_inset and self.inset_hit is not None and self.inset_hit.contains(event.position().toPoint()):
+                self.setCursor(Qt.PointingHandCursor)
+                return
             hovered = next((name for center, name in reversed(self._gizmo_hits)
                             if (event.position() - center).manhattanLength() <= 14), None)
             self.setCursor(Qt.PointingHandCursor if hovered else Qt.ArrowCursor)
@@ -598,12 +645,18 @@ class MotionView(ViewportBase):
         self.request_camera_update()
 
     def wheelEvent(self, event):
+        if self.tracking:
+            event.accept()
+            return
         self.distance = np.clip(self.distance * math.exp(-event.angleDelta().y() / 120 * 0.12), 0.4, 80)
         self.auto_fit = False
         self.request_camera_update()
         event.accept()
 
     def mouseDoubleClickEvent(self, event):
+        if self.tracking:
+            event.accept()
+            return
         self.frame_all()
 
     def resizeEvent(self, event):
@@ -620,9 +673,19 @@ class MotionView(ViewportBase):
     def initializeGL(self):
         self.context().aboutToBeDestroyed.connect(self.cleanup_gl)
 
+    def release_camera_body(self):
+        if self.camera_body_renderer is not None:
+            self.makeCurrent()
+            try:
+                self.camera_body_renderer.close()
+                self.camera_body_renderer = None
+            finally:
+                self.doneCurrent()
+
     def cleanup_gl(self):
         self.clear_characters()
         self.release_scene_renderers()
+        self.release_camera_body()
         if self.object_renderers:
             self.makeCurrent()
             for renderer in self.object_renderers.values():
@@ -663,7 +726,7 @@ class MotionView(ViewportBase):
                 if key not in self.character_renderers:self.character_renderers[key]=CharacterRenderer()
                 renderer=self.character_renderers[key]
                 renderer.load(data['asset'],data['palette']);renderer.deform_frame(matrix,frame)
-                renderer.draw(*self._paint_camera,self.width(),self.height(),transform=transform,clear_depth=clear)
+                self.draw_surface(renderer,transform=transform,clear_depth=clear)
                 if self.show_names:
                     from .name_overlay import character_points
                     points=character_points(data['asset'].get('name_samples'),matrix,
@@ -839,7 +902,7 @@ class MotionView(ViewportBase):
             if not actors:return None
             center=np.mean([self.scene_joint_points(take,frame)[0] for take,frame in actors],axis=0)
         elif self.joints is not None:
-            center=self.joints[min(self.index,len(self.joints)-1),0]
+            center=self.joints[min(self.body_index(),len(self.joints)-1),0]
         else:return None
         from .floor_overlay import geometry
         return geometry(center,self.correction_floor,self.grid_floor)
@@ -931,7 +994,7 @@ class MotionView(ViewportBase):
                 self.mesh_renderer.load(self.mesh_asset)
                 if self.mesh_binding is not None:self.mesh_renderer.bind_skin(self.mesh_binding)
                 self.mesh_renderer.deform(self.mesh_frames[index],(str(self.path),id(self.mesh_frames),index))
-                self.mesh_renderer.draw(*self._paint_camera,self.width(),self.height(),
+                self.draw_surface(self.mesh_renderer,
                     (self.body_color.redF(),self.body_color.greenF(),self.body_color.blueF()),
                     transform=None if self.camera_edit is None else self.camera_edit.transform)
                 self.mesh_presented_index = index
@@ -1013,7 +1076,7 @@ class MotionView(ViewportBase):
                     mesh=take.arrays['mesh']
                     renderer.deform(mesh[frame],(str(take.project),id(mesh),frame))
                     color=QColor(self.scene_colors.get(take.ident,'#b5b5b5'))
-                    renderer.draw(*self._paint_camera,self.width(),self.height(),
+                    self.draw_surface(renderer,
                         (color.redF(),color.greenF(),color.blueF()),transform=self.scene_draw_transform(take),clear_depth=slot==0)
                     self.scene_presented[take.ident]=(str(take.project),frame)
                     if take.ident==self.scene_selected:self.mesh_presented_index=frame
@@ -1024,8 +1087,9 @@ class MotionView(ViewportBase):
             finally:painter.endNativePainting()
         elif not actors:
             self._empty_people_notice='No checked person has motion at this time.\nCheck a person or reconstruct the selected result.'
-        painter.setPen(QColor(theme_color('#bebebe')))
-        painter.drawText(18, ui_px(53),f'{len(actors)} people visible | Shared camera / world')
+        if self.show_hud and not self.tracking:
+            painter.setPen(QColor(theme_color('#bebebe')))
+            painter.drawText(18, ui_px(53),f'{len(actors)} people visible | Shared camera / world')
         warnings=self.people_scene.warnings
         if self.mesh_error or warnings:
             painter.setPen(QColor(theme_color('#e0b06c')))
@@ -1036,7 +1100,34 @@ class MotionView(ViewportBase):
         painter = QPainter(self)
         painter.setFont(self.font())
         self._empty_people_notice=None
-        self._paint_camera = self.camera()
+        self.inset_hit = None
+        self._inset_surfaces = [] if self.show_inset and not self.tracking else None
+        tracked = None
+        if self.tracking and self.shot is not None:
+            if self.camera_style:
+                area = self.shot.rect(self.width(),self.height())
+                tracked = self.shot.project_view(self,(area.width(),area.height()))
+            else:
+                tracked = self.shot.project_view(self)
+        if self.tracking and tracked is None:
+            painter.fillRect(self.rect(),QColor('#202020'))
+            painter.setPen(QColor('#dedede'))
+            label = (self.camera_message or 'Loading camera...') if self.shot is None else 'Outside the selected camera take.'
+            painter.drawText(self.rect().adjusted(16,16,-16,-16),Qt.AlignCenter|Qt.TextWordWrap,label)
+            painter.end()
+            return
+        if self.tracking and self.camera_style:
+            from .camera_inset import draw_camera_body
+            painter.fillRect(self.rect(),QColor('#191919'))
+            self.mesh_presented_index = None
+            self.scene_presented = {}
+            self.camera_body_error = draw_camera_body(self,painter,area,tracked)
+            if self.camera_body_error:
+                painter.setPen(QColor('#e8c38d'))
+                painter.drawText(area,Qt.AlignCenter|Qt.TextWordWrap,self.camera_body_error)
+            painter.end()
+            return
+        self._paint_camera = tracked if self.tracking else self.camera()
         painter.setRenderHint(QPainter.Antialiasing)
         painter.fillRect(self.rect(), QColor(theme_color("#383838")))
 
@@ -1106,10 +1197,11 @@ class MotionView(ViewportBase):
             index=min(self.index,len(self.first_person_hands)-1)
             bone_actors=None
             self.draw_mano_hands(painter, index)
-            painter.setPen(QColor(theme_color("#bebebe")))
-            painter.drawText(18,ui_px(53),f"Frame {index+1} / {len(self.first_person_hands)}")
+            if self.show_hud and not self.tracking:
+                painter.setPen(QColor(theme_color("#bebebe")))
+                painter.drawText(18,ui_px(53),f"Frame {index+1} / {len(self.first_person_hands)}")
         elif self.joints is not None:
-            index = min(self.index, len(self.joints) - 1)
+            index = min(self.body_index(), len(self.joints) - 1)
             joints = self.joints[index, :22]
             # Root trajectory preserves world translation when following the actor.
             trail = self.joints[max(0, index - 90):index + 1, 0].copy() if self.show_trajectory else []
@@ -1157,12 +1249,13 @@ class MotionView(ViewportBase):
                 painter.drawPolygon(QPolygonF([QPointF(*point) for point in arrow]))
             self.draw_mesh(painter,index)
             bone_actors=None
-            painter.setPen(QColor(theme_color("#bebebe")))
-            painter.drawText(QRectF(18, ui_px(39), self.width() - 36, ui_px(20)), Qt.AlignLeft, f"Frame {index + 1} / {len(self.joints)}")
-            painter.drawText(QRectF(18, ui_px(60), self.width() - 36, ui_px(20)), Qt.AlignLeft,
-                             f"X {joints[0, 0]:+.2f}   Z {joints[0, 2]:+.2f} m")
+            if self.show_hud and not self.tracking:
+                painter.setPen(QColor(theme_color("#bebebe")))
+                painter.drawText(QRectF(18, ui_px(39), self.width() - 36, ui_px(20)), Qt.AlignLeft, f"Frame {index + 1} / {len(self.joints)}")
+                painter.drawText(QRectF(18, ui_px(60), self.width() - 36, ui_px(20)), Qt.AlignLeft,
+                                 f"X {joints[0, 0]:+.2f}   Z {joints[0, 2]:+.2f} m")
         edit = self.camera_edit or self.first_person_camera_edit
-        if self.show_cameras or edit is not None:
+        if (self.show_cameras and not self.tracking) or edit is not None:
             from .camera_tracks import at,geometry
             for camera,trail in self.camera_records:
                 scene_time = self.scene_time if edit is None else camera["start"]
@@ -1200,6 +1293,26 @@ class MotionView(ViewportBase):
             painter.setPen(QColor(theme_color('#bcbcbc')))
             painter.drawText(self.rect().adjusted(25,60,-25,-60),Qt.AlignCenter|Qt.TextWordWrap,
                 self._empty_people_notice)
+        if self.show_hud and not self.tracking:
+            self.draw_hud(painter, correction_plane_visible)
+        if self.tracking:
+            frame = self.shot.rect(self.width(),self.height())
+            bar = QColor('#191919')
+            painter.setClipping(False)
+            painter.fillRect(0,0,frame.x(),self.height(),bar)
+            painter.fillRect(frame.right()+1,0,self.width()-frame.right()-1,self.height(),bar)
+            painter.fillRect(0,0,self.width(),frame.y(),bar)
+            painter.fillRect(0,frame.bottom()+1,self.width(),self.height()-frame.bottom()-1,bar)
+        else:
+            self.draw_names(painter,self.scene_actors() if self.people_scene is not None else [] if self.people_mode else None)
+        if self._inset_surfaces is not None:
+            from .camera_inset import draw_inset
+            self.inset_hit = draw_inset(self,painter,self._inset_surfaces)
+            self._inset_surfaces = None
+        self._paint_camera = None
+        painter.end()
+
+    def draw_hud(self, painter, correction_plane_visible):
         painter.setPen(QColor(theme_color("#dedede")))
         painter.drawText(18, ui_px(23), "User Perspective" if self.view_name == "Perspective" else self.view_name + " Perspective")
         if correction_plane_visible:
@@ -1250,9 +1363,3 @@ class MotionView(ViewportBase):
                 painter.setPen(QColor("#171717"))
                 painter.drawText(QRectF(end.x() - 8, end.y() - 8, 16, 16), Qt.AlignCenter, letter)
             self._gizmo_hits.append((end, name))
-        # Keep names readable even when a badge approaches the viewport HUD.
-        self.draw_names(painter,self.scene_actors() if self.people_scene is not None else [] if self.people_mode else None)
-        self._paint_camera = None
-        painter.end()
-
-

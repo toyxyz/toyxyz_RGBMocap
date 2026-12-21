@@ -14,6 +14,13 @@ The tracker struggles with objects that appear small or move quickly in the vide
 
 ## Sample videos
 
+### Sequence 02 — One dance, three views
+
+https://github.com/user-attachments/assets/04829661-7f1b-4ece-a71a-54d44273fe8d
+
+Compare **RGB MoCap** (left), **Higgsfield Isekai** (center) and **Magi-2** (right).
+Watch when the dancer covers their eyes, reaches out and leans to the side.
+
 ### Motion capture
 
 https://github.com/user-attachments/assets/b948dd8c-43b9-493a-9d7f-2fae0317695e
@@ -31,6 +38,15 @@ https://github.com/user-attachments/assets/df3928a9-fed5-4a81-9100-e1e31747a1a5
 https://github.com/user-attachments/assets/1759f1bf-a0d0-409f-84d8-dde9409cfe6f
 
 [Download original sample](docs/samples/character-retargeting.mp4)
+
+### Using a 3D MP4 as a motion reference
+
+https://github.com/user-attachments/assets/5f4d0eea-b5e2-411f-b4a8-f84a62ae055c
+
+The left panel shows the Sport mannequin exported from RGB MoCap. The right
+panel shows a character generated separately in Higgsfield Isekai using that
+MP4 as a motion reference. Compare the footwork and hand gestures during the
+turn. [How to frame and export a shot](#tracked-camera-and-3d-mp4)
 
 ### Multi Cam MoCap
 
@@ -203,6 +219,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Stream selected people's bones to Blender during playback or scrubbing, then bake their full recorded motion into Blender Actions. [Download the Blender add-on ZIP](blender_addon/rgbmocap_bone_stream.zip?raw=1) · [Installation and controls](docs/USER_GUIDE.md#stream-bones-to-blender)
 - Stream motion to UE5 Manny, Quinn or MetaHuman through Unreal Live Link. RGB MoCap Connect can bake a paused take straight to an Unreal Animation Sequence and save a synchronized expression sequence for a Face-enabled MetaHuman. [Prebuilt Windows bundles](docs/UNREAL_LIVE_LINK.md#prebuilt-downloads) · [Bake and Sequencer setup](docs/UNREAL_LIVE_LINK.md#bake-a-connected-take)
 - Preview and correct GEM-X's native SOMA motion, retarget to humanoid characters, and export the Native77 skeleton as FBX or BVH. The Blender bundle includes the evaluated surface and input video.
+- [Edit virtual cameras and export a 3D MP4](#tracked-camera-and-3d-mp4). Follow a body point, cut between angles and animate zooms or orbits.
 - Save side-by-side input video and the current 3D viewport as MP4 with **File > Export Preview...** (offline models).
 - **Pixelate / Hide video** obscures on-screen previews and source thumbnails. Tracking, reconstruction and **Export Preview** use unobscured video. [Preview controls](docs/USER_GUIDE.md#people-preview-and-navigation)
 - Inspect source-video/bone alignment in Camera Preview and display saved cameras in 3D, with optional background rotation refinement for FlowHMR/ExMR.
@@ -235,6 +252,40 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 
 In Blender 5.0 or later, use the [Toyxyz Blender Retargeter](https://github.com/toyxyz/toyxyz-blender-retargeter)
 add-on to transfer exported RGB MoCap animation to another humanoid rig.
+
+## Tracked camera and 3D MP4
+
+Open a reconstructed ExMR, GVHMR or standard FlowHMR take. Enable **Camera Preview**
+to see the shot in a corner while you orbit the scene. Click the inset to
+enlarge it. Click **Track Camera** to return to the orbit view.
+
+| Camera Preview | Track Camera |
+| --- | --- |
+| ![Orbit view with a live camera inset](docs/images/tracked-camera-inset.png) | ![Enlarged tracked view with head tracking and Pan only](docs/images/tracked-camera-view.png) |
+
+1. **Frame the subject.** Select **Follow > Head** or use **Pick** on the
+   mannequin. **Pan only** follows that point without zooming. Adjust **X**
+   and **Y** to leave room for the hands and feet.
+2. **Add a shot.** With the inset open, orbit to a new angle and click
+   **+ Camera** at the playhead. On the Camera row, drag a clip to move it
+   or drag an edge to trim it. Choose **Video** to return to the source camera.
+3. **Animate the camera.** For a two-second zoom at 30 fps, use **Set lens**
+   to key **24 mm** at frame 1 and **70 mm** with **Smooth** at frame 61
+   in the same shot. Use **Move…** to blend into another shot or orbit the subject.
+
+Camera edits stay with the take and leave the reconstructed motion unchanged.
+For a clean [motion reference](#using-a-3d-mp4-as-a-motion-reference), choose
+**Sport** for a fitted shirt and shorts or **Original** for the source mesh.
+Set the timeline trim and choose the output you need.
+
+| To save | Choose |
+| --- | --- |
+| The selected mannequin on gray, without grids or overlays | **File > Export 3D MP4...** with the inset or tracked view active |
+| The current 3D view with visible overlays | **File > Export 3D MP4...** with both off |
+| Original video beside the viewport | **File > Export Preview...** |
+
+MP4 files include source audio when available. Camera motion is estimated and
+may drift. See [framing keys and supported cameras](docs/USER_GUIDE.md#track-camera-in-the-3d-viewport).
 
 ## FlowHMR motion for commercial projects
 

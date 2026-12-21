@@ -8,6 +8,8 @@ from .footlock_editor import BODY_SUMMARY_LABEL, CONTACT_LABELS, OPTIONS_SUMMARY
 
 
 class TimelineSlider(FootLockEditor,QSlider):
+    camera_menu = Signal(int,object)
+    camera_edited = Signal(object,str,int,int)
     clip_changed = Signal(int, int)  # Inclusive in, exclusive out, in media frames.
     trim_started = Signal()
     contacts_changed=Signal(object,object)
@@ -18,6 +20,7 @@ class TimelineSlider(FootLockEditor,QSlider):
 
     def __init__(self, orientation=Qt.Horizontal, parent=None):
         super().__init__(orientation, parent)
+        self.camera_track = None
         self.init_contacts()
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -138,7 +141,39 @@ class TimelineSlider(FootLockEditor,QSlider):
             self._clamp_view()
         self.update()
 
+    def set_camera_track(self,track):
+        if self.camera_track is track:
+            return
+        resize = (track is None)!=(self.camera_track is None)
+        self.camera_track = track
+        self._cache_key = None
+        if resize:
+            self._layout_contacts()
+        self.update()
+
+    def on_camera(self,pos):
+        return (self.camera_track is not None and self.LEFT<=pos.x()<=self.width()-self.RIGHT
+                and self._fixed_contact_y()-self.TRACK_HEIGHT<=pos.y()<self._fixed_contact_y())
+
+    def contextMenuEvent(self,event):
+        if self.on_camera(event.pos()):
+            self.camera_menu.emit(self._edge_position(event),event.globalPos())
+            event.accept()
+            return
+        super().contextMenuEvent(event)
+
     def mousePressEvent(self, event):
+        if self.on_camera(event.position()) and event.button()==Qt.LeftButton:
+            self.setFocus(Qt.MouseFocusReason)
+            drag = self.camera_track.hit(self,event)
+            if drag is None:
+                self.setValue(self._position(event))
+            else:
+                self.camera_track.drag = drag
+                self.trim_started.emit()
+                self.setCursor(Qt.ClosedHandCursor if drag.length else Qt.SizeHorCursor)
+            event.accept()
+            return
         if self._foot_press(event):return
         pos=event.position()
         if (self.object_contact_bounds is None and getattr(self,"contacts_supported",True) and event.button()==Qt.LeftButton and self.contact_summary_y()<=pos.y()<self.contact_detail_y()
@@ -172,7 +207,20 @@ class TimelineSlider(FootLockEditor,QSlider):
         else:
             super().mousePressEvent(event)
 
+    def keyPressEvent(self,event):
+        if self.camera_track and self.camera_track.drag and event.key()==Qt.Key_Escape:
+            self.camera_track.drag = None
+            self.unsetCursor()
+            self.update()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def mouseMoveEvent(self, event):
+        if self.camera_track and self.camera_track.drag:
+            self.camera_track.move(self,self._position(event))
+            event.accept()
+            return
         if self._foot_move(event):return
         if self._pan_origin is not None:
             pixel, start = self._pan_origin
@@ -191,12 +239,29 @@ class TimelineSlider(FootLockEditor,QSlider):
             if foot is not None and self.contact_edit_enabled and event.position().x()>=self.LEFT:
                 _,mode=self._contact_hit(foot,event)
                 self.setCursor(Qt.SizeHorCursor if mode in ('left','right') else Qt.OpenHandCursor if mode=='move' else Qt.CrossCursor)
+            elif self.on_camera(event.position()):
+                drag = self.camera_track.hit(self,event)
+                self.setCursor(Qt.PointingHandCursor if not drag else
+                               Qt.OpenHandCursor if drag.length else Qt.SizeHorCursor)
             else:self.setCursor(Qt.OpenHandCursor if self.playhead_rect().contains(event.position())
                 else Qt.PointingHandCursor if self._in_ruler(event)
                 else Qt.SizeHorCursor if self._trim_handle(event) else Qt.ArrowCursor)
             event.accept()
 
     def mouseReleaseEvent(self, event):
+        track = self.camera_track
+        if track and track.drag and event.button()==Qt.LeftButton:
+            track.move(self,self._position(event))
+            drag = track.drag
+            track.drag = None
+            self.unsetCursor()
+            if drag.target is None:
+                self.setValue(drag.anchor)
+            elif drag.edge!=drag.target:
+                action = 'slide' if drag.length else 'resize'
+                self.camera_edited.emit(track.sequence,action,drag.edge,drag.target)
+            event.accept()
+            return
         if self._foot_release(event):return
         if event.button() == Qt.MiddleButton:
             self._pan_origin = None
@@ -216,13 +281,19 @@ class TimelineSlider(FootLockEditor,QSlider):
 
     def event(self, event):
         if event.type()==QEvent.ToolTip:  # the Options group's words on its name and on each row's name
-            text=self.contact_tooltip(QPointF(event.pos()))
+            if self.on_camera(event.pos()):
+                text = self.camera_track.tooltip(self._edge_position(event),self.fps)
+            else:
+                text=self.contact_tooltip(QPointF(event.pos()))
             if text:QToolTip.showText(event.globalPos(),text,self)
             else:QToolTip.hideText();event.ignore()
             return True
         return super().event(event)
 
     def wheelEvent(self, event):
+        if self.camera_track and self.camera_track.drag:
+            event.accept()
+            return
         if (self.contact_scroll.isVisible() and event.position().y()>=self.contact_detail_y()
                 and not event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)):
             delta=event.pixelDelta().y() or round(event.angleDelta().y()*self.TRACK_HEIGHT/120)
@@ -272,6 +343,8 @@ class TimelineSlider(FootLockEditor,QSlider):
                 left, right = self.clip_edges() if row == 0 else (self.LEFT, self.width() - self.RIGHT)
                 left, right = max(self.LEFT, left), min(self.width() - self.RIGHT, right)
                 p.fillRect(QRectF(left, y + 2, max(0, right - left), row_height - 5), tint)
+            if self.camera_track is not None:
+                self.camera_track.paint(p,self)
             self.paint_contact_tracks(p)
             # Draw the time grid above the translucent tracks. The visible tick
             # count remains bounded by viewport width, independent of duration.
@@ -315,6 +388,8 @@ class TimelineSlider(FootLockEditor,QSlider):
         p = QPainter(self)
         p.setFont(self.font())
         p.drawPixmap(0, 0, self._cache)
+        if self.camera_track and self.camera_track.drag:
+            self.camera_track.paint_drag(p,self)
         self.paint_contact_selection(p)
         x = self.frame_x(self.value())
         p.setPen(QPen(QColor(theme_color("#74a6e0")), 1.4))

@@ -22,15 +22,15 @@ def file_stamp(path):
 
 
 def output_layout(video, viewport):
-    """Keep both complete images; even MP4 dimensions, at most a 4K frame."""
-    if min(video.width(), video.height(), viewport.width(), viewport.height()) <= 0:
-        raise ValueError('The video and 3D viewport must both be ready.')
+    """Omit the left panel when video is None. Keep even dimensions up to 4K."""
+    if viewport.isNull() or (video is not None and video.isNull()):
+        raise ValueError('The requested preview images must be ready.')
     height = viewport.height()
-    left = height * video.width() / video.height()
+    left = height * video.width() / video.height() if video is not None else 0
     right = viewport.width()
     scale = min(1., 3840 / (left + right), 2160 / height)
     even = lambda x: max(2, int(x * scale) // 2 * 2)
-    return even(left), even(right), even(height)
+    return (even(left) if left else 0), even(right), even(height)
 
 
 def compose_frame(video, viewport, layout):
@@ -41,6 +41,8 @@ def compose_frame(video, viewport, layout):
     try:
         painter.setRenderHint(QPainter.SmoothPixmapTransform)
         for image, x, width in ((video, 0, left), (viewport, left, right)):
+            if not width:
+                continue
             scale = min(width / image.width(), height / image.height())
             w, h = image.width() * scale, image.height() * scale
             painter.drawImage(QRectF(x + (width - w) / 2, (height - h) / 2, w, h), image)
@@ -81,7 +83,7 @@ class PreviewEncoder(QThread):
         with self.condition:
             if self.pending is not None or self.ending or self.stop_requested.is_set():
                 raise RuntimeError('Preview export is no longer accepting frames.')
-            self.pending = index, QImage(video), QImage(viewport)
+            self.pending = index, QImage(video) if video is not None else None, QImage(viewport)
             self.condition.notify()
 
     def finish_frames(self):

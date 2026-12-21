@@ -1,11 +1,11 @@
-"""Export the actual current viewport, paired with the selected decoded video."""
+"""Export the actual current viewport, optionally paired with the selected decoded video."""
 from pathlib import Path
 import time
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout
 
-from .preview_export import PreviewEncoder, output_layout
+from .preview_export import PreviewEncoder, file_stamp, output_layout
 
 
 class ExportProgress(QDialog):
@@ -42,20 +42,28 @@ class ExportProgress(QDialog):
 
 
 class PreviewExport(QObject):
-    def __init__(self, window, destination, resume=False):
-        super().__init__(window)
+    def __init__(self, window, destination, resume=False, *, viewport_only=False):
+        super().__init__()
         self.window, self.destination, self.resume = window, Path(destination), resume
+        self.expected_destination = file_stamp(self.destination)
+        self.viewport_only = viewport_only
         self.writer = None
         self.error = None
         self.cancelling = self.close_window = False
         self.phase = 'waiting'
         self.started = self.wait_started = time.monotonic()
         self.first, self.end = window.slider.clip_in, window.slider.clip_out
-        self.target, self.rendered = self.first, 0
         self.fps = window.info['fps']
         self.decoder, self.generation = window.video_view.decoder, window.video_view.generation
         self.original_frame = window.slider.value()
         view = window.motion_view
+        self.mannequin = None
+        if viewport_only and (view.tracking or view.show_inset):
+            from .mannequin_export import MannequinCapture, tracked_range
+            self.mannequin = MannequinCapture(view)
+            self.first,self.end = tracked_range(view.shot,self.first,self.end,window.source_offset,self.fps)
+        self.setParent(window)
+        self.target, self.rendered = self.first, 0
         self.view_size = view.size()
         self.context = self.scene_context()
         self.camera = {name: getattr(view, name).copy() if hasattr(getattr(view, name), 'copy') else getattr(view, name)
@@ -69,6 +77,7 @@ class PreviewExport(QObject):
         self.dialog = getattr(window, '_preview_export_dialog', None)
         if self.dialog is None:
             self.dialog = window._preview_export_dialog = ExportProgress(window)
+        self.dialog.setWindowTitle('Export 3D MP4' if viewport_only else 'Export Preview')
         self.dialog.allow_close = False
         self.dialog.cancel_button.setEnabled(True)
         self.dialog.progress.setValue(0)
@@ -84,14 +93,19 @@ class PreviewExport(QObject):
     def scene_context(self):
         w = self.window
         v = w.motion_view
+        shot = v.shot if v.tracking or self.mannequin else None
         return (w.project, w.workspace_root, w.active_result, w.model_choice.currentData(),
-                id(v.joints), id(v.people_scene), id(v.target_frames), id(v.mesh_frames), id(v.native_vertices))
+                v.tracking, v.camera_style if shot else None, id(shot), shot.revision if shot else None,
+                id(v.joints), id(v.people_scene), id(v.target_frames), id(v.rotations),
+                id(v.mesh_frames), id(v.native_vertices))
 
     def video_ready(self, index):
         if self.phase == 'waiting' and index == self.target:
             QTimer.singleShot(0, self.check)
 
     def character_failed(self, key, message):
+        if self.mannequin or (self.window.motion_view.tracking and self.window.motion_view.camera_style):
+            return
         w = self.window
         if any(c.get('visible', True) and
                (key == str(w.character_path(c['asset'])) or
@@ -102,6 +116,8 @@ class PreviewExport(QObject):
     def characters_ready(self):
         from bisect import bisect_right
         w = self.window
+        if self.mannequin or (w.motion_view.tracking and w.motion_view.camera_style):
+            return True
         expected = 0
         for character in w.characters:
             if not character.get('visible', True):
@@ -178,7 +194,7 @@ class PreviewExport(QObject):
         video, view = w.video_view, w.motion_view
         if video.decoder is not self.decoder or video.generation != self.generation:
             self.fail('The input video changed during export.');return
-        if view.size() != self.view_size:
+        if not self.mannequin and view.size() != self.view_size:
             self.fail('The viewport size changed during export. Please try again.');return
         if self.scene_context() != self.context:
             self.fail('The displayed motion changed during export. Please try again.');return
@@ -195,26 +211,49 @@ class PreviewExport(QObject):
             # Retain the chosen framing even if an asynchronous asset completes.
             for name, value in self.camera.items():
                 setattr(view, name, value.copy() if hasattr(value, 'copy') else value)
+            image = self.mannequin.render() if self.mannequin else self.capture_viewport(view)
+            source_frame = None if self.viewport_only else video.frame
+            if self.writer is None:
+                writer = PreviewEncoder(self.destination, output_layout(source_frame, image), self.fps,
+                    total, self.audio, self.audio_start, self,
+                    rate=w._original_rate if w.project is not None else None)
+                if writer.expected_destination != self.expected_destination:
+                    raise RuntimeError('The destination changed during export. Choose another filename.')
+                self.writer = writer
+                self.writer.frame_written.connect(self.written)
+                self.writer.finished.connect(self.finish)
+                self.writer.start()
+                w.log.append(f'Export Preview: {total} frames at {self.fps:g} fps → {self.destination}')
+            self.phase = 'writing'
+            self.writer.submit(self.target, source_frame, image)
+        except Exception as exc:
+            self.fail(str(exc))
+
+    def capture_viewport(self, view):
+        show_hud = view.show_hud
+        show_inset = view.show_inset
+        try:
+            view.show_inset = False
+            if self.viewport_only:
+                view.show_hud = False
             if hasattr(view, 'grabFramebuffer'):
                 if not view.isValid():
                     raise RuntimeError('The 3D viewport is not ready.')
                 image = view.grabFramebuffer()
             else:
                 image = view.grab().toImage()
-            if image.isNull():
-                raise RuntimeError('Cannot capture the current 3D viewport.')
-            if self.writer is None:
-                self.writer = PreviewEncoder(self.destination, output_layout(video.frame, image), self.fps,
-                    total, self.audio, self.audio_start, self,
-                    rate=w._original_rate if w.project is not None else None)
-                self.writer.frame_written.connect(self.written)
-                self.writer.finished.connect(self.finish)
-                self.writer.start()
-                w.log.append(f'Export Preview: {total} frames at {self.fps:g} fps → {self.destination}')
-            self.phase = 'writing'
-            self.writer.submit(self.target, video.frame, image)
-        except Exception as exc:
-            self.fail(str(exc))
+        finally:
+            view.show_hud = show_hud
+            view.show_inset = show_inset
+        if image.isNull():
+            raise RuntimeError('Cannot capture the current 3D viewport.')
+        if view.tracking:
+            if view.camera_style and view.camera_body_error:
+                raise RuntimeError(view.camera_body_error)
+            if view.shot is None or view.shot.project_view(view) is None:
+                raise RuntimeError('Trim the export to the selected camera take.')
+            image = image.copy(view.shot.rect(image.width(),image.height()))
+        return image
 
     def written(self, index):
         if self.cancelling:
@@ -237,6 +276,11 @@ class PreviewExport(QObject):
         self.phase = 'done'
         self.timer.stop()
         w = self.window
+        if self.mannequin:
+            try:
+                self.mannequin.close()
+            except RuntimeError as error:
+                w.log.append(f'Could not release the camera framebuffer. {error}')
         try:
             w.video_view.decode_error.disconnect(self.decode_failed)
             w.video_view.frame_presented.disconnect(self.video_ready)
@@ -276,12 +320,17 @@ class PreviewExport(QObject):
 
 class PreviewExportWorkspace:
     def refresh_preview_export_action(self, *args):
-        self.export_preview_action.setEnabled(self.preview_export_available())
+        enabled = self.preview_export_available()
+        self.export_preview_action.setEnabled(enabled)
+        view = self.motion_view
+        tracked = view.tracking or view.show_inset
+        self.export_3d_mp4_action.setEnabled(enabled and (not tracked or view.shot is not None))
 
     def preview_export_available(self):
         view = self.motion_view
         return (not self.busy and not self.contact_saving and not getattr(self, '_preview_export', None)
                 and not self._workspace_loading
+                and (not view.tracking or view.shot is not None)
                 and (self.model_choice.currentData() != 'mamma' or (not self.mamma_pending and not self._mamma_switching))
                 and self.info is not None and self.video_readable and self.video_view.frame is not None
                 and (self.preview_signature is None or (self.preview_data is not None
@@ -290,27 +339,31 @@ class PreviewExportWorkspace:
                      and self.preview_data.project == self.project))
                 and (view.joints is not None or view.people_scene is not None or bool(getattr(self, 'character_assets', {}))))
 
-    def save_preview(self):
+    def save_preview(self, *, viewport_only=False):
         if not self.preview_export_available():
             return
         resume = self.timer.isActive()
         self.stop_playback()
-        picker = QFileDialog(self, 'Export Preview')
+        title = 'Export 3D MP4' if viewport_only else 'Export Preview'
+        picker = QFileDialog(self, title)
         picker.setAcceptMode(QFileDialog.AcceptSave)
         picker.setNameFilter('MP4 video (*.mp4)')
         picker.setDefaultSuffix('mp4')
-        picker.selectFile(Path(self.video_path).stem + '-preview.mp4')
+        suffix = '-3d.mp4' if viewport_only else '-preview.mp4'
+        if viewport_only and (self.motion_view.tracking or self.motion_view.show_inset):
+            suffix = '-camera.mp4'
+        picker.selectFile(Path(self.video_path).stem + suffix)
         if not picker.exec():
             if resume:self.toggle_play()
             return
         try:
-            self.start_preview_export(picker.selectedFiles()[0], resume=resume)
+            self.start_preview_export(picker.selectedFiles()[0], resume=resume, viewport_only=viewport_only)
         except (OSError, ValueError, RuntimeError) as exc:
             self.status.setText('Cannot export preview: ' + str(exc))
-            QMessageBox.warning(self, 'Export Preview', str(exc))
+            QMessageBox.warning(self, title, str(exc))
             if resume:self.toggle_play()
 
-    def start_preview_export(self, destination, *, resume=None):
+    def start_preview_export(self, destination, *, resume=None, viewport_only=False):
         if not self.preview_export_available():
             raise ValueError('Load an offline motion and its video before exporting a preview.')
         path = Path(destination).resolve()
@@ -324,7 +377,8 @@ class PreviewExportWorkspace:
             raise ValueError('The timeline trim is invalid.')
         from .video import executable
         executable('ffmpeg')
-        controller = PreviewExport(self, path, self.timer.isActive() if resume is None else resume)
+        controller = PreviewExport(self, path, self.timer.isActive() if resume is None else resume,
+                                   viewport_only=viewport_only)
         self._preview_export = controller
-        self.export_preview_action.setEnabled(False)
+        self.refresh_preview_export_action()
         controller.start()

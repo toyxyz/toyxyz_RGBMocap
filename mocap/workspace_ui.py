@@ -302,12 +302,22 @@ def build_workspace(w):
     w.face_overlay.setToolTip(tooltip_text('Show tracked facial landmarks on the motion mesh. Display only.'))
     w.face_overlay.toggled.connect(w.render_changed)
     motion_header.addWidget(w.face_overlay)
+    w.camera_preview = QCheckBox('Camera Preview')
+    w.camera_preview.setToolTip(tooltip_text('Show a live view through the tracked camera in the corner of the 3D scene. Click to enlarge. Export 3D MP4 renders the selected mannequin through this camera without overlays.'))
+    camera_row = QWidget()
+    camera_row.setObjectName("editorHeader")
+    camera_row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+    camera_bar = QHBoxLayout(camera_row)
+    camera_bar.setContentsMargins(9, 3, 6, 3)
+    camera_bar.setSpacing(12)
     w.view_choice = QComboBox()
     w.view_choice.setToolTip(tooltip_text('Choose a viewing direction. This changes the camera, not the motion.'))
-    w.view_choice.addItems(["Perspective", "Front", "Back", "Right", "Left", "Top", "Bottom", "Camera Preview"])
+    w.view_choice.addItems(["Perspective", "Front", "Back", "Right", "Left", "Top", "Bottom", "Camera Preview", "Track Camera"])
     from .camera_ui import CameraTools
     w.camera_tools=CameraTools(w,camera_stack,motion_header)
     w.view_choice.currentTextChanged.connect(w.camera_tools.set_view)
+    w.camera_preview.toggled.connect(w.camera_tools.sync)
+    w.motion_view.enlarge_camera.connect(lambda:w.view_choice.setCurrentText('Track Camera'))
     def view_changed(name):
         w.view_choice.blockSignals(True)
         w.view_choice.setCurrentText(name)
@@ -315,6 +325,7 @@ def build_workspace(w):
     w.motion_view.view_changed.connect(view_changed)
     motion_header.addWidget(w.view_choice)
     frame_view = button("Frame All", lambda:w.camera_tools.canvas.reset_view() if w.camera_tools.preview() else w.motion_view.frame_all(), motion_header)
+    w.frame_view = frame_view
     frame_view.setToolTip('Fit all visible people in the 3D view.')
     w.viewport_footer = QWidget()
     w.viewport_footer.setObjectName("editorHeader")
@@ -336,14 +347,28 @@ def build_workspace(w):
             if attr=='show_cameras':w.camera_tools.sync()
             w.motion_view.update()
         check.toggled.connect(toggle)
-        viewport_footer.addWidget(check)
+        if attribute=='show_cameras':
+            camera_bar.addWidget(check)
+        else:
+            viewport_footer.addWidget(check)
     w.follow_actor = QCheckBox("Follow Actor")
     w.follow_actor.setToolTip(tooltip_text('Move the viewing camera with the person during playback. Does not change the animation.'))
     w.follow_actor.setChecked(True)
     w.follow_actor.toggled.connect(w.motion_view.set_follow)
-    viewport_footer.addWidget(w.follow_actor)
+    camera_bar.addWidget(w.follow_actor)
+    camera_bar.addStretch()
+    camera_bar.addWidget(w.camera_preview)
     viewport_footer.addStretch()
     motion_panel.layout().addWidget(w.viewport_footer)
+    from .shot_controls import ShotControls
+    w.shot_controls = ShotControls(w)
+    motion_panel.layout().addWidget(w.shot_controls)
+    w.track_camera = QPushButton('Track Camera')
+    w.track_camera.setCheckable(True)
+    w.track_camera.setToolTip('Look through the active timeline camera in 3D. Click again to return to the orbit view.')
+    w.track_camera.clicked.connect(lambda checked:w.view_choice.setCurrentText('Track Camera' if checked else w.motion_view.view_name))
+    camera_bar.addWidget(w.track_camera)
+    motion_panel.layout().insertWidget(1,camera_row)
     object_tools = QHBoxLayout()
     object_tools.setContentsMargins(8, 0, 6, 0)
     w.build_object_edit_controls(object_tools)
@@ -357,6 +382,9 @@ def build_workspace(w):
     workspace_split.addWidget(editors)
 
     w.slider = TimelineSlider(Qt.Horizontal)
+    w.slider.camera_menu.connect(w.shot_controls.sequence.menu_at)
+    w.slider.camera_edited.connect(lambda seq,action,edge,target:
+        w.shot_controls.sequence.edit(action,target,index=edge,sequence=seq))
     w.motion_view.foot_lock_activity = w.slider.active_contacts
     w.motion_view.hand_lock_activity = w.slider.active_hand_contacts
     w.slider.contacts_preview_changed.connect(w.motion_view.update)
@@ -388,6 +416,7 @@ def build_workspace(w):
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Use Audio in the Movie Clip header to toggle preview sound.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
+        "Camera: drag clips or IN/OUT edges. Right-click to edit. Gold diamonds mark lens keys.\n"
         "For the selected person, only enabled Motion Correction tracks are shown.\n"
         "Expand Options to edit the frame ranges of enabled correction options.\n"
         "Select an object for its two hand contact tracks and choose the person under Contact with.\n"
@@ -953,6 +982,9 @@ def build_workspace(w):
     file_menu.addSeparator()
     w.export_action = file_menu.addAction("Export...", w.save_fbx)
     w.export_action.setToolTip(tooltip_text('Export the displayed motion as FBX, BVH or a portable Blender project. Choose the current take or all takes of checked people when available. MAMMA also offers a whole-scene Blender bundle.'))
+    w.export_3d_mp4_action = file_menu.addAction('Export 3D MP4...', lambda: w.save_preview(viewport_only=True))
+    w.export_3d_mp4_action.setToolTip(tooltip_text('Camera Preview or Track Camera saves the selected body style on gray. Otherwise save the current 3D viewport. Includes source audio when available.'))
+    w.export_3d_mp4_action.setEnabled(False)
     w.export_preview_action = file_menu.addAction('Export Preview...', w.save_preview)
     w.export_preview_action.setToolTip(tooltip_text('Save the original input video beside the current 3D viewport as MP4 over the timeline trim. Keeps the current view, visible people/characters and viewport overlays. Includes source audio when available.'))
     w.export_preview_action.setEnabled(False)
