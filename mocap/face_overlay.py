@@ -10,13 +10,14 @@ def draw_faces(view, actors, lines3d):
     if archive is None:
         return
     if actors is None:
-        if view.path is None or view.mesh_presented_index!=view.index:
+        frame = view.body_index()
+        if view.path is None or view.mesh_presented_index!=frame:
             return
         native=view.native_vertices is not None
         asset=view.raw_asset.get('raw_asset') if native and view.raw_asset else view.mesh_asset
         frames=view.native_vertices if native else view.mesh_frames
         edit=view.camera_edit
-        entries=[(None,view.path.parent,view.index,frames,asset,native,None if edit is None else edit.transform)]
+        entries=[(None,view.path.parent,frame,frames,asset,native,None if edit is None else edit.transform)]
     else:
         entries=[]
         for take,frame in actors:

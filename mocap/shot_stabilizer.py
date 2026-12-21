@@ -1,11 +1,35 @@
 """Bounded symmetric filters. Scrubbing and encoding use the same samples."""
 import numpy as np
+from scipy.spatial.transform import Rotation
 
 FOCUS = {'Auto':(), 'Head':(15,), 'Chest':(9,), 'Hips':(0,),
          'Left hand':(20,), 'Right hand':(21,), 'Left foot':(7,10), 'Right foot':(8,11)}
 
 
 PARENTS = (0,0,0,1,2,3,4,5,6,7,8,9,9,9,12,13,14,16,17,18,19)
+
+
+def orbit_pose(pose,pivot,degrees):
+    if not degrees or pivot is None:
+        return pose
+    r,eye,k,fy = pose
+    angle = np.deg2rad(degrees)
+    c,s = np.cos(angle),np.sin(angle)
+    yaw = np.array([[c,0,s],[0,1,0],[-s,0,c]])
+    return r@yaw.T,pivot+yaw@(eye-pivot),k,fy
+
+
+def blend_poses(previous,current,pivot,u):
+    a,x,k0,fy0 = previous
+    b,y,k1,fy1 = current
+    delta = Rotation.from_matrix(b@a.T).as_rotvec()
+    r = Rotation.from_rotvec(u*delta).as_matrix()@a
+    # Interpolate camera-relative offsets so opposite views travel around the actor.
+    if pivot is not None and min(a[2]@(pivot-x),b[2]@(pivot-y))>.03:
+        eye = pivot+r.T@((1-u)*(a@(x-pivot))+u*(b@(y-pivot)))
+    else:
+        eye = (1-u)*x+u*y
+    return r,eye,(1-u)*k0+u*k1,(1-u)*fy0+u*fy1
 
 
 def nearest_bone(xy,z,pos):

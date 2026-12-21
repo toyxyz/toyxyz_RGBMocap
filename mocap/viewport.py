@@ -58,6 +58,9 @@ class MotionView(ViewportBase):
         self.first_person_camera_edit = None
         self.rotations = None
         self.mesh_frames = self.mesh_asset = self.mesh_renderer = None
+        self.camera_body_renderer = None
+        self.camera_style = None
+        self.camera_body_error = ''
         self.mesh_binding=None
         self.mesh_error = None
         self.mesh_presented_index = None
@@ -247,7 +250,7 @@ class MotionView(ViewportBase):
 
     def draw_surface(self,renderer,*args,**kwargs):
         renderer.draw(*self._paint_camera,self.width(),self.height(),*args,**kwargs)
-        if self._inset_surfaces is not None:
+        if self._inset_surfaces is not None and not self.camera_style:
             self._inset_surfaces.append((renderer,args,kwargs))
 
     def draw_target(self,slot,asset,frame,key,color,transform=None,clear_depth=True):
@@ -262,6 +265,12 @@ class MotionView(ViewportBase):
         renderer=self.target_renderers[slot];renderer.load(asset);renderer.deform(frame,key)
         self.draw_surface(renderer,color,transform=transform,clear_depth=clear_depth)
 
+    def body_index(self):
+        """The timeline can present the same motion sample more than once."""
+        if self.tracking and self.shot is not None:
+            return self.shot.index(self.scene_time)
+        return self.index
+
     def draw_bones(self,painter,actors=None):
         if not self.show_bones:return
         if actors is None and self.first_person_bones is not None:
@@ -275,7 +284,8 @@ class MotionView(ViewportBase):
                 entries.append(((take.ident,str(take.project)),take.target_asset['bones'],take.arrays['rig'][frame],frame,self.scene_draw_transform(take)))
         elif self.joints is not None:
             if self.target_asset is not None and 'bones' in self.target_asset and self.target_frames is not None:
-                entries.append(('single',self.target_asset['bones'],self.target_frames[self.index],self.index,
+                frame = min(self.body_index(),len(self.target_frames)-1)
+                entries.append(('single',self.target_asset['bones'],self.target_frames[frame],frame,
                                 None if self.camera_edit is None else self.camera_edit.transform))
             else:missing=True
         if OPENGL_VIEW and entries:
@@ -663,9 +673,19 @@ class MotionView(ViewportBase):
     def initializeGL(self):
         self.context().aboutToBeDestroyed.connect(self.cleanup_gl)
 
+    def release_camera_body(self):
+        if self.camera_body_renderer is not None:
+            self.makeCurrent()
+            try:
+                self.camera_body_renderer.close()
+                self.camera_body_renderer = None
+            finally:
+                self.doneCurrent()
+
     def cleanup_gl(self):
         self.clear_characters()
         self.release_scene_renderers()
+        self.release_camera_body()
         if self.object_renderers:
             self.makeCurrent()
             for renderer in self.object_renderers.values():
@@ -882,7 +902,7 @@ class MotionView(ViewportBase):
             if not actors:return None
             center=np.mean([self.scene_joint_points(take,frame)[0] for take,frame in actors],axis=0)
         elif self.joints is not None:
-            center=self.joints[min(self.index,len(self.joints)-1),0]
+            center=self.joints[min(self.body_index(),len(self.joints)-1),0]
         else:return None
         from .floor_overlay import geometry
         return geometry(center,self.correction_floor,self.grid_floor)
@@ -1082,12 +1102,29 @@ class MotionView(ViewportBase):
         self._empty_people_notice=None
         self.inset_hit = None
         self._inset_surfaces = [] if self.show_inset and not self.tracking else None
-        tracked = self.shot.project_view(self) if self.tracking and self.shot is not None else None
+        tracked = None
+        if self.tracking and self.shot is not None:
+            if self.camera_style:
+                area = self.shot.rect(self.width(),self.height())
+                tracked = self.shot.project_view(self,(area.width(),area.height()))
+            else:
+                tracked = self.shot.project_view(self)
         if self.tracking and tracked is None:
             painter.fillRect(self.rect(),QColor('#202020'))
             painter.setPen(QColor('#dedede'))
             label = (self.camera_message or 'Loading camera...') if self.shot is None else 'Outside the selected camera take.'
             painter.drawText(self.rect().adjusted(16,16,-16,-16),Qt.AlignCenter|Qt.TextWordWrap,label)
+            painter.end()
+            return
+        if self.tracking and self.camera_style:
+            from .camera_inset import draw_camera_body
+            painter.fillRect(self.rect(),QColor('#191919'))
+            self.mesh_presented_index = None
+            self.scene_presented = {}
+            self.camera_body_error = draw_camera_body(self,painter,area,tracked)
+            if self.camera_body_error:
+                painter.setPen(QColor('#e8c38d'))
+                painter.drawText(area,Qt.AlignCenter|Qt.TextWordWrap,self.camera_body_error)
             painter.end()
             return
         self._paint_camera = tracked if self.tracking else self.camera()
@@ -1164,7 +1201,7 @@ class MotionView(ViewportBase):
                 painter.setPen(QColor(theme_color("#bebebe")))
                 painter.drawText(18,ui_px(53),f"Frame {index+1} / {len(self.first_person_hands)}")
         elif self.joints is not None:
-            index = min(self.index, len(self.joints) - 1)
+            index = min(self.body_index(), len(self.joints) - 1)
             joints = self.joints[index, :22]
             # Root trajectory preserves world translation when following the actor.
             trail = self.joints[max(0, index - 90):index + 1, 0].copy() if self.show_trajectory else []
@@ -1258,7 +1295,6 @@ class MotionView(ViewportBase):
                 self._empty_people_notice)
         if self.show_hud and not self.tracking:
             self.draw_hud(painter, correction_plane_visible)
-        # Keep names readable even when a badge approaches the viewport HUD.
         if self.tracking:
             frame = self.shot.rect(self.width(),self.height())
             bar = QColor('#191919')

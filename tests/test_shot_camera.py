@@ -233,5 +233,68 @@ class TestShotCamera(unittest.TestCase):
             self.assertIsNone(loaded.guide_error)
 
 
+class SportCameraTests(unittest.TestCase):
+    def test_material_uses_only_neutral_coordinates(self):
+        from mocap.sport_material import garment_coordinates
+        v = np.zeros((10475,3),np.float32)
+        v[:3] = [[-1,1,0],[1,1,0],[0,2,0]]
+        packed = np.r_[v.ravel(),np.ones(30)]
+        original = packed.copy()
+        asset = dict(vertex_count=len(v),packed=packed)
+        coordinates = garment_coordinates(asset)
+        np.testing.assert_array_equal(coordinates[:3],[[-.5,.5,0],[.5,.5,0],[0,1,0]])
+        np.testing.assert_array_equal(original,packed)
+        self.assertEqual(coordinates.dtype,np.float32)
+        with self.assertRaises(ValueError):
+            garment_coordinates(dict(vertex_count=3,mode='raw'))
+
+    def test_registered_native_topology_is_checked(self):
+        from mocap.sport_material import garment_coordinates,load_smplh
+        v = np.zeros((6890,3),np.float32)
+        v[:3] = [[-1,1,0],[1,1,0],[0,2,0]]
+        with tempfile.TemporaryDirectory() as root:
+            model = Path(root)/'model.npz'
+            np.savez(model,v_template=v,f=[[0,1,2]])
+            with patch.dict('mocap.models.BY_KEY',smplh=SimpleNamespace(path=model)):
+                asset = dict(mode='raw',vertex_count=len(v),faces=np.array([0,1,2]))
+                template = load_smplh()
+                model.write_bytes(b'broken model')
+                self.assertIsNone(load_smplh())
+                self.assertEqual(garment_coordinates(asset,template).shape,(6890,3))
+                asset['faces'] = np.array([0,2,1])
+                with self.assertRaises(ValueError):
+                    garment_coordinates(asset,template)
+
+    def test_visible_source_and_take_frame_are_shared(self):
+        from mocap.mannequin_export import selected_surface
+        from mocap.viewport import MotionView
+        frames = np.arange(6).reshape(2,3)
+        shot = SimpleNamespace(project='selected',count=2,index=lambda t:1)
+        view = SimpleNamespace(people_mode=False,shot=shot,scene_time=1.,tracking=True,
+                               single_actor_visible=True,index=3,mesh_frames=frames,mesh_asset={},
+                               mesh_binding=None,native_vertices=None,native_required=False,body_color=None)
+        self.assertEqual(MotionView.body_index(view),1)
+        sample = selected_surface(view)
+        np.testing.assert_array_equal(sample.frame,frames[1])
+        self.assertEqual(sample.key,(id(frames),1))
+        view.tracking = False
+        self.assertEqual(MotionView.body_index(view),3)
+        view.single_actor_visible = False
+        with self.assertRaises(ValueError):
+            selected_surface(view)
+        view.people_mode = True
+        view.scene_colors = {}
+        take = SimpleNamespace(project='selected',ident=5,native_required=True,transform=np.eye(4),
+                               raw_asset=dict(raw_asset={}),arrays=dict(native=frames))
+        view.scene_actors = lambda:[(SimpleNamespace(project='other'),0),(take,1)]
+        sample = selected_surface(view)
+        self.assertTrue(sample.native)
+        self.assertIs(sample.transform,take.transform)
+        np.testing.assert_array_equal(sample.frame,frames[1])
+        view.scene_actors = lambda:[]
+        with self.assertRaises(ValueError):
+            selected_surface(view)
+
+
 if __name__ == '__main__':
     unittest.main()

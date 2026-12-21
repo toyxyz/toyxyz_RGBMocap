@@ -129,7 +129,7 @@ class FootLockEditor:
             self._contact_visibility_changed()
 
     def _fixed_contact_y(self):
-        return self.TRACK_TOP + 2 * self.TRACK_HEIGHT
+        return self.TRACK_TOP + (2 + int(self.camera_track is not None)) * self.TRACK_HEIGHT
 
     def _correction_rows(self, start, end):
         if not self.contacts_supported or not self.correction_tracks_visible or self.object_contact_bounds is not None:

@@ -5,7 +5,7 @@ import time
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 from PySide6.QtWidgets import QDialog, QFileDialog, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout
 
-from .preview_export import PreviewEncoder, output_layout
+from .preview_export import PreviewEncoder, file_stamp, output_layout
 
 
 class ExportProgress(QDialog):
@@ -45,6 +45,7 @@ class PreviewExport(QObject):
     def __init__(self, window, destination, resume=False, *, viewport_only=False):
         super().__init__()
         self.window, self.destination, self.resume = window, Path(destination), resume
+        self.expected_destination = file_stamp(self.destination)
         self.viewport_only = viewport_only
         self.writer = None
         self.error = None
@@ -92,15 +93,18 @@ class PreviewExport(QObject):
     def scene_context(self):
         w = self.window
         v = w.motion_view
+        shot = v.shot if v.tracking or self.mannequin else None
         return (w.project, w.workspace_root, w.active_result, w.model_choice.currentData(),
-                v.tracking, id(v.shot) if v.tracking or self.mannequin else None, id(v.joints), id(v.people_scene), id(v.target_frames), id(v.mesh_frames), id(v.native_vertices))
+                v.tracking, v.camera_style if shot else None, id(shot), shot.revision if shot else None,
+                id(v.joints), id(v.people_scene), id(v.target_frames), id(v.rotations),
+                id(v.mesh_frames), id(v.native_vertices))
 
     def video_ready(self, index):
         if self.phase == 'waiting' and index == self.target:
             QTimer.singleShot(0, self.check)
 
     def character_failed(self, key, message):
-        if self.mannequin:
+        if self.mannequin or (self.window.motion_view.tracking and self.window.motion_view.camera_style):
             return
         w = self.window
         if any(c.get('visible', True) and
@@ -112,6 +116,8 @@ class PreviewExport(QObject):
     def characters_ready(self):
         from bisect import bisect_right
         w = self.window
+        if self.mannequin or (w.motion_view.tracking and w.motion_view.camera_style):
+            return True
         expected = 0
         for character in w.characters:
             if not character.get('visible', True):
@@ -197,7 +203,7 @@ class PreviewExport(QObject):
                 self.fail('Timed out waiting for the matching video and 3D frame.')
             return
         try:
-            if not self.mannequin and not self.characters_ready():
+            if not self.characters_ready():
                 if time.monotonic() - self.wait_started > 30:
                     self.fail('Timed out preparing the character animation frame.')
                 return
@@ -208,9 +214,12 @@ class PreviewExport(QObject):
             image = self.mannequin.render() if self.mannequin else self.capture_viewport(view)
             source_frame = None if self.viewport_only else video.frame
             if self.writer is None:
-                self.writer = PreviewEncoder(self.destination, output_layout(source_frame, image), self.fps,
+                writer = PreviewEncoder(self.destination, output_layout(source_frame, image), self.fps,
                     total, self.audio, self.audio_start, self,
                     rate=w._original_rate if w.project is not None else None)
+                if writer.expected_destination != self.expected_destination:
+                    raise RuntimeError('The destination changed during export. Choose another filename.')
+                self.writer = writer
                 self.writer.frame_written.connect(self.written)
                 self.writer.finished.connect(self.finish)
                 self.writer.start()
@@ -239,6 +248,8 @@ class PreviewExport(QObject):
         if image.isNull():
             raise RuntimeError('Cannot capture the current 3D viewport.')
         if view.tracking:
+            if view.camera_style and view.camera_body_error:
+                raise RuntimeError(view.camera_body_error)
             if view.shot is None or view.shot.project_view(view) is None:
                 raise RuntimeError('Trim the export to the selected camera take.')
             image = image.copy(view.shot.rect(image.width(),image.height()))

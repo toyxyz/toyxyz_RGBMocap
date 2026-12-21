@@ -1,8 +1,8 @@
 """Optional camera guides, independent of the motion and correction tracks."""
-from math import ceil
 from PySide6.QtWidgets import QWidget,QVBoxLayout,QSlider,QHBoxLayout,QComboBox,QSpinBox,QPushButton,QLabel
 from PySide6.QtCore import Qt
 from .shot_stabilizer import FOCUS
+from .camera_sequence_ui import SequenceControls
 
 
 def percent_slider(value,tooltip):
@@ -26,10 +26,19 @@ class ShotControls(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0,0,0,0)
         layout.setSpacing(0)
+        self.sequence = SequenceControls(w)
+        layout.addWidget(self.sequence)
         tools = QHBoxLayout()
         tools.setContentsMargins(8,4,8,4)
         tools.setSpacing(6)
         layout.addLayout(tools)
+        self.style_choice = QComboBox()
+        self.style_choice.addItems(['Original','Sport'])
+        self.style_choice.setAccessibleName('Camera mannequin style')
+        self.style_choice.setToolTip('Choose the selected person’s appearance in the camera inset, Track Camera and camera MP4. Sport applies an opaque athletic top and shorts directly to the original mesh.')
+        self.style_choice.currentIndexChanged.connect(self.style_changed)
+        self.style_choice.setCurrentText('Sport')
+        tools.addWidget(self.style_choice)
         self.follow = QComboBox()
         self.follow.addItem('Video / Keys','Auto')
         for name in FOCUS:
@@ -108,6 +117,13 @@ class ShotControls(QWidget):
         self.hide()
         w.video_view.frame_presented.connect(self.refresh)
 
+    def style_changed(self,index):
+        view = self.w.motion_view
+        view.camera_style = self.style_choice.itemText(index) if index else None
+        if not view.camera_style:
+            view.release_camera_body()
+        view.update()
+
     def picking(self,enabled):
         view = self.w.motion_view
         view.picking_focus = enabled
@@ -183,6 +199,9 @@ class ShotControls(QWidget):
         self.binding = False
 
     def bind(self,shot):
+        if shot is None:
+            self.w.motion_view.release_camera_body()
+        self.sequence.bind(shot)
         self.sync_controls(shot)
         self.list.clear()
         self.setEnabled(shot is not None)
@@ -201,14 +220,22 @@ class ShotControls(QWidget):
             return
         i = shot.index(v.scene_time)
         valid = 0<=i<shot.count
-        self.setEnabled(valid and shot.guide_error is None)
-        if not valid:
+        # A damaged guide must never block the session-only appearance switch.
+        self.setEnabled(valid)
+        for control in (self.sequence,self.follow,self.pick,self.smooth,self.follow_row,self.key_row):
+            control.setEnabled(shot.guide_error is None)
+        if valid:
+            self.sequence.refresh(shot,i)
+        else:
+            self.sequence.current = None
             self.pick.setChecked(False)
         label = 'Estimated' if shot.uncertain is not None else 'Saved camera'
         if not valid:
             label = 'Outside take'
         elif any(k[0]!='Auto' for _,k in shot.weights(i)):
             label = 'Guided'
+        elif shot.sequence.active(i):
+            label = 'Virtual'
         elif shot.uncertain is not None and shot.uncertain[i]:
             label = 'Low confidence'
         self.note.setText(label)
@@ -223,8 +250,8 @@ class ShotControls(QWidget):
         shot = self.w.motion_view.shot
         if shot and row>=0:
             self.w.stop_playback()
-            t = shot.start+self.list.itemData(row)/shot.fps
-            self.w.slider.setValue(ceil((t-self.w.source_offset)*self.w.info['fps']-1.e-6))
+            track = self.w.slider.camera_track
+            self.w.slider.setValue(track.media_frame(self.list.itemData(row),self.w.slider.fps))
 
     def change(self,key):
         w = self.w

@@ -357,7 +357,7 @@ def build_workspace(w):
     motion_panel.layout().addWidget(w.shot_controls)
     w.track_camera = QPushButton('Track Camera')
     w.track_camera.setCheckable(True)
-    w.track_camera.setToolTip('Look through the estimated video camera in 3D. Click again to return to the orbit view.')
+    w.track_camera.setToolTip('Look through the active timeline camera in 3D. Click again to return to the orbit view.')
     w.track_camera.clicked.connect(lambda checked:w.view_choice.setCurrentText('Track Camera' if checked else w.motion_view.view_name))
     camera_bar.addWidget(w.track_camera)
     motion_panel.layout().insertWidget(1,camera_row)
@@ -374,6 +374,9 @@ def build_workspace(w):
     workspace_split.addWidget(editors)
 
     w.slider = TimelineSlider(Qt.Horizontal)
+    w.slider.camera_menu.connect(w.shot_controls.sequence.menu_at)
+    w.slider.camera_edited.connect(lambda seq,action,edge,target:
+        w.shot_controls.sequence.edit(action,target,index=edge,sequence=seq))
     w.motion_view.foot_lock_activity = w.slider.active_contacts
     w.motion_view.hand_lock_activity = w.slider.active_hand_contacts
     w.slider.contacts_preview_changed.connect(w.motion_view.update)
@@ -404,6 +407,7 @@ def build_workspace(w):
         "Alt+[ / Alt+]: reset the start / end to the original clip edge.\n"
         "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
+        "Camera: drag clips or IN/OUT edges. Right-click to edit. Gold diamonds mark lens keys.\n"
         "For the selected person, only enabled Motion Correction tracks are shown.\n"
         "Expand Options to edit the frame ranges of enabled correction options.\n"
         "Select an object for its two hand contact tracks and choose the person under Contact with.\n"
@@ -970,7 +974,7 @@ def build_workspace(w):
     w.export_action = file_menu.addAction("Export...", w.save_fbx)
     w.export_action.setToolTip(tooltip_text('Export the displayed motion as FBX, BVH or a portable Blender project. Choose the current take or all takes of checked people when available. MAMMA also offers a whole-scene Blender bundle.'))
     w.export_3d_mp4_action = file_menu.addAction('Export 3D MP4...', lambda: w.save_preview(viewport_only=True))
-    w.export_3d_mp4_action.setToolTip(tooltip_text('Camera Preview or Track Camera saves only the tracked mannequin on a plain background. Otherwise save the current 3D viewport. Includes source audio when available.'))
+    w.export_3d_mp4_action.setToolTip(tooltip_text('Camera Preview or Track Camera saves the selected body style on gray. Otherwise save the current 3D viewport. Includes source audio when available.'))
     w.export_3d_mp4_action.setEnabled(False)
     w.export_preview_action = file_menu.addAction('Export Preview...', w.save_preview)
     w.export_preview_action.setToolTip(tooltip_text('Save the original input video beside the current 3D viewport as MP4 over the timeline trim. Keeps the current view, visible people/characters and viewport overlays. Includes source audio when available.'))
