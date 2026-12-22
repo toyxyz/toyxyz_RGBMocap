@@ -312,7 +312,9 @@ class PreviewDataLoader(QThread):
                     self.ready.emit(generation, result)
                     continue
                 from .gemx_result import is_project, open_preview
-                if is_project(project):
+                # Discovery previews use regular tracking overlays, only completed
+                # Native77 takes have a rig and an evaluated surface.
+                if is_project(project) and not (project / 'tracking.npz').is_file():
                     open_preview(result, cancelled)
                     if cancelled():raise LoadCancelled()
                     self.ready.emit(generation, result)

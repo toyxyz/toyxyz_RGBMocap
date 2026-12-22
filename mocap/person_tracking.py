@@ -309,6 +309,10 @@ def publish_discovery(project, manifest, db, people, generation, digest, method)
     if not selected:
         raise RuntimeError('No stable person was found. Use a clip with a visible person for at least a few frames.')
     # First displayed person is gray and checked even if short-lived ghosts were filtered.
+    if manifest.get('gemx_discovery'):
+        # SAM clicks may match multiple people. Native77 reconstructs one track per run.
+        for entry in selected[1:]:
+            entry['checked'] = False
     selected[0]['checked'] = True;selected[0]['color'] = '#b5b5b5'
     state = dict(version=VERSION,input=media_receipt(project),fingerprint=digest,people=selected,
         observations=f'{generation}/observations.sqlite',active=selected[0]['id'],

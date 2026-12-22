@@ -1,10 +1,12 @@
 # Optional SAM 3.1 person tracking
 
-SAM 3.1 is a **Find person** tracker for **ExMR, FlowHMR and GVHMR** on
+SAM 3.1 is a **Find person** tracker for **ExMR, FlowHMR, GVHMR and GEM-X** on
 Windows. It fills the People list using a text prompt and optional clicks.
 The selected motion model then reconstructs the people you check.
 **Default** remains available and uses the standard person tracker.
-MAMMA, PromptHMR and GEM-X use their own tracking workflows.
+[GEM-X](GEMX.md#select-a-person-with-sam-31) reconstructs one checked person
+at a time. Its Default mode uses YOLOX automatically. MAMMA and PromptHMR
+use their own tracking workflows.
 
 ## Setup
 
@@ -20,7 +22,7 @@ MAMMA, PromptHMR and GEM-X use their own tracking workflows.
    a separate `runtime_sam31/` overlay. Setup downloads pinned wheels and
    verifies CUDA attention. [Meta SAM terms](https://github.com/facebookresearch/sam3/blob/f1647e8d0c1d280991f4d1b7d974c2704537fe66/LICENSE)
 
-2. Reopen RGB MoCap, select **ExMR**, **FlowHMR** or **GVHMR**, then choose
+2. Reopen RGB MoCap, select **ExMR**, **FlowHMR**, **GVHMR** or **GEM-X**, then choose
    **SAM 3.1** in the selector next to **Find person**. Open **Model Manager**
    and click **Auto Download** on **SAM 3.1 Person Tracking (Optional)**.
    Use that row directly. **Download All** skips the optional checkpoint.

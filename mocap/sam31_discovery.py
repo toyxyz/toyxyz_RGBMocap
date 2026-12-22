@@ -61,7 +61,7 @@ def discover(project, prompt, anchor_time, points, emit, *, force_offload=False)
 
     manifest = json.loads((project / 'project.json').read_text(encoding='utf-8'))
     if manifest.get('pipeline', {}).get('model', 'gvhmr') not in SUPPORTED:
-        raise ValueError('SAM 3.1 discovery is available for ExMR, FlowHMR and GVHMR.')
+        raise ValueError('SAM 3.1 discovery is available for ExMR, FlowHMR, GVHMR and GEM-X.')
     count, width, height = (manifest.get(key) for key in ('frames', 'width', 'height'))
     if any(type(value) is not int or value < 1 for value in (count, width, height)):
         raise ValueError('SAM 3.1 needs the prepared working video for this motion model.')

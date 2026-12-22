@@ -21,7 +21,9 @@ def workflow_catalog():
         stages = tool.stages(refine=True, footmr=True, handflow=True)
         if key in ('mamma', 'prompthmr', 'gemx'):
             stages = (*stages, key + '_assets')
-        if key in SUPPORTED:
+        if key == 'gemx':
+            stages = (*stages, 'sam31_people')
+        elif key in SUPPORTED:
             stages = (*stages, 'people', 'sam31_people')
         if key == 'prompthmr':
             stages = (*stages, 'prompthmr_camera_assets')

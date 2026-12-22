@@ -56,18 +56,56 @@ class VideoStreamEndTests(unittest.TestCase):
         self.assertLess(clip[1], 60.)
         window = SimpleNamespace(busy=False, contact_saving=False, info={'fps': 30.},
                                  video_path=path, workspace_root=self.root,
+                                 people_tracker=SimpleNamespace(currentData=lambda: 'default'),
                                  selected_interpolation=lambda: '', ready_for_interpolation=lambda _: True,
                                  processing_range=lambda: clip, motion_correction=Mock(),
                                  selected_correction_options=lambda: {}, gemx_options=lambda: {'smoothing': 'strong'},
                                  start_jobs=Mock(),
                                  show_gemx_start_error=Mock())
-        with patch('mocap.gemx_ui.configuration'), patch('mocap.models.missing', return_value=[]), \
+        with patch('mocap.gemx_ui.configuration'), patch('mocap.models.ready', return_value=True), \
                 patch('mocap.offline_jobs.write_jobs', return_value=(None, ['worker'])) as write:
             GemXWorkspace.run_gemx(window)
         window.show_gemx_start_error.assert_not_called()
         window.start_jobs.assert_called_once_with(['worker'])
         self.assertEqual(write.call_args.args[1]['end'], clip[1])
         self.assertEqual(write.call_args.args[1]['gemx_options'], {'smoothing': 'strong'})
+        self.assertIsNone(write.call_args.args[1]['sam31'])
+
+    def test_gemx_target_follows_check_not_preview(self):
+        target = dict(id=2, name='Person 2')
+        window = SimpleNamespace(people_root=self.root, active_person_id=1,
+                                 people_state=dict(method='SAM 3.1', fingerprint='test'),
+                                 checked_people=Mock(return_value=[target]),
+                                 people_tracker=Mock(), set_people_note=Mock())
+        window.people_tracker.currentData.return_value = 'sam31'
+        GemXWorkspace.sync_gemx_target(window)
+        self.assertEqual(GemXWorkspace.gemx_track_request(window)['person'], 2)
+        self.assertIn('Person 2', window.set_people_note.call_args.args[0])
+        window.people_tracker.currentData.return_value = 'default'
+        GemXWorkspace.sync_gemx_target(window)
+        self.assertIn('Auto', window.set_people_note.call_args.args[0])
+        for selected in ([], [target, dict(id=1)]):
+            window.checked_people.return_value = selected
+            with self.assertRaisesRegex(ValueError, 'exactly one'):
+                GemXWorkspace.gemx_track_request(window)
+
+    def test_gemx_discovery_frame_limit_and_replaced_source(self):
+        workspace = self.root / 'workspace'
+        path = self.root / 'same-name.mp4'
+        previous = None
+        for rate, frames in [(24, 10), (60, 13)]:
+            with self.subTest(rate=rate):
+                subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i',
+                                f'testsrc2=size=96x64:rate={rate}:duration=1',
+                                '-c:v', 'libx264', '-threads', '2', str(path)], check=True)
+                group = prepare_video(path, 0, frames/rate, 'gemx', project=workspace)
+                self.assertEqual(probe(group/'input.mp4')['frames'], round(frames/rate*30))
+                same_range = prepare_video(path, 0, .5, 'gemx', project=workspace)
+                self.assertEqual(prepare_video(path, 0, .5, 'gemx', project=workspace), same_range)
+                if previous is not None:
+                    self.assertNotEqual(previous, same_range)
+                    self.assertTrue((previous/'input.mp4').exists())
+                previous = same_range
 
     def test_full_prompthmr_clip_prepares_at_default_rate(self):
         path, clip = self.preview(26.96, 27.062)

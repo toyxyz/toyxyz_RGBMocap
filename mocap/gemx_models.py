@@ -14,6 +14,11 @@ INSTRUCTIONS = {
 }
 
 
+def reconstruction_keys(use_sam):
+    # SAM runs in a separate process. A cached track needs neither detector.
+    return tuple(k for k in KEYS if not use_sam or k != 'gemx_detector')
+
+
 def download_model(key, progress):
     import shutil
     from tempfile import TemporaryDirectory

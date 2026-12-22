@@ -284,6 +284,7 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
         raise ValueError("Check the start and end of the processing range.")
     from .rife_video import recipe
     interpolation = recipe(rife, info['fps']) if fps_mode == DEFAULT else ''
+    source_hash = None
     if fps_mode == ORIGINAL:
         rate, source_frames = original_timing(source, motion_tool)
         first, last = original_frames(rate, source_frames, start-offset, end-offset)
@@ -312,6 +313,15 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
             key = workspace.range_key(start, end)
             suffix = '-video-clock' if corrected_timing else ''
             root = saved_root / motion_tool / 'clips' / (f'{key}{suffix}-{interpolation}' if interpolation else f'{key}{suffix}')
+    if motion_tool == 'gemx':
+        # Never publish a People group into an existing Native77 result.
+        gemx_frames = round((end-start)*30)
+        if fps_mode != DEFAULT or not 4 <= gemx_frames <= 1800 or end-start > 60.001:
+            raise ValueError('GEM-X requires 4–1,800 frames at 30 fps.')
+        key = workspace.range_key(start, end)
+        source_hash = sha256(source)
+        name = f'{key}-{source_hash[:16]}-{interpolation or "30"}-{gemx_frames}f'
+        root = workspace.child(saved_root, f'gemx/discovery/{name}', 'gemx')
     root.mkdir(parents=True, exist_ok=True)
     video = root / "input.mp4"
     manifest_path = root / "project.json"
@@ -324,10 +334,12 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
         workspace.set_active(saved_root,motion_tool,root)
         return root
     temporary = root / "input.partial.mp4"
-    resample='fps=30:start_time=0' if motion_tool=='flowhmr' else 'fps=30'
+    resample='fps=30:start_time=0' if motion_tool in ('flowhmr','gemx') else 'fps=30'
     filters = trim_video_filter(start-offset, end-offset, resample+",scale=trunc(iw/2)*2:trunc(ih/2)*2")
     command = [executable("ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", str(source),
                "-map", "0:v:0", "-an", "-vf", filters,
+               # FFmpeg can round a half frame up when GEM-X rounds it down.
+               *(["-frames:v", str(gemx_frames)] if motion_tool == 'gemx' else []),
                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-y", str(temporary)]
     if fps_mode == ORIGINAL:
         try:
@@ -351,9 +363,10 @@ def prepare(source: Path, start: float = 0.0, end: float | None = None, motion_t
     fps = float(rate) if fps_mode == ORIGINAL else 30
     timeline = {"start": start, "step": 1 / fps, "frames": output["frames"]}
     atomic_json(manifest_path, {"version": 1, "source": saved['source'],
-        "source_sha256": source_hash if fps_mode == ORIGINAL else sha256(source), "start": start,
+        "source_sha256": source_hash or sha256(source), "start": start,
         "end": end, "fps": fps, "frames": output["frames"], "width": output["width"], "height": output["height"],
         "camera": "static", "stages": {}, "pipeline": {"model": motion_tool}, "timeline": timeline,
+        **({'gemx_discovery': True} if motion_tool == 'gemx' else {}),
         'workspace_root':os.path.relpath(saved_root,root),
         **({'interpolation': interpolation} if interpolation else {}),
         **(rate_fields(rate) if fps_mode == ORIGINAL else {}),

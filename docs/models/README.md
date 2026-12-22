@@ -22,7 +22,7 @@ One-video input does not mean one-person output. ExMR, FlowHMR and GVHMR can
 process checked people independently after **Find person**. Without discovery,
 automatic tracking selects one person and may switch identity during overlap.
 On Windows, **Find person** also offers [optional SAM 3.1 tracking](SAM31.md)
-with text prompts and click selection for those three models. SAM 3.1 uses
+with text prompts and click selection for those three models and GEM-X (one checked person). SAM 3.1 uses
 more VRAM than the Default tracker. See [measured VRAM](SAM31.md#vram-use).
 [Adjust Camera](../USER_GUIDE.md#adjust-the-camera-and-motion-together) can move the
 camera and all reconstructed people together in these three models.
@@ -70,7 +70,7 @@ ViDiHand2 use 30 fps.
    optional runtime; rerun its own setup if the app requests it after an update.
    GEM-X uses [Setup_GEMX.cmd](GEMX.md#setup), which reuses the ExMR Python
    base and needs no local native build. The optional SAM 3.1 **Find person**
-   tracker for ExMR, FlowHMR and GVHMR uses [Setup_SAM31.cmd](SAM31.md#setup)
+   tracker for ExMR, FlowHMR, GVHMR and GEM-X uses [Setup_SAM31.cmd](SAM31.md#setup)
    and a separate Model Manager download. ViDiHand2 uses
    [Setup_ViDiHand2.cmd](../FIRST_PERSON_ARMS.md#local-runtime-setup) to fetch
    source with Git and verify the installed FlowHMR CUDA environment.

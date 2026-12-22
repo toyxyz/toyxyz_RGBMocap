@@ -20,7 +20,7 @@ height changes. The floor is an estimate.
    requires a Turing or newer NVIDIA GPU and an R580-series or newer driver.
    The setup uses prebuilt wheels and does not need Visual Studio or a CUDA compiler.
 3. Reopen RGB MoCap, choose **GEM-X**, then open **Model Manager**. **Download
-   All** gets nine required public files from NVIDIA and OpenMMLab. You can
+   All** gets nine files for the default workflow. With **SAM 3.1** selected, it skips YOLOX. You can
    also import exact files previously downloaded. For manual detector import,
    extract `end2end.onnx` from the specified HumanArt YOLOX archive.
 
@@ -33,11 +33,32 @@ Blender and FFmpeg use the base app's installation. `install.cmd` and
 `update.cmd` do not run optional GEM-X setup. If the app asks for setup after
 an update, rerun `Setup_GEMX.cmd`.
 
+## Select a person with SAM 3.1
+
+**Default** uses YOLOX and ByteTrack automatically. To choose a person in the
+Windows app, follow [SAM 3.1 setup](SAM31.md#setup) as well as GEM-X setup.
+Choose **SAM 3.1** below the movie preview. Download its optional checkpoint
+from the SAM 3.1 row in Model Manager. The eight GEM-X and SOMA assets are
+still required. This path runs without the HumanArt YOLOX checkpoint.
+
+1. Trim the video to a continuous shot. Click **Find person**.
+2. Use the prompt `person`, optionally click the intended person's torso,
+   and click **Track**. Check one person in the list. Checking another row
+   switches the reconstruction target. Clicking a name only changes the preview.
+   Check **GEM-X target** below the list before starting reconstruction.
+3. Click **Reconstruct 3D**. GEM-X uses the tracked 30 fps video and the
+   checked person's boxes. Each reconstruction produces one Native77 result.
+
+Run **Find person** again after changing the trim or interpolation. If the
+person is absent for more than half a second, shorten the shot and track
+again. Reopening a SAM result lets you reuse its boxes for the same clip.
+Switching to **Default** uses automatic selection on the next reconstruction.
+
 ## Reconstruct and export
 
 1. Use **File > Open Video**. Keep the camera fixed and the intended person
    visible. Choose a trim of 4–1,800 frames at the working rate of 30 fps.
-2. Click **Reconstruct 3D**. GEM-X detects the primary person automatically
+2. Click **Reconstruct 3D**. GEM-X uses the automatic or selected track
    and runs 2D observations, body features, temporal motion and native geometry
    evaluation. Play the result in the normal timeline. **Bone Overlay** shows
    the Native77 rig. Use **Save Project As** to retain the media and results.

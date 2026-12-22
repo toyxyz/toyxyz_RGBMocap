@@ -226,6 +226,8 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 2. For ExMR, FlowHMR or GVHMR, optionally use **Find person** to select people.
    Choose **Default** or use [SAM 3.1](docs/models/SAM31.md#track-people) for
    text prompts and click selection.
+   For [GEM-X](docs/models/GEMX.md#select-a-person-with-sam-31), keep **Default**
+   for automatic selection or choose **SAM 3.1**, run **Find person** and check one person.
    PromptHMR tracks people together during reconstruction.
    MAMMA detects people during reconstruction; keep **VGGT-Omega + GeoCalib (Automatic)** and
    enter an approximate **Reference Height (m)**, or import camera calibration.

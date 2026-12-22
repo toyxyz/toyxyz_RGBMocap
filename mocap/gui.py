@@ -582,6 +582,8 @@ class ModelsDialog(QDialog):
         if self.inventory_tab:
             return []
         excluded = {'sam31_people', 'rife49', *MOSE3_KEYS}
+        if self.tool.key == 'gemx' and self.window.people_tracker.currentData() == 'sam31':
+            excluded.add('gemx_detector')
         if self.tool.key == 'flowhmr' and not self.window.soma_active():
             excluded.update(('gemx_soma_neutral','gemx_soma_rig'))
         if self.tool.key == 'flowhmr' and not self.window.flow_hamer.isChecked():
@@ -754,6 +756,10 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
         stages = tool.stages(self.htd_refine.isChecked(), self.footmr_refine.isChecked(), handflow=self.handflow_refine.isChecked())
         from .models import STAGE_REQUIREMENTS, BY_KEY
         required = {key for stage in stages for key in STAGE_REQUIREMENTS.get(stage, ())}
+        if tool.key == 'gemx' and self.people_tracker.currentData() == 'sam31':
+            required.discard('gemx_detector')
+            if self.people_root is None and not self.gemx_saved_track():
+                required.add('sam31_people')
         if self.flow_hamer.isChecked():
             for checkbox in (self.fast_sam,self.flow_hand_stride4):
                 blocked=checkbox.blockSignals(True);checkbox.setChecked(True);checkbox.blockSignals(blocked)
@@ -1142,16 +1148,28 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             self.status.setText(str(error))
             return False
         manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
+        # Changing the preview row in one GEM-X discovery is not a new input.
+        # Keep the user's pending reconstruction settings across that switch.
+        from .people_store import root_for as people_root_for
+        preview_trim = None
+        if (keep_current_options and manifest.get('gemx_discovery') and manifest.get('person_preview')
+                and manifest.get('pipeline', {}).get('model') == 'gemx'
+                and people_root_for(project, manifest) == self.people_root):
+            preview_trim = (self.slider.clip_in, self.slider.clip_out)
         self._rife_source_fps = float(manifest.get('source', {}).get('fps') or 0)
-        self.set_motion_fps(manifest.get('fps_mode', 'default'))
-        self.rife_interpolation.setChecked(bool(manifest.get('interpolation')))
+        if preview_trim is None:
+            self.set_motion_fps(manifest.get('fps_mode', 'default'))
+            self.rife_interpolation.setChecked(bool(manifest.get('interpolation')))
         if manifest.get('pipeline',{}).get('model')=='prompthmr':
             group=(project/manifest.get('people_root','.')).resolve()
             if (group/'prompthmr_pending.json').exists():
                 self.status.setText('PromptHMR publication is incomplete. Reconstruct again; previous projects were preserved.');return False
             self.restore_prompthmr_options(manifest.get('prompthmr_options',{}))
         if manifest.get('pipeline',{}).get('model')=='gemx':
-            self.restore_gemx_options(manifest.get('gemx_options',{}))
+            if 'gemx_options' in manifest:
+                self.restore_gemx_options(manifest['gemx_options'])
+            if preview_trim is None:
+                self.restore_gemx_tracker(project, manifest)
         if manifest.get('pipeline',{}).get('model')=='mamma':
             group=(project/manifest.get('people_root','.')).resolve()
             if (group/'mamma_pending.json').exists():
@@ -1252,7 +1270,10 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,G
             self.video_view.open(select_preview(project), (manifest["width"], manifest["height"]))
         self.slider.setRange(0, manifest["frames"] - 1)
         self.filename.setText(f"{self.video_path.name}  ·  Project loaded  ·  {manifest['frames']} frames")
-        self.slider.reset_trim()
+        if preview_trim is None:
+            self.slider.reset_trim()
+        else:
+            self.slider.set_clip(*preview_trim)
         self.clip_changed(self.slider.clip_in, self.slider.clip_out)
         self.refresh_results()
         self.seek(0)

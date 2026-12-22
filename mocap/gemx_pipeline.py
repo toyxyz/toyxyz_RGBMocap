@@ -95,7 +95,9 @@ def reconstruct(request, cfg):
     from .compute_policy import configure_worker_cpu, gpu_memory_fraction, retry_cuda
     from .gemx_options import options as gemx_options
     from .memory_mode import effective_mode
-    from .models import BY_KEY, missing
+    from .models import BY_KEY, ready
+    from .gemx_models import reconstruction_keys
+    from .gemx_tracking import resolve_track, actor_boxes, selected_actor
     from .paths import HOME
     from .project_workspace import create, media_path, read, set_active
     from .video import executable, probe
@@ -129,12 +131,20 @@ def reconstruct(request, cfg):
             or not math.isfinite(offset) or not 0 <= local_start < end-offset <= source['duration'] + .002 or not 4 <= length <= 1800
             or end-start > 60.001):
         raise ValueError('Select 4–1,800 frames at 30 fps, up to 60 seconds, within the video.')
-    if missing('gemx_assets'):
+    ref = job.get('sam31')
+    track = None
+    model_keys = reconstruction_keys(ref is not None)
+    if any(not ready(BY_KEY[key]) for key in model_keys):
         raise ValueError('Prepare the required GEM-X files in Model Manager.')
-    model_keys = ('gemx_pose', 'gemx_observations', 'gemx_motion', 'gemx_stats', 'gemx_detector',
-                  'gemx_soma_neutral', 'gemx_soma_rig', 'gemx_soma_transforms', 'gemx_soma_correctives')
+    if ref is not None:
+        tracked_clip, boxes_file, discovery, origin = resolve_track(root, ref, video, start, end, interpolation)
+        length = discovery['frames']
+        if not 4 <= length <= 1800:
+            raise ValueError('Invalid SAM 3.1 working video length.')
     models = {key: BY_KEY[key].path.resolve() for key in model_keys}
     inputs = {path: file_stat(path) for path in [video, *models.values()]}
+    if ref is not None:
+        inputs.update({path: file_stat(path) for path in (tracked_clip, boxes_file)})
     for key, path in models.items():
         emit('progress', current=0, total=0, message='Verifying ' + BY_KEY[key].name)
         if sha256(path) != BY_KEY[key].expected_sha256:
@@ -159,7 +169,10 @@ def reconstruct(request, cfg):
                    '-map', '0:v:0', '-vf', filters,
                    '-frames:v', str(length), '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p',
                    '-threads', '2', '-an', '-movflags', '+faststart', str(clip)]
-        if interpolation:
+        if ref is not None:
+            # Use exactly the same decoded pixels and frame numbering as SAM.
+            shutil.copyfile(tracked_clip, clip)
+        elif interpolation:
             convert(video, clip, local_start, length, layout='pad', emit=emit)
         else:
             child = subprocess.run(command, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -167,6 +180,11 @@ def reconstruct(request, cfg):
                 raise ValueError('Cannot prepare working video: ' + child.stderr[-1000:].decode('utf-8', 'replace'))
         media = probe(clip)
         frames = media['frames']
+        if ref is not None:
+            if any(discovery[key] != media[key] for key in ('frames', 'width', 'height')):
+                raise ValueError('SAM 3.1 working video changed. Run Find person again.')
+            track = actor_boxes(boxes_file, frames, media['width'], media['height'])
+            emit('info', message=f"SAM 3.1 · Person {origin['person']} · using saved boxes without YOLOX")
         if abs(media['fps'] - FPS) > .001 or not max(4, length - 1) <= frames <= length:
             raise ValueError(f'Could not prepare the 30 fps trim: expected {length} frames, got {frames} at {media["fps"]:.3f} fps.')
         if frames < length:
@@ -177,7 +195,7 @@ def reconstruct(request, cfg):
         os.environ.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1', WARP_CACHE_PATH=str(cache))
         import numpy as np
         import torch
-        from gem.inference.body_video import build_body_conditions, load_body_video_config
+        from gem.inference import body_video
         from gem.inference.motion import load_predictor, run_motion
         from gem.inference.video import VideoFrames
         from gem.motion.geometry import MotionGeometry
@@ -187,22 +205,24 @@ def reconstruct(request, cfg):
         torch.set_num_threads(threads)
         free, total = torch.cuda.mem_get_info()
         torch.cuda.set_per_process_memory_fraction(gpu_memory_fraction(free, total))
-        config = load_body_video_config(cfg['engine'] / 'docs/configs/body_video_native77.yaml')
+        config = body_video.load_body_video_config(cfg['engine'] / 'docs/configs/body_video_native77.yaml')
         for section, key in (('pose', 'gemx_pose'), ('observations', 'gemx_observations'),
                              ('detector', 'gemx_detector'), ('motion', 'gemx_motion')):
-            config[section]['checkpoint'] = str(models[key])
+            config[section]['checkpoint'] = None if section == 'detector' and track is not None else str(models[key])
         config['camera']['mode'] = 'static'
         config['motion']['stats'] = str(models['gemx_stats'])
 
         def progress(message):
+            if track is not None and message == 'Detecting and tracking the primary person':
+                message = 'Using the selected SAM 3.1 person track'
             emit('progress', current=0, total=0, message=message)
 
         def infer(batch):
             for section in ('pose', 'observations'):
                 config[section]['batch_size'] = batch
             emit('info', message=f'GEM-X · fixed camera · image batch {batch} · {length} frames')
-            with VideoFrames(clip) as frames:
-                sequence, tracks, _ = build_body_conditions(frames, config, device='cuda', progress=progress)
+            with VideoFrames(clip) as frames, selected_actor(body_video, track):
+                sequence, tracks, _ = body_video.build_body_conditions(frames, config, device='cuda', progress=progress)
             progress('Predicting native temporal SOMA motion')
             predictor = load_predictor(config['motion']['checkpoint'], config['motion'],
                                        stats_path=config['motion']['stats'], device='cuda')
@@ -251,12 +271,17 @@ def reconstruct(request, cfg):
                      pipeline=dict(model='gemx', result='initial'), gemx_options=options, workspace_root='../../..')
         if interpolation:
             state['interpolation'] = interpolation
+        if ref is not None:
+            state['source_sha256'] = discovery['source_sha256']
+            state['gemx_tracking'] = dict(origin, boxes_sha256=sha256(project/'gemx_face_boxes.npz'),
+                                          clip_sha256=sha256(clip))
         atomic_json(project / 'project.json', state)
         atomic_json(project / RECEIPT, dict(version=1, frames=length, fps=FPS,
                     skeleton='soma-native77', virtual_root='omitted',
                     units='metres', axes='native-y-up', transforms='joint-to-world',
                     geometry='soma-mid-correctives', camera='assumed-static',
                     vertical_offset_m=vertical_offset,
+                    tracking=state.get('gemx_tracking', {'method': 'YOLOX'}),
                     runtime=cfg['identity'], models={key: BY_KEY[key].expected_sha256 for key in model_keys},
                     outputs={name: file_stat(project / name) for name in FILES}))
         set_active(root, 'gemx', project, settings={'gemx_options': options})

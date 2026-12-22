@@ -264,7 +264,7 @@ run installation inside the app.
 
 After the base install, close RGB MoCap and run `Setup_SAM31.cmd`. This setup
 reuses ExMR's Python and CUDA runtime and requires native NVIDIA CUDA bfloat16
-support. Reopen the app, select ExMR, FlowHMR or GVHMR and choose **SAM 3.1**
+support. Reopen the app, select ExMR, FlowHMR, GVHMR or GEM-X and choose **SAM 3.1**
 next to **Find person**. In **Model Manager**, use **Auto Download** on
 **SAM 3.1 Person Tracking (Optional)** or import the supported checkpoint.
 The base install and updater leave this optional setup for you to run.
@@ -650,7 +650,9 @@ For ExMR, FlowHMR and GVHMR:
    the source audio begins earlier or continues after the last video frame.
 3. Use **Model Manager** to prepare the selected model's files.
 4. For ExMR/FlowHMR/GVHMR with several people, use **Find person** and check
-   who to reconstruct. MAMMA/PromptHMR track people during reconstruction.
+   who to reconstruct. For GEM-X, keep **Default** for automatic selection or
+   choose **SAM 3.1**, click **Find person** and check one person.
+   MAMMA/PromptHMR track people during reconstruction.
 5. Click **Reconstruct 3D**. Review the video, mesh and **Bone Overlay** together.
 6. Adjust correction settings or contact timings, then click **Apply Correction**.
 7. **File → Export...** saves the displayed, applied animation.
@@ -801,11 +803,13 @@ runtime is not installed. Opening a project restores its saved model. **Prepare 
 | **GVHMR** | Lowest overall quality in our tests, but sometimes better for unusual poses such as backflips. | Optional **HandFlow**; not inferred by GVHMR itself. |
 | **MAMMA** | Multi-view capture of human motion and interactions. Needs separate setup and overlapping synchronized views; outside the quality ranking above. | Included. |
 | **PromptHMR** | Can improve relative placement and interactions between multiple people in one video. Fixed Camera is the default; Moving Camera needs optional camera setup. Overall motion quality was lower than ExMR in our subjective tests; contacts and depth can still be wrong. | No finger tracking; fixed neutral pose. |
-| **GEM-X** | Fast processing with relatively low overall motion quality in our tests. One fixed-camera video and one automatically selected primary person. | Included. |
+| **GEM-X** | Fast processing with relatively low overall motion quality in our tests. One fixed-camera video and one automatic or SAM-selected person. | Included. |
 | **ViDiHand2** (experimental) | One first-person video. Camera-driven head motion and optional shoulder/elbow IK. | Included. |
 
 All six full-body workflows support contact correction and portable Blender bundles.
 ExMR, FlowHMR and GVHMR offer **Find person** for explicit people selection.
+In [GEM-X](models/GEMX.md#select-a-person-with-sam-31), choose **SAM 3.1** to show
+**Find person**. Check one person after tracking and click **Reconstruct 3D**.
 The tracker selector defaults to **Default**. Choose **SAM 3.1** to use a text
 prompt and optional markers on the displayed video frame. See the
 [SAM 3.1 setup and workflow](models/SAM31.md).
@@ -1374,7 +1378,7 @@ changing them. With both off, the result is the same as Body Contact alone.
 
 | Control | Function |
 | --- | --- |
-| **Find person** | For ExMR, FlowHMR and GVHMR, choose **Default** or [SAM 3.1](models/SAM31.md#track-people) and run discovery. Check the People rows you want to reconstruct. Without discovery, automatic tracking selects one person and may switch identity during overlap. MAMMA and PromptHMR track people during reconstruction and hide this button. |
+| **Find person** | For ExMR, FlowHMR and GVHMR, choose **Default** or [SAM 3.1](models/SAM31.md#track-people) and run discovery. Check the People rows you want to reconstruct. Without discovery, automatic tracking selects one person and may switch identity during overlap. GEM-X shows this button for SAM 3.1 and reconstructs one checked person. MAMMA and PromptHMR track people during reconstruction and hide this button. |
 | **People checkboxes / selected row** | Checked rows control visibility and ExMR/FlowHMR/GVHMR reconstruction targets. MAMMA/PromptHMR reconstruct their detected/requested people together. The selected row controls timeline and contact editing. |
 | **Character checkboxes / selected row** | Show or hide imported characters independently of source people. Select a character to export it; right-click it for Retarget, Export Character or Remove Character. |
 | **People → ?** | Open instructions for people selection, names, colors and takes. The list footer shows only current status or warnings. |

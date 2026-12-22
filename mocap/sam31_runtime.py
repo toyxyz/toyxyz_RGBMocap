@@ -5,7 +5,7 @@ import sys
 
 from .paths import ROOT
 
-SUPPORTED = frozenset(('exmr', 'flowhmr', 'gvhmr'))
+SUPPORTED = frozenset(('exmr', 'flowhmr', 'gvhmr', 'gemx'))
 REVISION = 'f1647e8d0c1d280991f4d1b7d974c2704537fe66'
 PROFILE_VERSION = 1
 

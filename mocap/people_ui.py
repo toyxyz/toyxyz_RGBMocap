@@ -382,6 +382,7 @@ class PeopleWorkspace:
         self.people_tracker.addItem('Default', 'default')
         self.people_tracker.addItem('SAM 3.1', 'sam31')
         self.people_tracker.setToolTip('Choose the person tracker used by Find person.')
+        self.people_tracker.currentIndexChanged.connect(self.gemx_settings_changed)
         self._sam31_prompt = 'person'
         self.motion_fps = QComboBox()
         self.motion_fps.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -486,7 +487,9 @@ class PeopleWorkspace:
                     self._single_actor=preferences(project)
                     self._single_actor.update(frames=manifest['frames'], observations=manifest['frames'])
                     self._single_actor_project=Path(project)
-                    self.update_single_actor_row('1 primary person reconstructed')
+                    source_id = manifest.get('gemx_tracking', {}).get('person')
+                    self.update_single_actor_row(f'SAM 3.1 source: #{source_id}' if source_id else
+                                                 '1 primary person reconstructed')
             elif (Path(project)/'tracking.npz').is_file():self.begin_single_tracking(project,loading=True)
             return
         self._single_actor = self._single_actor_project = None
@@ -656,8 +659,21 @@ class PeopleWorkspace:
         ident=item.data(Qt.UserRole)
         person=next(p for p in self.people_state['people'] if p['id']==ident)
         person['checked']=item.checkState()==Qt.Checked
+        if person['checked'] and self.model_choice.currentData() == 'gemx':
+            blocked = self.people_list.blockSignals(True)
+            try:
+                for other in self.people_state['people']:
+                    other['checked'] = other['id'] == ident
+                for i in range(self.people_list.count()):
+                    row = self.people_list.item(i)
+                    if isinstance(row.data(Qt.UserRole), int) and row is not item:
+                        row.setCheckState(Qt.Unchecked)
+            finally:
+                self.people_list.blockSignals(blocked)
         save_people(self.people_root,self.people_state)
         self.sync_scene_visibility()
+        if self.model_choice.currentData() == 'gemx':
+            self.sync_gemx_target()
 
     @batch_readiness
     def person_selected(self,item,previous=None):
@@ -750,6 +766,8 @@ class PeopleWorkspace:
         self.slider.person_name=active['name'] if active else None
         self.slider.update()
         self.sync_scene_visibility()
+        if self.model_choice.currentData() == 'gemx':
+            self.sync_gemx_target()
 
     def export_person_name(self,project):
         if self.people_state:
@@ -785,6 +803,8 @@ class PeopleWorkspace:
         from .sam31_runtime import SUPPORTED
         if self.people_tracker.currentData() == 'sam31' and self.model_choice.currentData() in SUPPORTED:
             return self.find_people_sam31()
+        if self.model_choice.currentData() == 'gemx':
+            return
         from .models import missing
         unavailable=missing('people')
         if unavailable:
@@ -824,6 +844,9 @@ class PeopleWorkspace:
         self.stop_playback()
         from .video import frame_time
         first, end = self.processing_range()
+        if self.model_choice.currentData() == 'gemx' and not 4 <= round((end-first)*30) <= 1800:
+            self.show_gemx_start_error('Trim to 4–1,800 frames at 30 fps (up to 60 seconds).')
+            return
         mark_time = self.source_offset + frame_time(self.info, self.video_view.index)
         dialog = PromptDialog(self, self.video_view.frame, self._sam31_prompt)
         if not dialog.exec():
@@ -836,7 +859,8 @@ class PeopleWorkspace:
         self._sam31_prompt = prompt
         from .workflow_jobs import sam31_arguments
         options = sam31_arguments(prompt, mark_time, points)
-        if self.people_root is not None:
+        # GEM-X prepare rechecks the original video's digest before reusing a discovery.
+        if self.people_root is not None and self.model_choice.currentData() != 'gemx':
             manifest = json.loads((self.people_root/'project.json').read_text(encoding='utf-8'))
             root_start = float(manifest['start'])
             root_end = min(float(manifest['end']), root_start + manifest['frames'] / manifest['fps'])
@@ -897,7 +921,10 @@ class PeopleWorkspace:
         if found is not None:
             self._people_found_root=None
             self.load_project(found, keep_current_options=True)
-            self.status.setText(f'{self.people_list.count()} people found. Check people to extract; select a row to preview.')
+            if self.model_choice.currentData() == 'gemx':
+                self.status.setText('SAM 3.1 tracking complete. Check one person and click Reconstruct 3D.')
+            else:
+                self.status.setText(f'{self.people_list.count()} people found. Check people to extract; select a row to preview.')
         if not self._people_batch:return
         self._people_batch=False
         self._people_inference_jobs=[];self._people_post_jobs=[]
