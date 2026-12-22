@@ -355,6 +355,11 @@ when enabled. Captures with both off keep the existing identity and format
 version. Recomputing a capture includes previously archived people alongside
 the checked people. Steady Blinks affects smoothed curves and reuses the
 existing face capture. The GUI restores saved options or local defaults.
+A person box that ends at the bottom of the picture can be a close-up, where the
+head is larger and lower than `crop()` expects, so `look_closer()` reads the whole
+box as well. People without boxes are searched for in the whole picture. With
+Sensitive Detection, `prefer_clear()` keeps a weak face, such as a curtain, from
+holding that search in the wrong place.
 Per-person validity determines a deterministic
 last-observation hold on the viewport and in exports, including backward seeks.
 Keep capture off the GUI thread and never feed it into body inference or contact
