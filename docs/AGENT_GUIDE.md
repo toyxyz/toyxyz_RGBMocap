@@ -340,7 +340,7 @@ those people's takes.
 
 ### Face capture
 
-**Track Face** starts the isolated ExMR-Python CPU worker after successful body
+**Track Face** starts the isolated ExMR-Python worker after successful body
 processing or when enabled on a prepared project. `face_runtime.py` stages
 hash-pinned MediaPipe wheels and model assets into the optional app cache.
 `face_capture.npz` is a project-local derived file keyed to the working video
@@ -357,6 +357,21 @@ when enabled. Captures with both off keep the existing identity and format
 version. Recomputing a capture includes previously archived people alongside
 the checked people. Steady Blinks affects smoothed curves and reuses the
 existing face capture. The GUI restores saved options or local defaults.
+Face Reader set to GNM replaces MediaPipe for a capture (`face_gnm.py`). It runs
+in the same worker: `face_gnm.setup` adds hash-pinned LiteRT wheels and
+Microsoft's shader compiler as a second overlay beside the MediaPipe one. A
+first pass over the video finds each face: GLR's landmarks in the person's head
+square, with its own crop refined twice. The face squares are then steadied
+within each camera shot, because a square that jumps shakes the face read from
+it, and a second pass reads every face with GMR. `gnm_to_arkit.py` turns GMR's
+numbers into the 52 values for the whole clip at once, because it compares each
+frame with the person's median. GNM reads every frame alone, so `steady`
+averages neighbouring frames. On a blurred face the lids flicker; `steady_lids`
+puts them on a slow line there, and keeps blinks. The person checks (`belongs`,
+`duplicates`), smoothing, holds and exports are the same for both readers. With
+GNM, the fingerprint holds only `gnm_reader`, since the other two adjust
+MediaPipe. `tools/build_gnm_tables.py` made the two `.npz` tables from Google's
+files.
 Per-person validity determines a deterministic
 last-observation hold on the viewport and in exports, including backward seeks.
 Keep capture off the GUI thread and never feed it into body inference or contact

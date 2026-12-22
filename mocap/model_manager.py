@@ -6,7 +6,7 @@ from pathlib import Path
 import stat
 from uuid import uuid4
 
-from .models import BY_KEY, MODELS_LIST, MOSE3_KEYS, STAGE_REQUIREMENTS, ready
+from .models import BY_KEY, GNM_KEYS, MODELS_LIST, MOSE3_KEYS, STAGE_REQUIREMENTS, ready
 from .motion_tools import MOTION_TOOLS
 from .paths import HOME, MODELS, ROOT, UPSTREAM
 from .storage import atomic_json
@@ -37,7 +37,7 @@ def workflow_catalog():
             keys.update(('flow_vggt_commercial', 'gemx_soma_neutral', 'gemx_soma_rig', 'flow_metadata', *MODEL_KEYS, *MOSE3_KEYS))
         if key != 'vidihand2':
             from .rife_video import MODEL_KEY
-            keys.add(MODEL_KEY)
+            keys.update((MODEL_KEY, *GNM_KEYS))
         catalog[key] = keys
     return catalog
 

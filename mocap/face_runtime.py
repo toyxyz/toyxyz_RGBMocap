@@ -35,6 +35,14 @@ def cached_canonical():
     return path
 
 
+def install(lock, target, *options):
+    subprocess.run([sys.executable, '-B', '-I', '-m', 'pip', 'install',
+        '--disable-pip-version-check', '--no-input', '--no-cache-dir', '--only-binary=:all:',
+        '--index-url', 'https://pypi.org/simple', '--require-hashes', *options,
+        '--target', str(target), '-r', str(lock)], check=True,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+
 def setup(emit):
     base = HOME / 'cache/face_runtime'
     cache = base / sha(LOCK.read_bytes())[:16]
@@ -50,11 +58,7 @@ def setup(emit):
         with TemporaryDirectory(prefix='prepare-', dir=base) as term:
             staging = Path(term)/'runtime'
             staging.mkdir()
-            subprocess.run([sys.executable, '-B', '-I', '-m', 'pip', 'install',
-                '--disable-pip-version-check', '--no-input', '--no-cache-dir', '--only-binary=:all:',
-                '--index-url', 'https://pypi.org/simple', '--require-hashes',
-                '--target', str(staging/'packages'), '-r', str(LOCK)], check=True,
-                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            install(LOCK, staging/'packages')
             for name, (url, expected) in [('face_landmarker.task', MODEL), ('canonical.obj', CANONICAL)]:
                 with urlopen(url, timeout=40) as response:
                     data = response.read(8*1024**2)

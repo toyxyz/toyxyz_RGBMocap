@@ -32,7 +32,8 @@ class FaceWorkspace:
         return 'face_track',arguments
 
     def selected_face_options(self):
-        return {key: getattr(self, name).isChecked() for key, name in FACE_OPTION_BOXES}
+        return {'gnm_reader': self.face_reader.currentData(),
+                **{key: getattr(self, name).isChecked() for key, name in FACE_OPTION_BOXES}}
 
     def restore_face_options(self, options):
         options = face_options(options)
@@ -40,8 +41,17 @@ class FaceWorkspace:
             box = getattr(self, name)
             with QSignalBlocker(box):
                 box.setChecked(options[key])
+        with QSignalBlocker(self.face_reader):
+            self.face_reader.setCurrentIndex(self.face_reader.findData(options['gnm_reader']))
+        self.update_face_option_boxes()
+
+    def update_face_option_boxes(self):
+        # These two adjust MediaPipe.
+        for box in (self.face_sensitive, self.face_jaw):
+            box.setEnabled(not self.face_reader.currentData())
 
     def face_options_toggled(self, _checked=False):
+        self.update_face_option_boxes()
         # The face job saves the options; it tracks again only if a capture option changed.
         if self.track_face.isChecked():
             self.track_face_toggled(True)
@@ -181,6 +191,12 @@ class FaceWorkspace:
         if enabled and not self.busy and not self.contact_saving:
             try:
                 job=self.face_job()
+                if job is not None and self.face_reader.currentData():
+                    from .face_gnm import missing_models
+                    if missing_models():
+                        self.status.setText('Download the two GNM models in Model Manager, or set Face Reader to MediaPipe.')
+                        self.open_model_manager()
+                        return
                 if job is not None:
                     self.start_jobs([job])
             except (OSError,ValueError) as error:

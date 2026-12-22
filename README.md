@@ -135,9 +135,10 @@ run `Setup_SAM31.cmd` after the base setup. Then choose **SAM 3.1** next to
 RAM when VRAM is tight and retry once after CUDA runs out of memory.
 See the [SAM 3.1 tracker guide](docs/models/SAM31.md#vram-use).
 
-**Track Face** adds CPU face tracking for saved video. The 3D viewport shows
+**Track Face** adds face tracking for saved video. The 3D viewport shows
 facial landmarks on SMPL-X, SMPL-H and SOMA surfaces. **Sensitive Detection**,
 **Jaw from Lips** and **Steady Blinks** help with difficult face footage.
+**Face Reader** chooses between MediaPipe and Google GNM (Windows).
 **Set Neutral** calibrates the selected person from the current frame.
 **Export Face** saves ARKit-style coefficients as TXT or Unreal Live Link
 Face CSV. Compatible retargeted characters can also show expressions in the

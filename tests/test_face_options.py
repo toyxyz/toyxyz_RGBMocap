@@ -51,7 +51,7 @@ class FaceOptionsTest(unittest.TestCase):
             self.assertEqual(saved_options(root), expected)
 
     def test_options_are_off_by_default(self):
-        self.assertEqual(face_options(), dict(sensitive_detection=False, jaw_from_lips=False, steady_blinks=False))
+        self.assertEqual(face_options(), dict(sensitive_detection=False, jaw_from_lips=False, steady_blinks=False, gnm_reader=False))
         self.assertFalse(face_options({'jaw_from_lips': 1})['jaw_from_lips'])
         args = parser().parse_args(['face', 'track', 'project'])
         self.assertIsNone(args.sensitive_detection)

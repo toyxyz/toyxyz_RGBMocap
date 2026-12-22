@@ -578,10 +578,10 @@ class ModelsDialog(QDialog):
 
     def pending_downloads(self):
         from .flow_hamer import MODEL_KEYS
-        from .models import MOSE3_KEYS
+        from .models import GNM_KEYS, MOSE3_KEYS
         if self.inventory_tab:
             return []
-        excluded = {'sam31_people', 'rife49', *MOSE3_KEYS}
+        excluded = {'sam31_people', 'rife49', *GNM_KEYS, *MOSE3_KEYS}
         if self.tool.key == 'gemx' and self.window.people_tracker.currentData() == 'sam31':
             excluded.add('gemx_detector')
         if self.tool.key == 'flowhmr' and not self.window.soma_active():
