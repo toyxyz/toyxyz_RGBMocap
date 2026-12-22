@@ -278,16 +278,32 @@ See the [setup, usage and measured VRAM](models/SAM31.md#vram-use).
 
 Turn on **Track Face** above **Processing Resources** to analyze faces when body
 reconstruction finishes. On a saved project with prepared video, turning on
-the checkbox starts face tracking directly. Face capture runs on CPU. The
-first run downloads the pinned MediaPipe runtime and model into the app cache.
+the checkbox starts face tracking directly. MediaPipe runs on the CPU. Its first
+run downloads the pinned runtime and model into the app cache.
 
 Projects save the **Track Face** checkbox. Reopening a project restores the
 setting and reuses any current face tracking data. **Save Project As** includes
 the facial data even when **Track Face** is off.
 
-Three options under **Track Face** help with dance and other footage where
-faces are small, turned or looking down. All are off by default, and a project
-that leaves them off keeps its saved face tracking.
+**Face Reader** chooses the model that reads the face:
+
+- **MediaPipe (Default)** is quick and small. It follows clear mouth shapes
+  better, and it is the better choice for sign language or hands near the mouth.
+- **GNM**, from Google, is worth a try on a face that strains, shouts or tilts
+  far back, and for winks, clenched teeth and pressed lips. It also fills
+  `tongueOut`. It does not see crossed eyes.
+
+Neither is better on every face. If one gives a poor result, try the other.
+GNM is available in the Windows version. It needs **GNM Face Landmarks / GLR**
+(33 MB) and **GNM Face Reader / GMR** (1.9 GB) from Model Manager, and downloads
+a small runtime (about 20 MB) the first time. It uses the graphics card through
+Direct3D 12 and needs about 7 GB of free RAM. Without a usable card it reads on
+the CPU, which takes one to two seconds a frame.
+
+Three options help with dance and other footage where faces are small, turned or
+looking down. All are off by default. A project that leaves them off and keeps
+MediaPipe keeps its saved face tracking. **Sensitive Detection** and **Jaw from
+Lips** adjust MediaPipe, so they are greyed out with GNM.
 
 | Option | Effect |
 |---|---|
@@ -295,9 +311,9 @@ that leaves them off keeps its saved face tracking.
 | **Jaw from Lips** | Opens the jaw by the inner-lip gap when the tracked jaw stays near closed. Tracks faces again. |
 | **Steady Blinks** | Smoothed curves blink both eyes together, by the less closed eye above its resting level over the surrounding second. A lowered gaze no longer reads as half-closed eyes. Raw face exports keep the tracked values. |
 
-A project shows the options its saved face tracking used. Changing a capture
-option retracks the checked people and any people already in the saved face
-results. Failed or cancelled tracking keeps the previous capture.
+A project shows the options its saved face tracking used. Changing the reader or
+a capture option retracks the checked people and any people already in the saved
+face results. Failed or cancelled tracking keeps the previous capture.
 
 For a People scene, check the people to track. MAMMA and PromptHMR use the
 saved actor motion and camera to locate each face in the primary camera.
@@ -328,7 +344,7 @@ outputs from the same capture. The setting affects the exported expressions.
 | `export_frame`, `export_seconds` | Frame and time in the exported motion. The first frame index is zero. An inserted reference pose and combined-scene offsets are reflected here. |
 | `source_frame`, `source_seconds` | Zero-based frame in the prepared capture clip and time in the source video. |
 | `state`, `last_detected_source_frame` | `tracked`, `held`, `missing` or `reference`, plus the source frame that supplied the expression. |
-| ARKit channel names | Expression weights from 0 to 1. `tongueOut` is unsupported and uses zero where an expression is present. Missing values are blank. |
+| ARKit channel names | Expression weights from 0 to 1. `tongueOut` is zero with MediaPipe, which does not report it; the `# channels` line of the text file says so. Missing values are blank. |
 
 Choose **Unreal Live Link Face (.csv)** to save an iOS ARKit-style recording.
 
@@ -349,8 +365,8 @@ See the [Epic import and playback steps](https://dev.epicgames.com/documentation
 CSV timecodes follow the motion export timeline, including leading reference
 frames and combined-scene offsets. A lost detection holds the latest tracked
 expression when available. Frames with no available expression and reference
-frames use zeros. `tongueOut` and the nine standalone head/eye rotation fields
-are zero. The `eyeLook…` expression channels still carry tracked weights. Use
+frames use zeros. The nine standalone head/eye rotation fields
+are zero, and so is `tongueOut` unless GNM read the face. The `eyeLook…` expression channels still carry tracked weights. Use
 the exported body animation for head motion.
 
 In **Export Character...**, FBX output can instead use **Character shape keys

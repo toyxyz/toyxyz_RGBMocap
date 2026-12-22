@@ -1,0 +1,4 @@
+# LiteRT for the optional GNM face reader, Windows x64 / CPython 3.12. Installed without dependencies: numpy, tqdm and
+# typing_extensions come from the base runtime, and running a model needs no other package.
+ai-edge-litert==2.5.0 --hash=sha256:e60b8fbce0cd9b9fa2751500951d14ea0a3f845a4fec8ccaf250ffbc2b66c68c
+ml-dtypes==0.7.0 --hash=sha256:0b1d09c91aaa6f38052521d5377cecb1523f50d4aee7783183a955a6544b8ad6

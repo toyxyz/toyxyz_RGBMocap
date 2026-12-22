@@ -27,6 +27,7 @@ class Model:
 MOSE3_PAGE = 'https://huggingface.co/mose3-tracker/MoSE3'
 MOSE3_REV = '5280ca2ea4c8cf41ac174645fd3aada430af7f40'
 MOSE3_KEYS = ('mose3', 'mose3_config')
+GNM_KEYS = ('gnm_landmarks', 'gnm_regressor')
 
 
 MODELS_LIST = [
@@ -40,6 +41,14 @@ MODELS_LIST = [
           minimum_bytes=1745546848,
           download_url="https://huggingface.co/Comfy-Org/sam3.1/resolve/5febd4769e8802cdfdb75e1f733abd8c68434a85/checkpoints/sam3.1_multiplex_fp16.safetensors",
           expected_sha256="9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03"),
+    Model('gnm_landmarks', 'GNM Face Landmarks / GLR (Optional)', 'gnm/glr_head_small.tflite',
+          'https://huggingface.co/google/glr-v4', minimum_bytes=33359088,
+          download_url='https://huggingface.co/google/glr-v4/resolve/e7139c988ea7c1c6f0fc481fc0a5d7198f0f217a/v4_0/tflite/glr_head_small/model.tflite',
+          expected_sha256='3bc19356b095dd4973e9781c771eb0838787f7dc5c3e1544b56c7670d01cb174'),
+    Model('gnm_regressor', 'GNM Face Reader / GMR (Optional)', 'gnm/gmr_head.tflite',
+          'https://huggingface.co/google/gmr-v4', minimum_bytes=1872660656,
+          download_url='https://huggingface.co/google/gmr-v4/resolve/d035e2875e132e7b82924862c5e05974b041364c/v4_0/tflite/gmr_head/model.tflite',
+          expected_sha256='6ad55f8ce0404940b7ac1da758ec7a663f7b433de20f6d3146c41506ddf7e877'),
     Model('mose3', 'MoSE3 / Object Tracking (Optional)', 'mose3/model.safetensors',
           MOSE3_PAGE, minimum_bytes=6161332064,
           download_url=f'{MOSE3_PAGE}/resolve/{MOSE3_REV}/model.safetensors',
@@ -318,7 +327,7 @@ STAGE_REQUIREMENTS = {
 
 def ready(model: Model) -> bool:
     valid=model.path.is_file() and model.path.stat().st_size >= model.minimum_bytes
-    if valid and (model.key.startswith(('flow','hand','exmr','mamma','phmr','gemx','sam31','rife','vidihand2_'))
+    if valid and (model.key.startswith(('flow','hand','exmr','mamma','phmr','gemx','gnm','sam31','rife','vidihand2_'))
                   or model.key in (*MOSE3_KEYS,'smplh','mano_right','pear_geocalib')):
         import json
         try:

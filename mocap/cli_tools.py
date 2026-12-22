@@ -93,6 +93,14 @@ def face_command(args, report):
         from .face_data import FACE_OPTIONS, saved_options
         options = saved_options(root)
         options.update({key: getattr(args, key) for key in FACE_OPTIONS if getattr(args, key, None) is not None})
+        if args.reader is not None:
+            options['gnm_reader'] = args.reader == 'gnm'
+        if options['gnm_reader']:
+            from .face_gnm import missing_models
+            missing = missing_models()
+            if missing:
+                raise ValueError('The GNM face reader needs these models: ' + ', '.join(model.key for model in missing)
+                                 + '. Run models download for each, or use --reader mediapipe.')
         flags += ['--face-options', json.dumps(options)]
         run_worker('face_track', flags, environment('auto'), report)
         archive = FaceArchive(root)
