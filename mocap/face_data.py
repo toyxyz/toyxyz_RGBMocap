@@ -35,6 +35,9 @@ CONTOURS = (
 STABLE = (33, 133, 362, 263, 168, 6, 197, 195, 5, 4, 2)
 POINTS = sorted({n for contour in CONTOURS for n in contour} | set(STABLE))
 POINT_INDEX = {landmark: i for i, landmark in enumerate(POINTS)}
+# Three pairs of upper and lower lid points for each eye, left eye first.
+EYELIDS = np.array([[[POINT_INDEX[n] for n in eye] for eye in lid] for lid in (
+    ((385, 386, 387), (160, 159, 158)), ((380, 374, 373), (144, 145, 153)))])
 EDGES = np.array([(POINT_INDEX[a], POINT_INDEX[b])
                   for path in CONTOURS for a,b in zip(path, path[1:])], dtype=np.int32)
 
@@ -155,6 +158,7 @@ class FaceArchive:
                 self.channels = z['channels'].tolist()
                 self.valid, self.values, self.offsets = z['valid'], z['values'], z['offsets']
                 self.indices, self.weights = z['indices'], z['weights']
+                self.turns = z['turns'] if 'turns' in z else None  # absent in older captures
                 self.binding_type = str(z['binding_type'])
         except (BadZipFile, EOFError) as error:
             raise ValueError('Face tracking data is damaged. Run Track Face again.') from error
@@ -162,11 +166,15 @@ class FaceArchive:
         if (len(set(self.ids)) != n or self.valid.shape != (n, frames)
                 or self.values.shape != (n, frames, len(self.channels))
                 or self.offsets.shape != (n, frames, len(POINTS), 2)
+                or (self.turns is not None and self.turns.shape != (n, frames))
                 or self.indices.shape != (len(POINTS), 3) or self.weights.shape != self.indices.shape
                 or self.channels != CHANNELS):
             raise ValueError('Invalid face tracking data.')
         self.index = {person: slot for slot, person in enumerate(self.ids)}
         self.held = np.array([last_success(v) for v in self.valid])
+
+    def turns_of(self, slot):
+        return None if self.turns is None else self.turns[slot]
 
     def resolve(self, project, frame, person=None, state=None):
         state = manifest(Path(project)) if state is None else state

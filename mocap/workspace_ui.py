@@ -761,7 +761,7 @@ def build_workspace(w):
     w.face_jaw=QCheckBox('Jaw from Lips')
     w.face_jaw.setToolTip(tooltip_text('Open the jaw by the inner-lip gap when the tracked jawOpen stays near zero, as on small faces. Off by default. Changing it tracks faces again.'))
     w.face_steady_blinks=QCheckBox('Steady Blinks')
-    w.face_steady_blinks.setToolTip(tooltip_text('Smoothed face curves blink both eyes together by the less closed eye, above its resting level over the surrounding second. Helps when a lowered gaze reads as half-closed eyes. Unsmoothed exports keep the tracked values. Off by default.'))
+    w.face_steady_blinks.setToolTip(tooltip_text('Smoothed face curves blink both eyes together by the less closed eye, above its resting level over the surrounding second. Helps when a lowered gaze reads as half-closed eyes. A wink still closes one eye. Unsmoothed exports keep the tracked values. Off by default.'))
     for checkbox in (w.face_sensitive,w.face_jaw,w.face_steady_blinks):
         face_options.addWidget(checkbox);checkbox.toggled.connect(w.face_options_toggled)
     neutral_row = QHBoxLayout()
