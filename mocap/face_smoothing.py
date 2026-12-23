@@ -4,6 +4,12 @@ import math
 import numpy as np
 
 
+# How far apart an open eye's lids stand, in the units of the tracked offsets,
+# and how far a head may turn (degrees) before its far eye reads open by mistake.
+EYE_OPENING = .1
+HEAD_TURN = 16.
+
+
 def _alpha(cutoff, dt):
     return 1 / (1 + 1 / (2 * math.pi * np.asarray(cutoff) * dt))
 
@@ -66,17 +72,19 @@ def smooth_valid(values, valid, fps, profiles, *, vector=False, cancelled=None):
     return filtered
 
 
-def smooth_face_values(values, valid, fps, channels, *, steady_blinks=False, cancelled=None):
+def smooth_face_values(values, valid, fps, channels, *, steady_blinks=False, offsets=None,
+                       turns=None, cancelled=None):
     smooth = smooth_valid(values, valid, fps, [expression_profile(n) for n in channels],
                           cancelled=cancelled)
-    return steady_eyes(smooth, valid, fps, list(channels)) if steady_blinks else smooth
+    return steady_eyes(smooth, valid, fps, list(channels), offsets, turns) if steady_blinks else smooth
 
 
-def steady_eyes(values, valid, fps, channels):
+def steady_eyes(values, valid, fps, channels, offsets=None, turns=None):
     """Steady Blinks: both eyes blink by the less closed eye, above its resting level over the surrounding second.
 
     MediaPipe raises eyeBlink while the gaze is lowered and often reads one eye
     closed for long stretches. Real blinks close both eyes briefly.
+    With the tracked offsets and head turns, an eye that winks closes alone.
     """
     from scipy.ndimage import percentile_filter
     index = np.flatnonzero(valid)
@@ -87,7 +95,35 @@ def steady_eyes(values, valid, fps, channels):
     rest = percentile_filter(blink, 20, size=2*round(fps)+1, mode='nearest')
     out = values.copy()
     out[index[:, None], eyes] = np.clip((blink-rest)/np.maximum(1.-rest, .1), 0., 1.)[:, None]
+    if offsets is not None and turns is not None:
+        out[index[:, None], eyes] = np.maximum(out[index][:, eyes],
+                                               winks(values[index][:, eyes], offsets[index], turns[index], fps))
     return out
+
+
+def winks(blinks, offsets, turns, fps):
+    """(N, 2): how much each eye winks, left first, 0 to 1.
+
+    MediaPipe reads a wink half closed, and the open eye partly closed too. So
+    the tracked lids and eyeBlink must both say that the same eye is more
+    closed, for a fifth of a second: in a blink one eye can be earlier than the
+    other. When the head is turned, the far eye can read open while it is shut.
+    """
+    from scipy.ndimage import binary_opening, find_objects, label
+    from .face_data import EYELIDS
+
+    upper, lower = EYELIDS
+    lids = (offsets[:, lower, 1]-offsets[:, upper, 1]).mean(2)
+    closed = (lids-np.percentile(lids, 30, axis=0))/EYE_OPENING  # against this eye's usual opening
+    more = np.minimum(closed-closed[:, ::-1], 1.5*(blinks-blinks[:, ::-1]))
+    clear = binary_opening((more > .2) & (closed > .4), np.ones((max(2, round(.2*fps)), 1)))
+    apart = (more > .08) & (closed > .3)
+    wink = np.zeros_like(more)
+    for eye in (0, 1):
+        for stretch, in find_objects(label(apart[:, eye])[0]):
+            if clear[stretch, eye].any() and np.median(np.abs(turns[stretch])) < HEAD_TURN:
+                wink[stretch, eye] = np.clip((more[stretch, eye]-.08)/.1, 0., 1.)
+    return wink
 
 
 def smooth_face_offsets(offsets, valid, fps, *, cancelled=None):
@@ -112,6 +148,7 @@ def prepare_archive(root, cancelled=None):
             raise InterruptedError('Face smoothing cancelled.')
         archive.values[slot] = smooth_face_values(archive.values[slot], valid, fps, archive.channels,
                                                   steady_blinks=archive.options['steady_blinks'],
+                                                  offsets=archive.offsets[slot], turns=archive.turns_of(slot),
                                                   cancelled=cancelled)
         archive.offsets[slot] = smooth_face_offsets(archive.offsets[slot], valid, fps,
                                                     cancelled=cancelled)
