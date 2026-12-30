@@ -127,7 +127,7 @@ def capture(project, requested, emit, *, options=None, body_model=None):
     import numpy as np
 
     from . import face_runtime
-    from .face_surface import expression_offsets, read_canonical, surface_binding
+    from .face_surface import expression_offsets, head_turns, read_canonical, surface_binding
 
     project = project.resolve()
     media,info,tracks = capture_inputs(project)
@@ -140,7 +140,9 @@ def capture(project, requested, emit, *, options=None, body_model=None):
         previous = None
     chosen = saved_options(project, info) if options is None else face_options(options)
     identity = fingerprint(project,media,info,tracks,options=chosen)
-    if previous is not None and previous.identity == identity and set(wanted) <= set(previous.ids):
+    # Steady Blinks needs the head turns to tell a wink; older captures lack them.
+    complete = previous is not None and (previous.turns is not None or not chosen['steady_blinks'])
+    if complete and previous.identity == identity and set(wanted) <= set(previous.ids):
         return len(wanted), True
 
     count, fps = info['frames'], info['fps']
@@ -231,6 +233,7 @@ def capture(project, requested, emit, *, options=None, body_model=None):
     if chosen['jaw_from_lips']:
         lips_open(geometry,values,valid,channels,np)
     offsets=np.zeros(geometry.shape[:-1]+(2,),dtype=np.float32)
+    turns=np.zeros(valid.shape,dtype=np.float32)
     channel = {key:i for i,key in enumerate(channels)}
     for i,mask in enumerate(valid):
         if not mask.any():
@@ -241,13 +244,14 @@ def capture(project, requested, emit, *, options=None, body_model=None):
         best=np.argmin(score)
         samples=geometry[i,mask]
         offsets[i,mask]=expression_offsets(samples,samples[best],canonical)
+        turns[i,mask]=head_turns(samples,canonical)
     for i, mask in enumerate(valid):
         emit('info',message=f'Face tracking Person {actors[i]}: {int(mask.sum())}/{count} frames detected.')
     media,info,tracks=capture_inputs(project)
     if fingerprint(project,media,info,tracks,options=chosen)!=identity:
         raise ValueError('The input or Person tracks changed during face capture.')
     write(project,identity=identity,ids=np.asarray(actors,dtype=np.int32),channels=np.asarray(channels),
-          valid=valid,values=values,offsets=offsets,indices=indices,weights=weights,binding_type=binding,
+          valid=valid,values=values,offsets=offsets,turns=turns,indices=indices,weights=weights,binding_type=binding,
           capture_options=np.asarray([key for key in CAPTURE_OPTIONS if chosen[key]],dtype=str))
     return len(wanted),False
 

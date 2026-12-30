@@ -293,7 +293,10 @@ that leaves them off keeps its saved face tracking.
 |---|---|
 | **Sensitive Detection** | Accepts faces that MediaPipe finds with low confidence. Each face must still belong to the person track. Tracks faces again. |
 | **Jaw from Lips** | Opens the jaw by the inner-lip gap when the tracked jaw stays near closed. Tracks faces again. |
-| **Steady Blinks** | Smoothed curves blink both eyes together, by the less closed eye above its resting level over the surrounding second. A lowered gaze no longer reads as half-closed eyes. Raw face exports keep the tracked values. |
+| **Steady Blinks** | Smoothed curves blink both eyes together, by the less closed eye above its resting level over the surrounding second. A lowered gaze no longer reads as half-closed eyes. A wink still closes one eye, unless the head is turned well to a side. Raw face exports keep the tracked values. |
+
+Face tracking saved by an earlier version cannot show a wink. To track those faces again,
+turn on **Steady Blinks**, then turn **Track Face** off and on.
 
 A project shows the options its saved face tracking used. Changing a capture
 option retracks the checked people and any people already in the saved face

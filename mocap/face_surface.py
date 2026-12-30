@@ -132,6 +132,14 @@ def ray_anchors(vertices, faces, xy):
     return np.array(indices,dtype=np.int32),np.array(weights,dtype=np.float32)
 
 
+def head_turns(raw, canonical):
+    """How far to a side the head is turned from the camera in each sample, in degrees."""
+    idx = [POINT_INDEX[k] for k in STABLE]
+    matrices = [similarity(sample[idx]*(1.,-1.,-1.),canonical[STABLE,:])[0] for sample in raw]
+    # The last row is the camera's direction as the head sees it, however the head is tilted.
+    return np.array([np.degrees(np.arctan2(-m[2,0],np.hypot(m[2,1],m[2,2]))) for m in matrices],dtype=np.float32)
+
+
 def expression_offsets(raw, reference, canonical):
     idx = [POINT_INDEX[k] for k in STABLE]
     target = canonical[POINTS]

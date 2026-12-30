@@ -356,7 +356,11 @@ raised to the inner-lip gap over eye width) join the capture fingerprint only
 when enabled. Captures with both off keep the existing identity and format
 version. Recomputing a capture includes previously archived people alongside
 the checked people. Steady Blinks affects smoothed curves and reuses the
-existing face capture. The GUI restores saved options or local defaults.
+existing face capture. It lets one eye close alone only for a wink: the tracked
+lid offsets and eyeBlink both show it for at least 0.2 seconds, and the head is
+turned less than 16 degrees (`face_smoothing.winks`). Captures without the
+`turns` array keep both eyes together, and Track Face replaces them when Steady
+Blinks is on. The GUI restores saved options or local defaults.
 Per-person validity determines a deterministic
 last-observation hold on the viewport and in exports, including backward seeks.
 Keep capture off the GUI thread and never feed it into body inference or contact
