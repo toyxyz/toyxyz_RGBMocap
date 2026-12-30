@@ -63,8 +63,18 @@ FINGER_SMOOTHING_COMPAT = {
     "b4fe1235ba68a52f03456a90cb27e3aa3419430b52b56aa50f3ffb7d5c652d4d": "987790a15c6fed5870cb73b77e049edcfcf8cad606ac2050bd709d48905df90b",  # flow_correction.py
 }
 
+# Only the generated mesh and rig filenames changed. Preserve inference
+# fingerprints as well as exports with valid, readable receipts.
+SHORT_PATH_COMPAT = {
+    "312cdc3d71ab496596c145d989dbcd420d613d993a8be86688d56c9da8c20939": "c45358ee2277c2eadd8effea503a6b12d47fa14ed93ca12a3561ef003316c128",  # flow_export.py
+    "006c6ccf6b5534ab6a6ca3f3bf6375edd6cb97536d53b0b714dd495e12a7dbf8": "5eb2b7e0dd378767aab348bb318dfaf7a6ab198f1ef92ee63189e93c88d4d923",  # mesh_data.py
+    "779cd61a332072c592b0ff0bf98910d9097998e26b31fb38845f2065c2ae1ebc": "73cd3c7178d0c1cf514d0f4d10d9a4325095689646df4e404f4a9c79aa931735",  # mixamo_data.py
+}
+
+
 def code_hash(path):
     actual=sha256(path)
+    actual=SHORT_PATH_COMPAT.get(actual,actual)
     actual=FINGER_SMOOTHING_COMPAT.get(actual,actual)
     actual=CAMERA_ALIGNMENT_COMPAT.get(actual,actual)
     actual=DEFAULT_VIDEO_PREPARATION.get(actual,actual)

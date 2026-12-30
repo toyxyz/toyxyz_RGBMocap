@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -11,7 +12,8 @@ from typing import Any
 
 def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    # Keep the atomic replacement on the same volume without extending long receipt names.
+    temporary = path.with_name('.' + uuid.uuid4().hex + '.tmp')
     try:
         temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
         # NTFS readers and antivirus can briefly hold a just-replaced name.
@@ -56,7 +58,8 @@ def path_error_message(error):
     hint = ' Use a shorter installation or project folder, or shorten the filename.'
     if winerror == 206:
         return 'Windows rejected a path as too long.' + hint + ' ' + message
-    if winerror not in (2, 3, 123):
+    # Python's open() can lose the Win32 error and report only ENOENT.
+    if winerror not in (2, 3, 123) and not (winerror is None and error.errno == errno.ENOENT):
         return message
 
     def windows_units(value):
@@ -74,8 +77,11 @@ def path_error_message(error):
                 return 'A filename or folder name exceeds 255 UTF-16 characters.' + hint + ' ' + message
             continue
         length = windows_units(str(path))
-        if length >= 260 and windows_long_paths_enabled() is False:
+        if length < 260:
+            continue
+        if windows_long_paths_enabled() is False:
             return f'Windows long paths are disabled and this path has {length} UTF-16 characters.' + hint + ' ' + message
+        return f'This path has {length} UTF-16 characters and may exceed the Windows path limit.' + hint + ' ' + message
     return message
 
 

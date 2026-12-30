@@ -3,9 +3,11 @@
 The local model-derived asset retains the registered model's usage conditions.
 It is created only from the user's imported body model, never bundled publicly.
 """
+from contextlib import contextmanager
 from pathlib import Path
 import os
 import json
+import secrets
 import numpy as np
 from .storage import atomic_json
 
@@ -20,6 +22,24 @@ def adjacency(faces, count):
     order = np.argsort(centers, kind="stable")
     offsets = np.r_[0, np.cumsum(np.bincount(centers, minlength=count))].astype(np.uint32)
     return offsets, pairs[order].astype(np.uint32).reshape(-1)
+
+
+@contextmanager
+def _frame_output(project, kind, length):
+    # The JSON receipt already carries both file stamps. A short, fresh name
+    # leaves room for deep person/take folders and never reuses a pinned mapping.
+    target = project / f"{kind}_mesh-v{MESH_VERSION}-{secrets.token_urlsafe(8)}.npy"
+    temporary = target.with_suffix(".tmp")
+    try:
+        output = np.lib.format.open_memmap(temporary, mode="w+", dtype=np.float32, shape=(length, FRAME_FLOATS))
+        try:
+            yield target, output
+            output.flush()
+        finally:
+            output._mmap.close()
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def prepare_mesh_preview(project, model_path=None, kinds=None):
@@ -55,7 +75,6 @@ def prepare_mesh_preview(project, model_path=None, kinds=None):
         if not source.exists():
             continue
         source_stat = source.stat()
-        target = project / f"{kind}_mesh-v{MESH_VERSION}-{source_stat.st_size}-{source_stat.st_mtime_ns}-{stat.st_mtime_ns}.npy"
         metadata = project / f"{kind}_mesh.json"
         if metadata.exists():
             info = json.loads(metadata.read_text(encoding="utf-8"))
@@ -66,17 +85,10 @@ def prepare_mesh_preview(project, model_path=None, kinds=None):
                 (info.get('source_size'),info.get('source_mtime_ns'))==(source_stat.st_size,source_stat.st_mtime_ns) and
                 (info.get('model_size'),info.get('model_mtime_ns'))==(stat.st_size,stat.st_mtime_ns)):
                 continue
-        if target.exists():
-            # An invalid/incomplete publication may still be pinned by an old
-            # viewer. Publish a new immutable path instead of overwriting it.
-            import uuid
-            target=target.with_name(target.stem+'-'+uuid.uuid4().hex[:12]+'.npy')
         params = torch.load(source, map_location="cpu", weights_only=False)[key]
         params = apply_smplx(params, body, alignment)
         length = len(params["body_pose"])
-        temporary = target.with_suffix(".partial.npy")
-        output = np.lib.format.open_memmap(temporary, mode="w+", dtype=np.float32, shape=(length, FRAME_FLOATS))
-        with torch.no_grad():
+        with _frame_output(project, kind, length) as (target, output), torch.no_grad():
             for first in range(0, length, 256):
                 count = min(256, length-first)
                 full = body.pose_mean.reshape(1,55,3).expand(count,-1,-1).clone()
@@ -104,9 +116,6 @@ def prepare_mesh_preview(project, model_path=None, kinds=None):
                 features = (rotations[:,1:] - torch.eye(3)).reshape(count,-1)
                 output[first:first+count] = torch.cat((transforms.reshape(count,-1),features,shapes,
                                                        params["transl"][first:first+count]),dim=-1).numpy()
-        output.flush()
-        output._mmap.close()
-        os.replace(temporary,target)
         state = source.stat()
         atomic_json(project / f"{kind}_mesh.json", {"version":MESH_VERSION,"asset":str(asset.resolve()),
             **({'camera_alignment':alignment} if alignment is not None else {}),

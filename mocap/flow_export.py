@@ -110,8 +110,9 @@ def prepare(project,emit=lambda *a,**k:None,kind='initial'):
     fbx_binding=prepare_fbx_bind(rig,rest,template,'smplh',fps)
     dummy=mannequin(rig)
     token=uuid.uuid4().hex[:12];stem=f'{kind}_flow-{token}'
-    files=dict(frames_file=stem+'-rig.npy',joints_file=stem+'-rig-joints.npy',reference_joints_file=stem+'-reference.npy',
-               asset_file=stem+'-rig-asset.npz',bvh_file=stem+'.bvh',raw_file=stem+'-surface.npy',raw_asset=stem+'-surface-asset.npz')
+    # Keep the longest corrected take name within the same budget as SMPL-X.
+    files=dict(frames_file=stem+'.npy', joints_file=stem+'-j.npy', reference_joints_file=stem+'-r.npy',
+               asset_file=stem+'-a.npz', bvh_file=stem+'.bvh', raw_file=stem+'-s.npy', raw_asset=stem+'-s.npz')
     pending=project/(kind+'_mixamo_pending.json');atomic_json(pending,dict(generation=token))
     arrays=[];created=[];committed=False
     def mapped(name,shape):

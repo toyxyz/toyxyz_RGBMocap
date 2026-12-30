@@ -148,7 +148,9 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
         fbx_binding=prepare_fbx_bind(rig,rest,anatomy['vertices'],'smplx',fps)
         token = uuid.uuid4().hex[:12]
         stem = f'{kind}_rig-{token}'
-        files = {'frames_file': stem + '.npy', 'joints_file': stem + '-joints.npy', 'reference_joints_file': stem + '-reference.npy', 'asset_file': stem + '-asset.npz', 'bvh_file': stem + '.bvh'}
+        # Short suffixes keep both published and scratch arrays inside MAX_PATH
+        # for deeply nested takes. Readers use the file map, including on older rigs.
+        files = {'asset_file': stem + '-a.npz', 'bvh_file': stem + '.bvh'}
         pending = project / (kind + '_mixamo_pending.json')
         atomic_json(pending, dict(generation=token))
         arrays = []
@@ -156,21 +158,23 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
         finished = False
         try:
 
-            def array(suffix, shape):
+            def array(suffix, shape, field=None):
                 path = project / (stem + suffix + '.npy')
+                if field is not None:
+                    files[field] = path.name
                 created.append(path)
                 value = np.lib.format.open_memmap(path, mode='w+', dtype=np.float32, shape=shape)
                 arrays.append(value)
                 return value
-            roots = array('-roots', (n, 3))
-            quats = array('-quats', (n, 22, 4))
-            frames = array('', (n, 52, 4, 4))
-            points_out = array('-joints', (n, 22, 3))
-            reference_out = array('-reference', (n, 22, 3))
-            fit_errors = array('-fit-errors', (n, 22))
-            distal_reference = array('-distal-reference', (n, 4, 3, 3))
-            distal_errors = array('-distal-errors', (n, 4))
-            facing_errors = array('-anatomical-facing-errors', (n, 4))
+            roots = array('-r', (n, 3))
+            quats = array('-q', (n, 22, 4))
+            frames = array('', (n, 52, 4, 4), 'frames_file')
+            points_out = array('-j', (n, 22, 3), 'joints_file')
+            reference_out = array('-jr', (n, 22, 3), 'reference_joints_file')
+            fit_errors = array('-fe', (n, 22))
+            distal_reference = array('-dr', (n, 4, 3, 3))
+            distal_errors = array('-de', (n, 4))
+            facing_errors = array('-af', (n, 4))
             display_output = None
             display_error = 0.0
             arm_pole_error = 0.0
@@ -181,11 +185,10 @@ def prepare(project, result, emit=lambda *a, **k: None, body=None):
             from .mesh_data import FRAME_FLOATS
             from .rig_mesh import make_binding
             display_binding = make_binding(body, rig, params['betas'][:1])
-            files['display_binding_file'] = stem + '-display-binding.npz'
+            files['display_binding_file'] = stem + '-db.npz'
             np.savez(project / files['display_binding_file'], **display_binding)
             created.append(project / files['display_binding_file'])
-            files['display_mesh_file'] = stem + '-display-mesh.npy'
-            display_output = array('-display-mesh', (n, FRAME_FLOATS))
+            display_output = array('-dm', (n, FRAME_FLOATS), 'display_mesh_file')
             distals = [7, 8, 20, 21]
             for first in range(0, n, 128):
                 end = min(n, first + 128)

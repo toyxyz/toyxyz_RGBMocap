@@ -197,8 +197,9 @@ def identity(project,stage):
     # Export/rig improvements must not discard expensive camera/SAM/inference.
     functions={'flow_camera':(camera,camera_interval), 'flow_features':(features,_features), 'flowhmr':(infer,validate_motion)}
     if stage=='flow_export':
-        code={name:sha256(ROOT/'mocap'/name) for name in ('flow_export.py','source_pose_fit.py','mixamo_rig.py','bvh_bind.py','mixamo_data.py')}
-        code['mixamo_data.py']=code_hash(ROOT/'mocap/mixamo_data.py')
+        code={name:sha256(ROOT/'mocap'/name) for name in ('source_pose_fit.py','mixamo_rig.py','bvh_bind.py')}
+        for name in ('flow_export.py','mixamo_data.py'):
+            code[name]=code_hash(ROOT/'mocap'/name)
     else:
         code={'adapter':hashlib.sha256(''.join(inspect.getsource(f) for f in (*functions[stage],activate,load_tensor,save_tensor)).encode()).hexdigest()}
     from .motion_fps import ORIGINAL, saved_mode

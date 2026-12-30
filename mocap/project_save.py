@@ -3,10 +3,10 @@ from pathlib import Path
 import argparse
 import json
 import os
+import secrets
 import shutil
 import stat
 import time
-import uuid
 from .storage import atomic_json, path_error_message
 from .project_storage import manifest, storage_root, source_video
 
@@ -31,7 +31,11 @@ def validate_destination(source, target):
 def files(root):
     # os.walk does not retain a clip-sized file inventory. Refuse junctions and
     # symbolic links rather than silently copying content outside the project.
-    for directory, dirs, names in os.walk(root, followlinks=False):
+    def scan_failed(error):
+        # Never report a complete copy if an inaccessible subtree was skipped.
+        raise error
+
+    for directory, dirs, names in os.walk(root, followlinks=False, onerror=scan_failed):
         for name in dirs + names:
             path = Path(directory) / name
             stamp = path.lstat()
@@ -95,10 +99,34 @@ def save_project(request, emit=lambda *a, **k: None, cancelled=lambda: False):
             if camera_path!=media and not internal:camera_copies.append((camera_path,relative))
             value=dict(entry,media=relative,path=str(target/relative))
             saved_cameras.append(value)
-    staging = target.parent / ('.' + target.name + '.saving-' + uuid.uuid4().hex)
+    # Avoid adding 41 characters to every destination. Match the final Windows
+    # path budget so a shorter staging name cannot hide overlong descendants.
+    width = len(target.name.encode('utf-16-le', errors='surrogatepass')) // 2
+    digits = max(12, width - len('.save-'))
+    staging = target.with_name('.save-' + secrets.token_hex((digits + 1) // 2)[:digits])
+    staged = False
     def check():
         if cancelled():
             raise SaveCancelled('Project save cancelled. The current project was kept.')
+
+    def publish():
+        nonlocal staged
+        # A Windows file handle can briefly block the final directory rename.
+        # Retry only that step, never copy again or replace an existing project.
+        for attempt in range(8):
+            check()
+            if target.exists():
+                raise ValueError('The destination appeared during saving. Choose another folder name.')
+            try:
+                staging.rename(target)
+            except PermissionError as error:
+                if os.name != 'nt' or getattr(error, 'winerror', None) not in (5, 32, 33) or attempt == 7:
+                    raise
+                time.sleep(0.001 * 2**attempt)
+            else:
+                staged = False
+                return
+
     def signature(s):
         return s.st_size, s.st_mtime_ns
     def source_version(s):
@@ -160,6 +188,7 @@ def save_project(request, emit=lambda *a, **k: None, cancelled=lambda: False):
         check_space(total)
         check()
         staging.mkdir()
+        staged = True
         if source:
             copies = {}
             for path, stamp in files(source):
@@ -238,9 +267,7 @@ def save_project(request, emit=lambda *a, **k: None, cancelled=lambda: False):
                     if key in request:data[key]={**data.get(key,{}),**request[key]}
                 atomic_json(path,data)
             atomic_json(staging/'project.json',value)
-            check()
-            if target.exists():raise ValueError('The destination appeared during saving. Choose another folder name.')
-            staging.rename(target)
+            publish()
             emit('project_saved',project=str(target/active_relative) if active_relative is not None else str(target),root=str(target))
             return target
         origins = list(state.get('storage', {}).get('origins', []))
@@ -277,15 +304,12 @@ def save_project(request, emit=lambda *a, **k: None, cancelled=lambda: False):
         atomic_json(staging / 'workspace_state.json', dict(version=1, name=target.name,
             active=active_relative.as_posix(), frame=view_frame, trim=view_trim,
             track_face=(request.get('workspace_view') or {}).get('track_face',False)))
-        check()
-        if target.exists():
-            raise ValueError('The destination appeared during saving. Choose another folder name.')
-        staging.rename(target)
+        publish()
         emit('project_saved', project=str(target / active_relative), root=str(target))
         return target
     finally:
-        # This is exclusively a fresh UUID directory created by this operation.
-        if staging.exists() and staging.parent == target.parent and staging.name.startswith('.' + target.name + '.saving-'):
+        # A collision at mkdir must never remove someone else's directory.
+        if staged and staging.parent == target.parent and staging.exists():
             shutil.rmtree(staging)
 
 
