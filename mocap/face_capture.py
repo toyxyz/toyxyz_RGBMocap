@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic
 
-from .face_data import CAPTURE_OPTIONS, CHANNELS, FaceArchive, POINT_INDEX, POINTS, capture_inputs, face_options, fingerprint, saved_options, save_options, write
+from .face_data import CHANNELS, FaceArchive, POINT_INDEX, POINTS, capture_inputs, capture_options, face_options, fingerprint, saved_options, save_options, write
 
 # Sensitive Detection: small or turned faces often score under MediaPipe's 0.5
 # default. Identity is still checked against the person's track.
@@ -126,7 +126,7 @@ def lips_open(geometry, values, valid, channels, np):
 def capture(project, requested, emit, *, options=None, body_model=None):
     import numpy as np
 
-    from . import face_runtime
+    from . import face_gnm, face_runtime
     from .face_surface import expression_offsets, read_canonical, surface_binding
 
     project = project.resolve()
@@ -171,6 +171,8 @@ def capture(project, requested, emit, *, options=None, body_model=None):
         if settings.is_file():
             body_model = json.loads(settings.read_text(encoding='utf8')).get('body_model')
     binding, indices, weights = surface_binding(info, canonical, body_model=body_model)
+    gnm = face_gnm.open_reader(emit,cv2) if chosen['gnm_reader'] else None
+    squares, shots = np.zeros((len(actors),count,3)), np.zeros(count,int)
     task = mp.tasks.vision
     options = task.FaceLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(folder/'face_landmarker.task'),
@@ -181,10 +183,10 @@ def capture(project, requested, emit, *, options=None, body_model=None):
     valid=np.zeros((len(actors),count),bool)
     channels=CHANNELS
     with ExitStack() as stack:
-        predict = [stack.enter_context(task.FaceLandmarker.create_from_options(options)) for _ in actors]
+        predict = [] if gnm else [stack.enter_context(task.FaceLandmarker.create_from_options(options)) for _ in actors]
         scout = None
         latest = {}
-        if any(actor not in boxes for actor in actors):
+        if gnm is None and any(actor not in boxes for actor in actors):
             still = task.FaceLandmarkerOptions(base_options=options.base_options,
                        running_mode=task.RunningMode.IMAGE,num_faces=1,output_face_blendshapes=True,**sensitive)
             scout=stack.enter_context(task.FaceLandmarker.create_from_options(still))
@@ -194,6 +196,8 @@ def capture(project, requested, emit, *, options=None, body_model=None):
             success,image=reader.read()
             if not success:
                 raise ValueError(f'Could not decode face tracking frame {frame+1} of {count}.')
+            if gnm is not None:
+                shots[frame]=gnm.shot_of(image)
             available={k:track[frame] for k,(track,seen) in boxes.items()
                        if seen[frame] and np.isfinite(track[frame]).all()}
             candidates={}
@@ -202,7 +206,12 @@ def capture(project, requested, emit, *, options=None, body_model=None):
                     continue
                 own=available.get(actor)
                 timestamp=round(frame*1000/fps)
-                if own is None:
+                if gnm is not None and own is None:
+                    result=gnm.find(image,latest.get(actor))
+                elif gnm is not None:
+                    placement=crop(image,own,cv2,np)[1]
+                    result=placement and gnm.locate(image,np.array(placement[:3],float))
+                elif own is None:
                     result=find_unboxed(image,latest.get(actor),predict[slot],scout,timestamp,mp,cv2,np)
                 else:
                     patch, placement=crop(image,own,cv2,np)
@@ -210,12 +219,16 @@ def capture(project, requested, emit, *, options=None, body_model=None):
                                      mp,cv2,np)
                 if result is None:
                     continue
-                raw, blendshapes=result
+                raw, readings=result
                 if own is None:
                     latest[actor]=(raw[1,:2],np.ptp(raw[:468,0]))
                 if not belongs(raw[1],own,[v for k,v in available.items() if k!=actor],np):
                     continue
-                scores={item.category_name:item.score for item in blendshapes}
+                if gnm is not None:
+                    squares[slot,frame]=readings
+                    candidates[slot]=raw
+                    continue
+                scores={item.category_name:item.score for item in readings}
                 neutral=scores.pop('_neutral',None)
                 scores['tongueOut']=0.
                 if neutral is None or set(scores)!=set(channels):
@@ -228,7 +241,14 @@ def capture(project, requested, emit, *, options=None, body_model=None):
                 valid[slot,frame]=True
             if frame%15==0 or frame==count-1:
                 emit('progress',current=frame+1,total=count,message='Tracking faces')
-    if chosen['jaw_from_lips']:
+    if gnm is not None:
+        numbers=gnm.read_clip(media,squares,valid,shots,fps,emit)
+        valid&=np.isfinite(numbers).all(2)
+        for slot,mask in enumerate(valid):
+            if mask.any():
+                geometry[slot,mask],values[slot,mask]=face_gnm.expressions(
+                    numbers[slot,mask],np.flatnonzero(mask),shots[mask],fps)
+    elif chosen['jaw_from_lips']:
         lips_open(geometry,values,valid,channels,np)
     offsets=np.zeros(geometry.shape[:-1]+(2,),dtype=np.float32)
     channel = {key:i for i,key in enumerate(channels)}
@@ -248,7 +268,7 @@ def capture(project, requested, emit, *, options=None, body_model=None):
         raise ValueError('The input or Person tracks changed during face capture.')
     write(project,identity=identity,ids=np.asarray(actors,dtype=np.int32),channels=np.asarray(channels),
           valid=valid,values=values,offsets=offsets,indices=indices,weights=weights,binding_type=binding,
-          capture_options=np.asarray([key for key in CAPTURE_OPTIONS if chosen[key]],dtype=str))
+          capture_options=np.asarray(capture_options(chosen),dtype=str))
     return len(wanted),False
 
 

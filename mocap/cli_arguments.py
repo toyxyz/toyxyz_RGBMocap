@@ -48,6 +48,7 @@ def option_parsers(commands, models, take_flags):
         if action == 'track':
             item.add_argument('--body-model', choices=('smplh', 'soma_x'))
             item.add_argument('--person', type=int, action='append')
+            item.add_argument('--reader', choices=('mediapipe', 'gnm'))
             for option in ('--sensitive-detection', '--jaw-from-lips', '--steady-blinks'):
                 item.add_argument(option, action=BooleanOptionalAction)
         elif action in ('neutral', 'reset-neutral'):

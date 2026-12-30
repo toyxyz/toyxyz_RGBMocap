@@ -73,7 +73,8 @@ def expression_frames(archive, project, state, filtered):
 def write_txt(stream, archive, project, state, offset, leading, name, filtered):
     fps=float(state['fps'])
     stream.write('# rgbmocap_face_v1\n')
-    stream.write('# channels=ARKit52; tongueOut=unsupported_zero\n')
+    tongue='estimated' if archive.options['gnm_reader'] else 'unsupported_zero'
+    stream.write(f'# channels=ARKit52; tongueOut={tongue}\n')
     stream.write('# frame_origin=0; timestamps=seconds; missing_values=empty\n')
     stream.write('# state=tracked,held,missing,reference\n')
     stream.write('# person='+json.dumps(name,ensure_ascii=False)+'\n')

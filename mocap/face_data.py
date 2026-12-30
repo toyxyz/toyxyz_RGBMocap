@@ -45,13 +45,20 @@ def manifest(project):
 
 # Optional Track Face behaviour, all off by default. Only the capture options
 # enter the capture identity; Steady Blinks applies when curves are smoothed.
-FACE_OPTIONS = ('sensitive_detection', 'jaw_from_lips', 'steady_blinks')
-CAPTURE_OPTIONS = ('sensitive_detection', 'jaw_from_lips')
+FACE_OPTIONS = ('sensitive_detection', 'jaw_from_lips', 'steady_blinks', 'gnm_reader')
+CAPTURE_OPTIONS = ('sensitive_detection', 'jaw_from_lips', 'gnm_reader')
 
 
 def face_options(value=None):
     value = value if isinstance(value, dict) else {}
     return {key: value.get(key) is True for key in FACE_OPTIONS}
+
+
+def capture_options(options):
+    """The options that shape a capture. The first two adjust MediaPipe, so they do not apply to GNM."""
+    if options['gnm_reader']:
+        return ['gnm_reader']
+    return [key for key in CAPTURE_OPTIONS if options[key]]
 
 
 def _applied_options(info, archive):
@@ -120,7 +127,7 @@ def fingerprint(root, media, info, tracks, *, options=None):
     if projected:
         data.append(projected)
     options = face_options(info.get('face_options') if options is None else options)
-    capture = [key for key in CAPTURE_OPTIONS if options[key]]
+    capture = capture_options(options)
     if capture:
         data.append({'options': capture})
     return json.dumps(data)

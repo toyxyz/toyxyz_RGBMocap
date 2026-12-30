@@ -426,7 +426,7 @@ holds the last received expression; an explicit no-face sample returns the
 plugin's expression controls to neutral. Disabling Face or disconnecting restores
 the previous face animation class. Existing Blueprint playback state is not
 preserved across reinitialization. Face Overlay visibility does not control
-streaming. MediaPipe does not measure `tongueOut`; it remains zero. This is saved
+streaming. MediaPipe does not measure `tongueOut`; it remains zero unless the Face Reader is GNM. This is saved
 timeline playback, not a live camera face-capture mode.
 
 After updating this sender, close/restart RGB MoCap and rerun

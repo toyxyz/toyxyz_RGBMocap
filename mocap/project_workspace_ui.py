@@ -183,7 +183,8 @@ class ModelWorkspace:
                 value = self.default_option_text(control, key, settings[group][key])
                 rows.append((label if label is not None else control.text(), value or 'Unavailable'))
             groups.append((title, rows))
-        face = [(self.track_face.text(), 'On' if settings['track_face'] else 'Off')]
+        face = [(self.track_face.text(), 'On' if settings['track_face'] else 'Off'),
+                ('Face Reader', self.default_option_text(self.face_reader, 'gnm_reader', settings['face_options']['gnm_reader']))]
         face += [(getattr(self, name).text(), 'On' if settings['face_options'][key] else 'Off') for key, name in FACE_OPTION_BOXES]
         groups.append(('Face Tracking', face))
         return DefaultSettingsDialog(self, groups, reset=reset).exec() == QDialog.DialogCode.Accepted
